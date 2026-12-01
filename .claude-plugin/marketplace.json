@@ -24,6 +24,12 @@
       "source": "./claude-code/ai-movie-company",
       "description": "AI movie company: Elsa, an editing director you talk to in Claude. She turns a recorded lecture or interview into a reviewed YouTube series: agrees the task with you, transcribes the speech when there are no subtitles, proofreads subtitles, proposes reels and long fragments for your review in the chat, renders clips with captions, cards and thumbnails, writes metadata, uploads private drafts and publishes only what you approve in the dialog. She also makes a short video from a plain text: storyboard, voice, music, animation and a CapCut project.",
       "category": "productivity"
+    },
+    {
+      "name": "saved2md",
+      "source": "./claude-code/saved2md",
+      "description": "Downloads your Instagram saved posts for a chosen period and turns each post into a Markdown note: caption, speech transcript (via your OpenAI key), text visible on the images and a short description of what they show, written by Claude.",
+      "category": "productivity"
     }
   ]
 }
