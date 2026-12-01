@@ -117,7 +117,9 @@ def gallery_dl_config(cfg):
             "retries": 4,
             "timeout": 30.0,
             "instagram": {
-                "videos": True,
+                # "merged": take the direct video file. True would first try a DASH
+                # stream through yt-dlp, which is not installed, and log an error.
+                "videos": "merged",
                 "directory": ["{post_shortcode}"],
                 "filename": "{post_shortcode}_{num}.{extension}",
                 "postprocessors": [
@@ -276,7 +278,9 @@ def main(argv=None):
         "status": "failed" if failure else "ok",
         "new_posts": state["new_posts"],
         "skipped": len(state["skipped_posts"]),
-        "already_downloaded": sorted(state["skipped_posts"] - set(state["new_posts"])),
+        # "only new" means only new: posts met again on the way are not handed back.
+        "already_downloaded": ([] if args.new_only else
+                               sorted(state["skipped_posts"] - set(state["new_posts"]))),
         "errors": [{"kind": v["kind"], "message": v["message"], "details": v["details"]}
                    for v in errors],
         "output_dir": str(c.output_dir(cfg)),
