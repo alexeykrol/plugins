@@ -28,7 +28,7 @@
     {
       "name": "saved2md",
       "source": "./claude-code/saved2md",
-      "description": "Downloads your Instagram saved posts for a chosen period and turns each post into a Markdown note: caption, speech transcript (via your OpenAI key), text visible on the images and a short description of what they show, written by Claude.",
+      "description": "Downloads your Instagram saved posts (only new ones, or the latest N you saved) and turns each post into a Markdown note: caption, speech transcript (via your OpenAI key), text visible on the images and a short description of what they show, written by Claude.",
       "category": "productivity"
     }
   ]

@@ -3,7 +3,7 @@
 # saved2md — Instagram saved posts to Markdown
 
 You save posts on Instagram to come back to them, and they get lost in an endless feed. saved2md
-downloads your **saved** posts for a period you choose and turns each one into a Markdown note you
+downloads your **saved** posts — only the new ones, or the latest ones you saved — and turns each one into a Markdown note you
 can search, keep in Obsidian or any notes app, and feed to AI:
 
 - the **caption**;
@@ -39,21 +39,21 @@ Restart the session after installing.
 
 Say "download my Instagram saved posts" (or `/saved2md:saved2md`). On the first run Claude asks for
 your Instagram username, the browser where you are logged in to Instagram, and the folder for the
-notes. Before every download it asks for the period:
+notes. Before every download it asks what to take:
 
-- last 24 hours, last 7 days, or a number of days you choose;
-- only new posts since the last run.
+- only new posts since the last run (exact: everything you saved after the previous download);
+- the latest 10, 50 or any number of posts you saved.
 
-**About periods.** Instagram does not tell anyone *when* you saved a post. So a period means the
-post's **publish date**, checked among your latest saves (200 by default). A post published last
-year but saved yesterday is not "in the last 7 days". "Only new since the last run" is exact: it
-takes everything you saved after the previous download.
+**Why not "the last 7 days".** Instagram does not tell anyone *when* you saved a post, only when
+its author published it. A date filter would silently drop a post you saved yesterday if it was
+published last month. Your saved feed is, however, in the order you saved posts, so "the latest N
+saved" and "only new" are always exact.
 
 Three example prompts:
 
-1. "Download my Instagram saved posts from the last 7 days as Markdown."
+1. "Download my latest 20 saved Instagram posts as Markdown."
 2. «Скачай сохранёнки из инстаграма, только новые с прошлого раза».
-3. "Export everything I saved on Instagram in the last 30 days to ~/Notes/Instagram."
+3. "Export my latest 100 saved Instagram posts to ~/Notes/Instagram."
 
 ## Requirements
 

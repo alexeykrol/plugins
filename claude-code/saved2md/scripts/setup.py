@@ -141,6 +141,8 @@ def public_config(cfg):
         "scan_limit": cfg.get("scan_limit"),
         "openai_key_found": bool(key),
         "openai_key_source": source,
+        # True once anything was downloaded: only then "only new since last run" means something.
+        "downloaded_before": c.archive_path(cfg).exists(),
         "missing": missing,
     }
 

@@ -1,6 +1,6 @@
 ---
 name: saved2md
-description: Downloads the user's Instagram SAVED posts for a chosen period and turns each post into a Markdown file — caption, speech transcript (OpenAI), text visible on the images and a short description of what the images show (written by Claude). Use when the user asks to download, export, archive or convert Instagram saved posts / bookmarks to Markdown or notes, e.g. "download my Instagram saved posts", "export saved Instagram posts to markdown", "saved2md", «скачай сохранёнки из инстаграма», «сохранённые посты в markdown», «выгрузи сохранённое из инсты», «сделай заметки из сохранённых постов Instagram».
+description: Downloads the user's Instagram SAVED posts (only new since the last run, or the latest N saved) and turns each post into a Markdown file — caption, speech transcript (OpenAI), text visible on the images and a short description of what the images show (written by Claude). Use when the user asks to download, export, archive or convert Instagram saved posts / bookmarks to Markdown or notes, e.g. "download my Instagram saved posts", "export saved Instagram posts to markdown", "saved2md", «скачай сохранёнки из инстаграма», «сохранённые посты в markdown», «выгрузи сохранённое из инсты», «сделай заметки из сохранённых постов Instagram».
 ---
 
 # saved2md — Instagram saved posts to Markdown
@@ -28,18 +28,25 @@ Run `RUN setup.py` (Bash timeout 600000: the first run creates a private Python 
   Save with `RUN setup.py --user NAME --browser BROWSER --output PATH`.
 - If `config.openai_key_found` is false, ask once how to enable speech transcription: (a) the `OPENAI_API_KEY` environment variable is already set for Claude, (b) a path to a file that contains `OPENAI_API_KEY=...` → `RUN setup.py --openai-key-file PATH`, (c) skip transcription. Then `RUN setup.py --show` must report `openai_key_found` true, else say transcription will be skipped.
 
-## 2. Period (always ask before downloading)
+## 2. What to take (always ask before downloading)
 
-Ask with AskUserQuestion (labels in the user's language): "Last 24 hours", "Last 7 days", "Choose number of days", "Only new since last run". Add one short line: Instagram does not say when a post was saved, so a period means the post's publish date among the latest N saves (N = `scan_limit`, default 200); "only new since last run" is exact. If "Choose", ask for the number of days.
+The saved feed is ordered by when the user saved each post, newest first, but Instagram does not give the save date. So the choice is by position in the saved feed, never by date. Do not offer "last 24 hours / 7 days" and do not filter by publish date: a post saved yesterday may have been published long ago, and a date filter would silently drop it.
 
-Map: 24 h → `--days 1`; 7 days → `--days 7`; N days → `--days N`; new only → `--new-only`.
+Ask with AskUserQuestion (labels in the user's language):
+
+- if `config.downloaded_before` is true: "Only new since last run" (first, recommended), "Latest 10 saved", "Latest 50 saved", "Choose a number";
+- if false (first run): "Latest 10 saved", "Latest 50 saved", "Latest 200 saved", "Choose a number".
+
+Add one short line: the saved feed is in the order you saved posts, so "latest N" are the N you saved most recently; "only new" picks up exactly what was saved since the last run. If "Choose", ask for the number. If the user asks for a time span ("this week", «за неделю»), say in one line that Instagram does not give the save date and offer these choices instead.
+
+Map: only new → `--new-only`; latest N → `--scan N`. Never pass `--days` (kept only for scripts).
 
 ## 3. Download
 
 Run `RUN fetch.py <period flags>` with `run_in_background: true` (it is slow on purpose: pauses keep Instagram calm) and wait for the completion notification. Progress lines are `@@PROGRESS {...}`; mention progress briefly only if the user asks. The result is the `@@DONE {...}` line (also in `<output_dir>/.saved2md/last-fetch.log`).
 
 - `status: "failed"`: tell the user `error.message` in their language and stop. Never describe a failure as "no posts". Do not retry login (exit 10) or rate-limit (exit 11) errors yourself.
-- `new_posts` empty and `already_downloaded` empty with status ok: no posts in that period; say so and stop.
+- `new_posts` empty and `already_downloaded` empty with status ok: nothing new to take; say so and stop.
 - Posts to process = `new_posts` + `already_downloaded`.
 
 ## 4. Transcribe
