@@ -55,16 +55,16 @@ Run `RUN fetch.py <period flags>` with `run_in_background: true` (it is slow on 
 
 ## 5. Build Markdown
 
-`RUN build_md.py <shortcodes>`, then `RUN build_md.py --pending` → JSON list of files still to fill, each with `images` (at most 6 paths: photos first, then video frames).
+`RUN build_md.py <shortcodes>`, then `RUN build_md.py --pending` → JSON list of files still to fill, each with `images` (every photo of the post, then video frames) and `total_images`.
 
 ## 6. Fill the image sections (your job)
 
-For each pending item: open every listed image with the Read tool, then use Edit on the md file to replace the placeholder line `<!-- saved2md:claude-fill -->`:
+For each pending item: open every listed image with the Read tool (all of them — a carousel of 20 cards is read to the last card; never stop at the first few), then use Edit on the md file to replace the placeholder line `<!-- saved2md:claude-fill -->`:
 
 - under `## Text on images` — the visible text verbatim, in its original language, one image per paragraph (prefix `Image N:` when there are several); `_No text_` if there is none;
 - under `## What's in the images` — 2–5 plain sentences on what the images show, in the language of the post's caption (user's language if no caption).
 
-Do not add `#` headings inside these sections. Never edit other sections. With more than ~15 pending posts, work in batches of 10 and keep going without asking; re-run `--pending` to see what is left.
+Do not add `#` headings inside these sections. Never edit other sections. With more than ~15 pending posts or more than ~60 images in all, hand them to subagents in batches (about 10 posts or 40 images each), give each the exact rules of this step, and keep going without asking; re-run `--pending` to see what is left.
 
 ## 7. Summary
 

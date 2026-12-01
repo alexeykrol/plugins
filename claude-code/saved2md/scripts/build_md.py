@@ -3,7 +3,8 @@
 
     build_md.py SHORTCODE [SHORTCODE ...]   build/refresh these posts
     build_md.py --all                       build/refresh every downloaded post
-    build_md.py --pending                   JSON list of md files Claude still has to fill
+    build_md.py --pending                   JSON list of md files Claude still has to fill,
+                                            with every photo and video frame of each post
 
 File: <output_dir>/<YYYY-MM-DD>_<shortcode>.md (date = publish date, UTC).
 Sections "Text on images" and "What's in the images" start with the placeholder
@@ -24,7 +25,7 @@ import s2m_common as c  # noqa: E402
 PH = c.PLACEHOLDER
 FILL_SECTIONS = ("Text on images", "What's in the images")
 ORDER = ("Caption", "Transcript") + FILL_SECTIONS + ("Media",)
-MAX_IMAGES = 6
+MAX_IMAGES = 0  # 0 = every photo and video frame; a long carousel must be read in full
 
 
 def yq(value):
@@ -169,8 +170,9 @@ def pending(cfg, max_images=MAX_IMAGES):
         post_dir = c.media_dir(cfg) / shortcode
         files = c.media_files(post_dir) if post_dir.is_dir() else {"images": [], "frames": []}
         imgs = files["images"] + files["frames"]
+        listed = imgs[:max_images] if max_images and max_images > 0 else imgs
         out.append({"md": str(md), "shortcode": shortcode,
-                    "images": [str(p) for p in imgs[:max_images]], "total_images": len(imgs)})
+                    "images": [str(p) for p in listed], "total_images": len(imgs)})
     return out
 
 
@@ -179,7 +181,8 @@ def main(argv=None):
     ap.add_argument("shortcodes", nargs="*")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--pending", action="store_true")
-    ap.add_argument("--max-images", type=int, default=MAX_IMAGES)
+    ap.add_argument("--max-images", type=int, default=MAX_IMAGES,
+                    help="list at most N images per post (default 0 = all)")
     args = ap.parse_args(argv)
 
     cfg = c.load_config()

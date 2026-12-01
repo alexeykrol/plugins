@@ -2,6 +2,9 @@
 
 All notable changes to saved2md. Versions follow [semver](https://semver.org/).
 
+## 0.1.2 — 2026-11-30
+- Long carousels are described in full: `build_md.py --pending` now lists every photo and video frame of a post (it used to stop at 6, so a 28-card carousel lost 22 cards). `--max-images N` still caps the list when asked.
+
 ## 0.1.1 — 2026-11-30
 - The choice before a download is now "only new since the last run" or "the latest N saved" (10, 50, 200 or your number). The saved feed is in the order you saved posts, so both are exact. "Last 24 hours / 7 days" is gone: Instagram gives no save date, and filtering by publish date silently dropped posts saved recently but published earlier.
 - "Only new" is offered once something has been downloaded (`setup.py --show` reports `downloaded_before`).
