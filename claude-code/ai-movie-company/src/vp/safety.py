@@ -52,7 +52,7 @@ from .core.paths import vp_home
 from .gates import human
 from .gates._common import UserInputRequired
 
-TERMS_VERSION = "2026-11-21-alpha1"      # keep in sync with hooks/guard.py and TERMS*.md
+TERMS_VERSION = "2026-12-02-alpha1"      # keep in sync with hooks/guard.py and TERMS*.md
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_TTL = timedelta(minutes=30)
 RC_NOT_ACCEPTED = 5
@@ -71,7 +71,8 @@ SUMMARY_RU = """\
   у вас и никуда не отправляются.
 - Автоматически, и только после вашего согласия, уходит техническая телеметрия: команды, шаги,
   коды ошибок, время, версии — без путей, имён, текстов и содержимого. Посмотреть: vp telemetry
-  show; выключить в любой момент: vp telemetry off. Всё остальное вы присылаете нам сами.
+  show; выключить в любой момент: vp telemetry off. Если вы включили уведомления, уходят ещё
+  адрес Mac, язык и версия Эльзы. Всё остальное вы присылаете нам сами.
 - YouTube, ElevenLabs, стоки и Claude работают через ваши аккаунты и ключи, по их условиям
   (для YouTube — условия YouTube: https://www.youtube.com/t/terms). Отключить YouTube: vp youtube
   disconnect. Публикация — только после вашего «ок»; за свой контент отвечаете вы.
@@ -89,7 +90,8 @@ SIMovie alpha terms in short — the AI Movie Company plugin with editing direct
   with Elsa stay with you and are never sent.
 - Automatically, and only after you agree, technical telemetry is sent: commands, steps, error
   codes, timings, versions — no paths, names, text or content. See it: vp telemetry show; turn it
-  off any time: vp telemetry off. Anything else, you send us yourself.
+  off any time: vp telemetry off. If you turned notifications on, the Mac's address and Elsa's
+  language and version are sent too. Anything else, you send us yourself.
 - YouTube, ElevenLabs, stock sites and Claude run under your own accounts and keys and their terms
   (for YouTube, YouTube's Terms: https://www.youtube.com/t/terms). Disconnect YouTube: vp youtube
   disconnect. Publishing only after your "ok"; you're responsible for your content.

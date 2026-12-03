@@ -54,6 +54,13 @@
 			<key>optional</key>
 			<true/>
 		</dict>
+		<key>embedded.provisionprofile</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			UyupdF0awmj0afsH3MlaGXXlNoZsRuR2ccFTVY4DYy0=
+			</data>
+		</dict>
 	</dict>
 	<key>rules</key>
 	<dict>

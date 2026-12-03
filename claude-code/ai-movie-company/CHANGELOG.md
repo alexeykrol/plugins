@@ -9,6 +9,14 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.0 alpha — build 47 — 2026-12-03 05:43 UTC
+
+- Elsa can open a draft update request in Claude from a macOS notification. Asking Elsa to check
+  for an update can bypass the daily store cache, at most once every ten minutes.
+- Optional macOS notifications about new versions and Elsa news, delivered by Apple. Elsa offers
+  them once; they stay off until the person turns them on and can be turned off at any time.
+- New terms (`2026-12-02-alpha1`) name the notifications, so Elsa asks to accept them again.
+
 ## 0.11.1 alpha — build 46 — 2026-12-03 01:12 UTC
 
 - Elsa checks the public store for new releases after you accept the terms. When work is idle,

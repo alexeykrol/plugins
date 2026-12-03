@@ -2,7 +2,7 @@
 
 # SIMovie — terms of use (closed alpha)
 
-Version: **2026-11-21-alpha1**
+Version: **2026-12-02-alpha1**
 
 Full Terms of Service: https://alexeykrol.com/elsa/terms/ · Privacy Policy:
 https://alexeykrol.com/elsa/privacy/
@@ -23,7 +23,8 @@ Until you accept, the plugin installs nothing and uploads or publishes nothing.
   thumbnails, reports); `~/Movies/AI Movie Company/` (its own folder, feedback packs);
   `~/Movies/CapCut/…` (a new CapCut project, only when you ask for one); `~/.ai_video_pipeline/`
   (settings, its knowledge of your choices, journals, the design add-ons); the plugin's data folder
-  inside Claude's configuration; `~/.local/bin` (the tools listed below). The full list is in the
+  inside Claude's configuration; `~/.local/bin` (the tools listed below);
+  `~/Applications/Elsa.app`, if you turned notifications on. The full list is in the
   README, "What it writes to disk".
 - It keeps a local journal of what you type in your sessions with Elsa (secrets removed) so that
   problems can be found. It covers only sessions with Elsa, stays on your Mac, and leaves it only if
@@ -79,6 +80,11 @@ rights.
   time; `vp telemetry status` shows your install ID (send it to us to have your telemetry deleted).
 - **Messages from us** — the plugin asks the same address for messages such as "a new version is
   out". These requests are not stored with your install ID or IP.
+- **Notifications.** If you turn notifications on, we store your Mac's notification address, which
+  Apple issues, and Elsa's language and version. We need this to tell you about new versions of Elsa
+  and Elsa news. Apple delivers the notifications. This data does not contain your name, email or
+  videos. You can turn notifications off at any time: write "Elsa, turn off notifications", and we
+  delete the address. If the Mac is not in touch for 180 days, the address is deleted automatically.
 - Nothing else: no analytics, no advertising, no hidden recipients. The animation tools' telemetry
   is switched off and their local servers listen on your Mac only (127.0.0.1).
 

@@ -23,7 +23,7 @@ never two within MIN_GAP. State: <VP_HOME>/update.json.
 CLI:  vp update auto status|on|off [--json] [--marketplace M]
       vp update decline                     the person said «Не сейчас» to the offer
       vp update reminder due|shown [--json]  due = time has come AND the engine is idle
-      vp update check [--json]              running, installed and (after consent) published release
+      vp update check [--refresh] [--json]  running, installed and (after consent) published release
       vp update install [--json]            update this plugin in Claude's user scope and verify it
 """
 from __future__ import annotations
@@ -55,6 +55,7 @@ MIN_GAP = timedelta(hours=20)
 PUBLISHED_ROOT = "https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/"
 PUBLISHED_INTERVAL = 24 * 3600  # owner, 2026-12-02: once a day, a new session does not ask again
 PUBLISHED_RETRY = 3600  # after a check that failed
+PUBLISHED_REFRESH = 600  # explicit checks may bypass the daily cache, never a very recent attempt
 PUBLISHED_TIMEOUT = 3
 PUBLISHED_MAX_BYTES = 32 * 1024
 INSTALL_TIMEOUT = 90
@@ -382,7 +383,7 @@ def _fetch_published() -> dict:
     return {"version": version, "build": build}
 
 
-def _published(mkt: str, now: float | None) -> tuple[dict | None, str | None]:
+def _published(mkt: str, now: float | None, *, refresh: bool = False) -> tuple[dict | None, str | None]:
     from .telemetry import consent_accepted_at
 
     if mkt != "krol":
@@ -394,6 +395,8 @@ def _published(mkt: str, now: float | None) -> tuple[dict | None, str | None]:
         with _locked("published-update") as (path, cached):
             now = time.time() if now is None else now
             span = PUBLISHED_RETRY if cached.get("error") else PUBLISHED_INTERVAL
+            if refresh:
+                span = PUBLISHED_REFRESH
             if _recent(cached.get("at"), now, span):
                 return cached.get("release"), cached.get("error")
             # Reserve the attempt before opening a socket. An interrupted check is still cached as
@@ -525,7 +528,7 @@ def _installed(plugin_root: Path | None, running: str | None = None) -> dict[str
 
 
 def check(plugin_root: Path | None = None, running: str | None = None,
-          now: float | None = None) -> dict[str, Any]:
+          now: float | None = None, *, refresh: bool = False) -> dict[str, Any]:
     """Compare the public store to the newest usable copy, independently of the restart check."""
     from . import buildinfo
 
@@ -537,7 +540,7 @@ def check(plugin_root: Path | None = None, running: str | None = None,
     except OSError:
         local = _installed(None, running)
         installed_error = "installed versions could not be read"
-    release, error = _published(marketplace(), now)
+    release, error = _published(marketplace(), now, refresh=refresh)
     version = release["version"] if release else None
     build = release["build"] if release else None
     published = _strict_version(version)
@@ -668,6 +671,8 @@ def main(argv: list[str]) -> int:
     r.add_argument("--json", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("--json", action="store_true")
+    c.add_argument("--refresh", action="store_true",
+                   help="bypass the daily cache if the last check was 10 minutes ago or more")
     i = sub.add_parser("install")
     i.add_argument("--json", action="store_true")
     i.add_argument("--version", metavar="X.Y.Z", help="verify at least the offered version")
@@ -713,7 +718,7 @@ def main(argv: list[str]) -> int:
         print(json.dumps(res) if a.json else
               (f"Verified on disk: {res['installed_newest_label']}." if res["ok"] else res["error"]))
         return 0 if res["ok"] else 2
-    res = check()
+    res = check(refresh=a.refresh)
     if a.json:
         print(json.dumps(res))
     else:

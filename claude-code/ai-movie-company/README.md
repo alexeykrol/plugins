@@ -277,6 +277,7 @@ over Elsa's service when configured under `youtube.client_secrets_path` in
 
 ## What it writes to disk
 
+- **`~/Applications/Elsa.app`**, only if you turn notifications on.
 - **The job folder** you point it at: proofread subtitles, `script.md`, fragment lists, review and
   approval files, rendered clips, thumbnails, metadata, `report.md`, a status journal. Source files
   are never modified.

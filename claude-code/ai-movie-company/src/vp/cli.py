@@ -72,8 +72,9 @@
   busy [--json]                              is a render/upload/generation running: vp.busy:main
   app restart-claude|quit capcut|status      quit/restart Claude and CapCut for the person (never
                                              Cmd+Q by hand): vp.app:main
-  update auto status|on|off | decline | reminder due|shown | check
+  update auto status|on|off | decline | reminder due|shown | check [--refresh]
                                              plugin auto-update switch and reminders: vp.update:main
+  notify status|on|off|refresh               optional macOS notifications: vp.notify:main
   version [--json] [--lang en|ru]            the release line — version, stage, build, release
                                              time ("0.8.8 alpha · build 57 · 2026-11-23 22:40 UTC"):
                                              vp.buildinfo:main
@@ -155,6 +156,7 @@ SUBCOMMAND_MAINS = {
     "busy": "vp.busy:main",
     "app": "vp.app:main",
     "update": "vp.update:main",
+    "notify": "vp.notify:main",
     "version": "vp.buildinfo:main",
     "transcribe": "vp.transcribe:main",
     "captions": "vp.captions:main",
@@ -201,7 +203,7 @@ QUICK_SUBCOMMANDS = {("extras", "status"), ("extras", "check"), ("extras", "deci
 # `version` only reads two files of the plugin (the installer and the release script ask it too)
 LOCAL_BUILD_COMMANDS = {"reel", "long-plan", "long-render"}
 LOCAL_COMMANDS = LOCAL_BUILD_COMMANDS | LOCAL_ONLY_MAINS.keys()
-SILENT_COMMANDS = {"telemetry", "insight", "messages", "kpack", "case", "busy", "progress", "version",
+SILENT_COMMANDS = {"telemetry", "insight", "messages", "kpack", "case", "busy", "progress", "version", "notify",
                    "pick", None} | LOCAL_COMMANDS
 # commands the mod runs in EVERY session (the channel, reminders, restart): they do not make the
 # session Elsa's for the prompt journal (vp.journal.mark_session); any other command does
@@ -302,7 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
                  "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text",
                  "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "insight",
-                 "messages", "kpack", "case", "busy", "update", "version", "transcribe", "captions",
+                 "messages", "kpack", "case", "busy", "update", "notify", "version", "transcribe", "captions",
                  "scenario",
                  "tutorial",
                  "shots", "beats", "montage", "takes") + tuple(MEDIA_COMMANDS):

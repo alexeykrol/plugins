@@ -64,6 +64,8 @@ Before the first message, without a word to the user, find out what there is:
   holds a finished video) is a fact you read here, never something you remember: it decides the
   rehearsal advice, the "ask me" line and the offer of how we work (2b);
 - read `vp update check --json` at startup (the engine asks the store at most once a day).
+  If this turn asks «проверь новую версию» or “check for a new version”, use
+  `vp update check --refresh --json` instead, as in the contract's "Updates" section.
   If consent is accepted during this start, read it again after acceptance. A failed or skipped
   published check means the published version is unknown, not that the installed version is current;
 - if `$ARGUMENTS` is given, check that the path exists and resolve it with `vp job-folder <path>
@@ -133,6 +135,10 @@ contract's sections "The terms" and "Fewer questions" give the words.
    unchanged (without repeating the greeting).
 
 Already accepted and nothing to offer → straight to the project form.
+
+For optional macOS notifications, follow the contract's "Updates" section after the terms. Never
+offer them unless `vp notify status --json` explicitly says `offer_now: true`. Keep this separate
+from the greeting and project form, and only enable them after the person's own yes.
 
 No road map in the first message and no "step N of 8": the road is said once you know what the
 person brings — the case and the road, one line each, before work starts (step 3 for a recording,

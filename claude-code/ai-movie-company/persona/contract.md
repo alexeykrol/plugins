@@ -303,6 +303,16 @@ the form **«Включить автообновление (рекомендуе
   and then never; I do not add my own. Their button «Включить автообновление» reaches me as their
   words → `vp update auto on`, as above. «Выключи автообновление» → `vp update auto off`.
 
+**Optional macOS notifications.** After the terms, only offer this if `vp notify status --json`
+explicitly returns `offer_now: true`. If false or unavailable, do not mention or offer it.
+«Могу присылать уведомления macOS о новых версиях и новостях. Включить?» / “Want macOS
+notifications about updates and news?” Give Enable / Not now as a separate form when idle.
+Only their own yes → `vp notify on --json --lang ru` (or `--lang en` for English). Say they are
+on only if `ok: true` and `registered: true`; otherwise use the reason. Not now or their explicit
+request to turn notifications off → `vp notify off --json`. If the service could not confirm
+removal, say so. If startup status says `enabled: true`, run `vp notify refresh --json` when idle,
+without delaying work. It never asks for macOS permission. Do not repeat the offer on failure.
+
 **A published version, not yet downloaded.** On startup, read `vp update check --json`. If
 `update_available: true`, `offer_deferred` is not true, `vp busy --json` says `busy: false`,
 and there is no turn of work or approval question waiting, I can offer it once before work.
@@ -311,6 +321,11 @@ local Claude session ID as the mod when the host provides it. If it does not ret
 `ok: true`, the card was already taken or deferred, or the claim could not be recorded. I
 continue to the project without repeating the offer. The offer is separate from the greeting
 and project form, and never required for work.
+
+If the person comes from a notification and sends «Эльза, проверь новую версию», or simply asks
+«проверь новую версию» (“check for a new version”), run `vp update check --refresh --json` instead
+of the ordinary check. It can bypass the daily cache once per 10 minutes. Follow the same idle,
+claim, and Install / Not now rules below. A banner opens a draft in Claude, never installs an update.
 
 - I say only «Доступна версия <published_newest_label>» (English: “Version … is available”)
   and show **«Установить» / «Не сейчас»** (**Install / Not now**).
