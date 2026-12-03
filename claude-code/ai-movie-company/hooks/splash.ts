@@ -1,7 +1,7 @@
 // The welcome splash drawn above Elsa's first reply: "3D from code".
 //
 // A surface draws an SVG in a sandbox with no script, so there is no WebGL and no Three.js.
-// Instead the mod computes a small 3D scene here, once at load: a carousel of film frames turning
+// Instead the mod computes a small 3D scene here: a carousel of film frames turning
 // round a vertical axis, seen from slightly above through a perspective camera. Each frame's
 // projected corners at every keyframe are baked into SMIL `values` lists, so the picture turns
 // on its own with no script. Frames on the far half are drawn behind the clapperboard in the
@@ -10,13 +10,16 @@
 // fades in.
 
 import type { DirectorLang } from '../types'
-
-/** The splash's own size in CSS pixels (its viewBox is twice as fine). */
-export const SPLASH_WIDTH = 420
-export const SPLASH_HEIGHT = 224
+import { LOOKS, type LookId } from './persona'
 
 const VIEW_W = 480
-const VIEW_H = 256
+const VIEW_H = 284
+
+/** The splash's displayed size, at the aspect ratio of its SVG viewBox. */
+export const SPLASH_WIDTH = 420
+export const SPLASH_HEIGHT = Math.round(SPLASH_WIDTH * VIEW_H / VIEW_W)
+
+type SplashColors = (typeof LOOKS)[LookId]['splash']
 /** One turn of the carousel, in seconds. */
 const TURN_S = 9
 /** Keyframes per turn (one every 12 degrees). */
@@ -32,10 +35,6 @@ const CY = 100
 /** A film frame's size in world units (the carousel's radius is 1). */
 const FRAME_W = 0.44
 const FRAME_H = 0.32
-
-/** The pictures inside the frames: warm, like the band. */
-const PICTURES = ['#ffb38a', '#ffd27a', '#ff8f70', '#f7c59f', '#ffa86b', '#ffcf9e', '#ff9e8a', '#ffe0a3']
-const FILM = '#3a2620'
 
 const GREETING: Record<DirectorLang, string> = {
   ru: 'Привет! Я Эльза',
@@ -82,7 +81,7 @@ function frameAt(theta: number): { d: string; nearness: number } {
   return { d, nearness: cz }
 }
 
-function carousel(): { back: string; front: string } {
+function carousel({ pictures, film }: SplashColors): { back: string; front: string } {
   let back = ''
   let front = ''
 
@@ -100,7 +99,7 @@ function carousel(): { back: string; front: string } {
     }
     const d = shapes.join(';')
     const path = (opacity: string[]) =>
-      `<path d="${shapes[0]}" fill="${PICTURES[i % PICTURES.length]}" stroke="${FILM}" stroke-width="5" ` +
+      `<path d="${shapes[0]}" fill="${pictures[i % pictures.length]}" stroke="${film}" stroke-width="5" ` +
       `stroke-linejoin="round" opacity="${opacity[0]}">` +
       `<animate attributeName="d" values="${d}" dur="${TURN_S}s" repeatCount="indefinite"/>` +
       `<animate attributeName="opacity" values="${opacity.join(';')}" dur="${TURN_S}s" repeatCount="indefinite"/>` +
@@ -123,7 +122,7 @@ function seeded(seed: number): () => number {
   }
 }
 
-function sparkles(): string {
+function sparkles(sparkle: string): string {
   const random = seeded(20261119)
   let out = ''
 
@@ -136,7 +135,7 @@ function sparkles(): string {
       y + r,
     )}Q${num(x)} ${num(y)} ${num(x - r)} ${num(y)}Q${num(x)} ${num(y)} ${num(x)} ${num(y - r)}Z`
     out +=
-      `<path d="${star}" fill="#fff6d6" opacity="0">` +
+      `<path d="${star}" fill="${sparkle}" opacity="0">` +
       `<animate attributeName="opacity" values="0;1;0;0" keyTimes="0;0.15;0.35;1" dur="4s" begin="${delay}s" ` +
       'repeatCount="indefinite"/></path>'
   }
@@ -145,7 +144,7 @@ function sparkles(): string {
 }
 
 /** The clapperboard in the middle of the carousel; its stick claps every three seconds. */
-function clapper(): string {
+function clapper({ clapper: body, stripe, title }: SplashColors): string {
   const stripes = (top: number, height: number, fill: string) =>
     [0, 1, 2, 3, 4]
       .map(i => `<path d="M${208 + i * 14} ${top}h8l-7 ${height}h-8z" fill="${fill}"/>`)
@@ -153,60 +152,66 @@ function clapper(): string {
 
   return (
     '<g>' +
-    '<rect x="203" y="56" width="74" height="48" rx="5" fill="#2b1d18"/>' +
-    '<rect x="203" y="56" width="74" height="10" fill="#fff4e6"/>' +
-    stripes(56, 10, '#2b1d18') +
+    `<rect x="203" y="56" width="74" height="48" rx="5" fill="${body}"/>` +
+    `<rect x="203" y="56" width="74" height="10" fill="${stripe}"/>` +
+    stripes(56, 10, body) +
     '<text x="240" y="82" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="10" ' +
-    'font-weight="bold" fill="#ffd9b0" letter-spacing="1">ELSA</text>' +
+    `font-weight="bold" fill="${title}" letter-spacing="1">ELSA</text>` +
     '<text x="240" y="96" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="7" ' +
-    'fill="#e8b48e" letter-spacing="0.6">TAKE 1 · SCENE 1</text>' +
+    `fill="${title}" letter-spacing="0.6">TAKE 1 · SCENE 1</text>` +
     '<g>' +
     '<animateTransform attributeName="transform" type="rotate" values="0 203 54;-26 203 54;-26 203 54;0 203 54;0 203 54" ' +
     'keyTimes="0;0.1;0.55;0.62;1" dur="3s" repeatCount="indefinite"/>' +
-    '<rect x="203" y="44" width="74" height="12" rx="2" fill="#2b1d18"/>' +
-    stripes(44, 12, '#fff4e6') +
+    `<rect x="203" y="44" width="74" height="12" rx="2" fill="${body}"/>` +
+    stripes(44, 12, stripe) +
     '</g></g>'
   )
 }
 
-function splashSvg(words: DirectorLang): string {
-  const { back, front } = carousel()
+function xmlText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+export function splashSvg(words: DirectorLang, release: string, look: LookId): string {
+  const colors = LOOKS[look].splash
+  const { back, front } = carousel(colors)
+  // Reserve the side margins even for a long release label. Short labels keep their natural width.
+  const fit = release.length > 50 ? ` textLength="${VIEW_W - 48}" lengthAdjust="spacingAndGlyphs"` : ''
+  const font = 'text-anchor="middle" font-family="Helvetica,Arial,sans-serif"'
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW_W} ${VIEW_H}" width="${VIEW_W}" height="${VIEW_H}">` +
     '<defs>' +
-    '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4e8"/>' +
-    '<stop offset="1" stop-color="#ffd8c0"/></linearGradient>' +
-    '<radialGradient id="glow" cx="0.5" cy="0.42" r="0.5"><stop offset="0" stop-color="#ffe9b8" stop-opacity="0.95"/>' +
-    '<stop offset="1" stop-color="#ffe9b8" stop-opacity="0"/></radialGradient>' +
+    `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${colors.sky}"/>` +
+    `<stop offset="1" stop-color="${colors.paper}"/></linearGradient>` +
+    `<radialGradient id="glow" cx="0.5" cy="0.42" r="0.5"><stop offset="0" stop-color="${colors.glow}" stop-opacity="0.95"/>` +
+    `<stop offset="1" stop-color="${colors.glow}" stop-opacity="0"/></radialGradient>` +
     '</defs>' +
     `<rect width="${VIEW_W}" height="${VIEW_H}" rx="18" fill="url(#sky)"/>` +
     `<ellipse cx="${CX}" cy="${CY}" rx="210" ry="96" fill="url(#glow)">` +
     '<animate attributeName="opacity" values="0.7;1;0.7" dur="4.5s" repeatCount="indefinite"/></ellipse>' +
-    `<ellipse cx="${CX}" cy="${CY + 62}" rx="170" ry="14" fill="#e9a07c" opacity="0.25"/>` +
-    sparkles() +
+    `<ellipse cx="${CX}" cy="${CY + 62}" rx="170" ry="14" fill="${colors.shade}" opacity="0.25"/>` +
+    sparkles(colors.sparkle) +
     back +
-    clapper() +
+    clapper(colors) +
     front +
-    `<text x="${CX}" y="222" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="26" ` +
+    `<text x="${CX}" y="222" ${font} font-size="26" ` +
     // The words fade in where SMIL runs and simply stand where the picture is drawn still.
-    `font-weight="bold" fill="#6b2f1c">${GREETING[words]}` +
+    `font-weight="bold" fill="${colors.ink}">${xmlText(GREETING[words])}` +
     '<animate attributeName="opacity" values="0;0;1" keyTimes="0;0.2;1" dur="1.5s" fill="freeze"/></text>' +
-    `<text x="${CX}" y="244" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" font-size="12" ` +
-    `fill="#8a4a32">${SUBTITLE[words]}` +
+    `<text x="${CX}" y="244" ${font} font-size="12" fill="${colors.soft}">${xmlText(SUBTITLE[words])}` +
     '<animate attributeName="opacity" values="0;0;1" keyTimes="0;0.5;1" dur="2.2s" fill="freeze"/></text>' +
+    `<text x="${CX}" y="267" ${font} font-size="15" font-weight="bold"${fit} fill="${colors.ink}">${xmlText(release)}</text>` +
     '</svg>'
   )
 }
 
-/** The splash in each language, made once at load. */
-export const SPLASH: Readonly<Record<DirectorLang, string>> = {
-  ru: splashSvg('ru'),
-  en: splashSvg('en'),
+/** What the splash says, for a reader that cannot see it. */
+const SPLASH_ALT: Record<DirectorLang, string> = {
+  ru: 'Заставка: кадры плёнки кружатся вокруг хлопушки.',
+  en: 'Splash: film frames turning round a clapperboard.',
 }
 
-/** What the splash says, for a reader that cannot see it. */
-export const SPLASH_ALT: Record<DirectorLang, string> = {
-  ru: 'Заставка: кадры плёнки кружатся вокруг хлопушки. Привет! Я Эльза',
-  en: "Splash: film frames turning round a clapperboard. Hi! I'm Elsa",
+export function splashAlt(words: DirectorLang, release: string): string {
+  return `${SPLASH_ALT[words]} ${GREETING[words]} · ${SUBTITLE[words]} · ${release}`
 }

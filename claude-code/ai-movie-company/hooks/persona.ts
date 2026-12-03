@@ -69,9 +69,6 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
   en: ['Working on the recording', 'Thinking about the cut', 'Checking the material'],
 }
 
-/** The accent of the look, the band's edge and the progress fill. */
-export const ACCENT = '#b4532a'
-
 /**
  * The release line, shown wherever the person sees the version (the band, the update notice):
  * "0.8.8 alpha · build 57 · 2026-11-23 22:40 UTC".
@@ -82,7 +79,7 @@ export const ACCENT = '#b4532a'
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.12.0'
+export const VERSION = '0.12.1'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -158,10 +155,10 @@ export const AVATAR =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">' +
   '<defs>' +
   '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">' +
-  '<stop offset="0" stop-color="#ff8a5c"><animate attributeName="stop-color" ' +
-  'values="#ff8a5c;#ffb347;#5fd3bc;#8f84ff;#ff8a5c" dur="30s" repeatCount="indefinite"/></stop>' +
-  '<stop offset="1" stop-color="#c86dd7"><animate attributeName="stop-color" ' +
-  'values="#c86dd7;#ff6f91;#ffb347;#4fc3e8;#c86dd7" dur="30s" repeatCount="indefinite"/></stop>' +
+  '<stop offset="0" stop-color="#9cd3ff"><animate attributeName="stop-color" ' +
+  'values="#9cd3ff;#a8e8d3;#cbbafa;#ccd7e2;#9cd3ff" dur="30s" repeatCount="indefinite"/></stop>' +
+  '<stop offset="1" stop-color="#7bace0"><animate attributeName="stop-color" ' +
+  'values="#7bace0;#81c9af;#a592dc;#a6b7c8;#7bace0" dur="30s" repeatCount="indefinite"/></stop>' +
   '</linearGradient>' +
   '<clipPath id="disc"><circle cx="16" cy="16" r="16"/></clipPath>' +
   '</defs>' +
@@ -190,29 +187,20 @@ export const AVATAR =
 /** The picture's stand-in where a surface draws no SVG (the terminal). */
 export const AVATAR_TEXT = '👩'
 
-/**
- * The band's colour: a light pastel whose hue drifts slowly to and fro inside the warm range
- * (peach, apricot, honey: WARM_HUES), once there and back in BAND_CYCLE_S, so it matches the
- * session's warm look and the change is felt over minutes, never seen as a jump. Dark ink on it
- * in both themes.
- */
+/** The band's light pastel drifts there and back through the chosen look's range. */
 export const BAND_CYCLE_S = 180
-export const WARM_HUES = { from: 12, to: 46 } as const
-export const BAND_INK = '#2a1b13'
-export const BAND_INK_SOFT = '#5a4337'
-export const BAND_EDGE = '#e07a4f'
 
-/** The band's hue (degrees) at a moment, in seconds: a triangle wave across WARM_HUES. */
-export function warmHue(seconds: number): number {
+export function bandHue(look: LookId, seconds: number): number {
+  const { from, to } = LOOKS[look].band
   const phase = (((seconds / BAND_CYCLE_S) % 1) + 1) % 1
   const there = phase < 0.5 ? phase * 2 : 2 - phase * 2
 
-  return Math.round(WARM_HUES.from + (WARM_HUES.to - WARM_HUES.from) * there)
+  return Math.round(from + (to - from) * there)
 }
 
-/** A pastel at hue `hue` (degrees), as hex: lightness 90%, saturation 85%. */
-export function bandColor(hue: number): string {
-  const s = 0.85
+/** A pastel at hue `hue` (degrees), as hex: lightness 90%, with the look’s saturation. */
+export function bandColor(look: LookId, hue: number): string {
+  const s = LOOKS[look].band.saturation
   const l = 0.9
   const c = (1 - Math.abs(2 * l - 1)) * s
   const h = (((hue % 360) + 360) % 360) / 60
@@ -339,45 +327,138 @@ export function etaText(words: DirectorLang, seconds: number | null): string {
   return words === 'ru' ? `ещё ~${minutes} мин` : `~${minutes} min left`
 }
 
-/**
- * The look of a session the director is on stage in ("Elsa's room"): very light warm cream and
- * peach surfaces by day, muted warm browns by night, a terracotta accent. Quiet on purpose: the
- * person tells Elsa's window from the others by its warmth, and nothing else moves. The input of
- * make-colors.js, checked there against the desktop app's own contrast bar (no "won't paint" line).
- */
-export const LOOK_INPUT = {
-  label: "Elsa's room",
-  roles: {
-    accent: ACCENT,
-    danger: '#b3392f',
-    success: '#3a7f4b',
-    warning: '#a86f14',
-    pro: '#6d4f94',
-  },
-  light: {
-    gray: {
-      anchors: {
-        'surface-0': '#f6dfcc',
-        'surface-1': '#f9e8da',
-        'surface-2': '#fcf1e7',
-        'text-primary': '#2a1b13',
-        'text-secondary': '#4e3a2f',
-        'text-muted': '#6a5244',
+/** Surface and text anchors for make-colors, from the background through the raised surfaces. */
+function room(surface: string, panel: string, raised: string, popover: string | null, ink: string, soft: string, muted: string) {
+  return { gray: { anchors: {
+    'surface-0': surface, 'surface-1': panel, 'surface-2': raised, ...(popover === null ? {} : { 'surface-3': popover }),
+    'text-primary': ink, 'text-secondary': soft, 'text-muted': muted,
+  } } }
+}
+
+/** Filled controls, their hover state and the role's standalone text need separate contrast. */
+function controls(seed: string, fill: string, hover: string, text: string, textStop: number, fillShade = 450) {
+  return { seed, fillShade, stops: { [fillShade]: fill, [fillShade === 450 ? 400 : 250]: hover, [textStop]: text } }
+}
+
+function lookInput(
+  name: string, accent: string, accentHover: string, darkAccent: readonly [string, string, string],
+  light: ReturnType<typeof room>, dark: ReturnType<typeof room>,
+) {
+  return { accent, input: {
+    label: `Elsa's room · ${name}`,
+    light: {
+      ...light,
+      roles: {
+        accent: controls(accent, accent, accentHover, accent, 600),
+        danger: controls('#b2294c', '#ab2848', '#a32c50', '#a32849', 600),
+        success: controls('#287750', '#25744d', '#286d49', '#21613f', 600),
+        warning: controls('#748811', '#c1b927', '#b4ac22', '#545409', 600, 200),
+        pro: controls('#6d4f94', '#695097', '#624986', '#695097', 600),
+      },
+      git: {
+        added: '#22663f', removed: '#ae3155', modified: '#475b9b', merged: '#5f4691',
+        closed: '#a62b45', conflicting: '#683d92', draft: '#525b65',
       },
     },
-  },
-  dark: {
-    gray: {
-      anchors: {
-        'surface-0': '#26180f',
-        'surface-1': '#2c1d14',
-        'surface-2': '#312219',
-        'surface-3': '#34251c',
-        'text-primary': '#f4e9df',
-        'text-secondary': '#dac9bb',
-        'text-muted': '#b9a596',
+    dark: {
+      // The bright endpoints keep borders and shortcut labels legible on raised surfaces.
+      gray: { ...dark.gray, stops: { 0: '#ffffff', 300: '#dbe4f0' } },
+      roles: {
+        accent: controls(accent, ...darkAccent, 300),
+        danger: controls('#b2294c', '#e17d9a', '#ee9cb4', '#ffc2d1', 300),
+        success: controls('#287750', '#67bb91', '#81cda8', '#b5efcd', 400),
+        warning: controls('#748811', '#bdb63b', '#d0c958', '#f3eeae', 300, 200),
+        pro: controls('#6d4f94', '#ae92d7', '#bca5e2', '#dfc8ff', 300),
+      },
+      git: {
+        added: '#b5efd0', removed: '#ffbed3', modified: '#cce0ff', merged: '#e6d6ff',
+        closed: '#fac0d0', conflicting: '#e6d6ff', draft: '#d6e0ec',
       },
     },
+  } }
+}
+
+export const LOOK_IDS = ['blue', 'mint', 'lavender', 'gray'] as const
+export type LookId = (typeof LOOK_IDS)[number]
+export const DEFAULT_LOOK: LookId = 'blue'
+
+export function isLook(value: unknown): value is LookId {
+  return LOOK_IDS.some(id => id === value)
+}
+
+/** Elsa's four fixed looks. The band and welcome splash stay pastel in either mode. */
+export const LOOKS = {
+  blue: {
+    name: { ru: 'Голубой', en: 'Light blue' },
+    band: { from: 195, to: 218, saturation: 0.85, ink: '#172f49', soft: '#34546f', edge: '#427aa7' },
+    splash: {
+      sky: '#f4faff', paper: '#d9efff', glow: '#c5e5ff', shade: '#7baed7', sparkle: '#ffffff',
+      film: '#244767', clapper: '#193b5a', stripe: '#f1f9ff', title: '#d4ebff',
+      ink: '#18395a', soft: '#315673',
+      pictures: ['#85c9f6', '#afe1fa', '#a7bdf5', '#8abce9', '#a1dce8', '#b9dafa', '#8ea9e6', '#a9d1ff'],
+    },
+    panel: {
+      swatch: '#c6e5fc',
+      light: { surface: '#edf7ff', panel: '#f8fcff', text: '#172e47', muted: '#405e7d', border: '#93b9d7', accent: '#205e94' },
+      dark: { surface: '#293f57', panel: '#334c65', text: '#f0f7ff', muted: '#d3e4f3', border: '#708fae', accent: '#a8d4ff' },
+    },
+    ...lookInput('Light blue', '#23659a', '#1a5388', ['#588fc7', '#5c91c9', '#b7dcff'],
+      room('#edf7ff', '#f4faff', '#f8fcff', null, '#070b11', '#344f6a', '#495e75'),
+      room('#132136', '#16263d', '#19283f', '#1a2941', '#ffffff', '#e4effa', '#d0dfed')),
+  },
+  mint: {
+    name: { ru: 'Мятный', en: 'Mint' },
+    band: { from: 145, to: 170, saturation: 0.63, ink: '#173b31', soft: '#37594d', edge: '#408473' },
+    splash: {
+      sky: '#f3fffa', paper: '#d8f7e9', glow: '#c3f0d9', shade: '#73b9a5', sparkle: '#ffffff',
+      film: '#255245', clapper: '#193e35', stripe: '#effff8', title: '#cff5e6',
+      ink: '#1b4237', soft: '#34594c',
+      pictures: ['#89dcb6', '#aaecd8', '#a8dfa1', '#96dcce', '#bdebc4', '#94d5b8', '#86cfca', '#b3f2d6'],
+    },
+    panel: {
+      swatch: '#c3ecd9',
+      light: { surface: '#eefaf5', panel: '#f8fefa', text: '#193e32', muted: '#42685a', border: '#93c4b1', accent: '#176747' },
+      dark: { surface: '#29463e', panel: '#33574c', text: '#effcf7', muted: '#cfe8de', border: '#709d8e', accent: '#a2e2c8' },
+    },
+    ...lookInput('Mint', '#216c58', '#176047', ['#579278', '#5c937a', '#bbebd9'],
+      room('#edf9f3', '#f4fcf8', '#f9fefa', null, '#070d09', '#38534b', '#4b6259'),
+      room('#17251f', '#1a2a24', '#1f2e27', '#213027', '#ffffff', '#e2f2eb', '#ccdfd7')),
+  },
+  lavender: {
+    name: { ru: 'Лавандовый', en: 'Lavender' },
+    band: { from: 248, to: 276, saturation: 0.71, ink: '#322653', soft: '#574771', edge: '#7864a9' },
+    splash: {
+      sky: '#faf7ff', paper: '#ebe1fc', glow: '#dfccff', shade: '#ae93d5', sparkle: '#ffffff',
+      film: '#4b396c', clapper: '#382853', stripe: '#fbf6ff', title: '#eee1ff',
+      ink: '#3f2b61', soft: '#5a4778',
+      pictures: ['#cdb7f2', '#b9b5ed', '#d6b8f4', '#b8a2e0', '#dcbfef', '#b7c2f2', '#c6aeed', '#e4d0fa'],
+    },
+    panel: {
+      swatch: '#e5d4fa',
+      light: { surface: '#f6f1ff', panel: '#fcf9ff', text: '#33284a', muted: '#645579', border: '#b4a0cf', accent: '#664297' },
+      dark: { surface: '#403453', panel: '#4c3e63', text: '#f7f0ff', muted: '#e1d3f0', border: '#9680b1', accent: '#e0c3ff' },
+    },
+    ...lookInput('Lavender', '#67519e', '#59438f', ['#9079c6', '#947cc9', '#dfd0ff'],
+      room('#f5f0fc', '#f9f5fe', '#fcf9ff', null, '#0b0711', '#4d4364', '#625775'),
+      room('#261d34', '#2a2239', '#2e263e', '#312841', '#ffffff', '#eee7fa', '#ddd1f0')),
+  },
+  gray: {
+    name: { ru: 'Серый', en: 'Gray' },
+    band: { from: 205, to: 231, saturation: 0.12, ink: '#27323c', soft: '#475460', edge: '#687989' },
+    splash: {
+      sky: '#f7f9fb', paper: '#e1e7ec', glow: '#d3dce5', shade: '#98a6b3', sparkle: '#ffffff',
+      film: '#3d4b58', clapper: '#2c3742', stripe: '#f6f8fb', title: '#e3eaf0',
+      ink: '#2e3b47', soft: '#4c5a67',
+      pictures: ['#b7c6d2', '#c8d2dc', '#a9bac8', '#c0cad5', '#c5d0da', '#b0bfcb', '#a6b5c4', '#d5dce4'],
+    },
+    panel: {
+      swatch: '#dce1e6',
+      light: { surface: '#f1f4f6', panel: '#fafbfc', text: '#263039', muted: '#555f69', border: '#a5afb9', accent: '#4b5966' },
+      dark: { surface: '#373f48', panel: '#444d58', text: '#f4f6f8', muted: '#e0e5e9', border: '#8493a2', accent: '#cdd7df' },
+    },
+    ...lookInput('Gray', '#515e6b', '#46535f', ['#808a98', '#828d9a', '#dce5ee'],
+      room('#f1f4f7', '#f6f8fa', '#fafbfc', null, '#0b0c0d', '#44505d', '#565f6a'),
+      room('#232831', '#262c35', '#292f37', '#2a3038', '#ffffff', '#e8eef4', '#d4dde6')),
   },
 } as const
 

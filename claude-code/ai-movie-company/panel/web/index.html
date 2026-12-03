@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="blue">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -96,7 +96,27 @@
       </div>
     </section>
     <section id="settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
-      <p class="stub" data-text-ru="Раздел настроек пока недоступен.">Settings are not available yet.</p>
+      <fieldset id="looks" disabled>
+        <legend><h2 data-text-ru="Цвет Эльзы">Elsa's colour</h2></legend>
+        <div class="look-grid">
+          <label class="look-option" data-look="blue">
+            <input type="radio" name="look" value="blue" checked>
+            <span data-text-ru="Голубой">Light blue</span>
+          </label>
+          <label class="look-option" data-look="mint">
+            <input type="radio" name="look" value="mint">
+            <span data-text-ru="Мятный">Mint</span>
+          </label>
+          <label class="look-option" data-look="lavender">
+            <input type="radio" name="look" value="lavender">
+            <span data-text-ru="Лавандовый">Lavender</span>
+          </label>
+          <label class="look-option" data-look="gray">
+            <input type="radio" name="look" value="gray">
+            <span data-text-ru="Серый">Gray</span>
+          </label>
+        </div>
+      </fieldset>
     </section>
 
     <section id="side" role="tabpanel" aria-labelledby="tab-side" tabindex="0" hidden>

@@ -5,6 +5,9 @@
   const str = value => typeof value === 'string' ? value : '';
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const pin = byId('pin');
+  const looks = byId('looks');
+  const lookRadios = [...looks.querySelectorAll('input[type="radio"]')];
+  const validLook = value => ['blue', 'mint', 'lavender', 'gray'].includes(value);
   const scope = byId('chat-scope');
   const history = byId('chat-history');
   const newChat = byId('chat-new');
@@ -55,6 +58,7 @@
       };
     }));
   let language = 'en';
+  let confirmedLook = 'blue';
   const t = key => words[language][key];
   const roleLabel = role => ['user', 'assistant', 'system', 'error'].includes(role) ? t(role) : t('message');
   let pinned = false;
@@ -76,6 +80,25 @@
       return false;
     }
   }
+
+  function setLook(value, canChoose = false) {
+    const valid = validLook(value);
+    looks.disabled = !valid || !canChoose;
+    if (valid && value !== confirmedLook) {
+      confirmedLook = value;
+      document.documentElement.dataset.look = value;
+    }
+    for (const radio of lookRadios) radio.checked = radio.value === confirmedLook;
+  }
+
+  looks.addEventListener('change', event => {
+    const radio = event.target;
+    if (looks.disabled || !lookRadios.includes(radio) || !radio.checked) return;
+    // Keep the checked state and palette on the last confirmed choice until the next view.
+    const next = radio.value;
+    if (!validLook(next)) { setLook(confirmedLook, true); return; }
+    setLook(confirmedLook, post({op: 'look', look: next}));
+  });
 
   function showText(node, value) {
     node.hidden = value.length === 0;
@@ -302,10 +325,9 @@
     if (!message || typeof message !== 'object') return;
     if (message.op === 'state') {
       setLanguage(message.lang);
-      if (typeof message.paper === 'string' && /^#[0-9a-f]{6}$/i.test(message.paper)) {
-        document.documentElement.style.setProperty('--band-paper', message.paper);
-      }
-    } else if (message.op === 'preferences' && typeof message.alwaysOnTop === 'boolean') setPinned(message.alwaysOnTop);
+      setLook(message.look, message.lookControls === true);
+    } else if (message.op === 'disconnected') setLook();
+    else if (message.op === 'preferences' && typeof message.alwaysOnTop === 'boolean') setPinned(message.alwaysOnTop);
     else if (message.op === 'side') renderSide(message);
   };
 

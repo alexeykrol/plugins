@@ -3,7 +3,7 @@
 // While the director is "on stage" in a session, the person can see it: replies open with her
 // name and picture, her first reply opens with a welcome splash, a band above the prompt says
 // she is here (name, release, notices, position and progress) and holds a Leave button,
-// the work indicator speaks her words, and the app takes the warm "Elsa's room"
+// the work indicator speaks her words, and the app takes the selected "Elsa's room"
 // look. The model gets the one-page contract (persona/contract.md) with the first command that
 // calls her, and in the system prompt after a compaction.
 //
@@ -65,7 +65,6 @@ import type {
 
 import { makeColors } from './make-colors.js'
 import {
-  ACCENT,
   ACTION_UNCLEAR,
   ACTION_CHECK,
   ACTION_MARK,
@@ -75,15 +74,14 @@ import {
   AVATAR_TEXT,
   BACK_NOTE,
   BACK_OPTION,
-  BAND_EDGE,
-  BAND_INK,
-  BAND_INK_SOFT,
   bandColor,
+  bandHue,
   buildInfoOf,
   CALLED_NOTE,
   CONTINUE,
   continueText,
   CONTRACT_LEAD,
+  DEFAULT_LOOK,
   DOC_BUTTONS,
   DOC_EMPTY,
   DOC_GLANCE,
@@ -94,13 +92,15 @@ import {
   ELSA_TEXT,
   etaText,
   HERE_TEXT,
+  isLook,
   isNameCall,
   LEAVE,
   OPEN_PANEL,
   LEFT_NOTE,
   LEFT_TEXT,
   LEFT_TOAST,
-  LOOK_INPUT,
+  LOOK_IDS,
+  LOOKS,
   NAME,
   NAME_CALL_NOTE,
   NOT_ON_STAGE_TEXT,
@@ -129,20 +129,23 @@ import {
   updateOfferText,
   updateReadyText,
   VERSION,
-  warmHue,
-  WARM_HUES,
   WELCOME_BACK,
 } from './persona'
-import type { BuildInfo } from './persona'
+import type { BuildInfo, LookId } from './persona'
 import { panelOpen, panelPrepare, panelRefresh } from './panel'
 import type { PanelCard, ProjectView } from './panel'
-import { SPLASH, SPLASH_ALT, SPLASH_HEIGHT, SPLASH_WIDTH } from './splash'
+import { splashAlt, splashSvg, SPLASH_HEIGHT, SPLASH_WIDTH } from './splash'
 
 const IDLE_WORK: TurnWork = { isRunning: false, startedAt: null, label: null, tasks: [] }
 
 const onStage = atom({ plugin: 'ai-movie-company', key: 'onStage' } as const, false)
 const lang = atom({ plugin: 'ai-movie-company', key: 'lang' } as const, 'en')
-const tint = atom({ plugin: 'ai-movie-company', key: 'tint' } as const, WARM_HUES.from)
+// Keep the choice and the current hue in the same numeric atom so a repaint sees both together.
+const HUES = 360
+const tint = atom({ plugin: 'ai-movie-company', key: 'tint' } as const, bandHue(DEFAULT_LOOK, 0))
+const lookOf = (tint: number): LookId => LOOK_IDS[Math.floor(tint / HUES)] ?? DEFAULT_LOOK
+const tintOf = (look: LookId, at: number): number => HUES * LOOK_IDS.indexOf(look) + bandHue(look, at / 1000)
+const paperOf = (tint: number): string => bandColor(lookOf(tint), tint % HUES)
 const progress = atom({ plugin: 'ai-movie-company', key: 'progress' } as const, null)
 const mood = atom({ plugin: 'ai-movie-company', key: 'mood' } as const, 'idle')
 const beat = atom({ plugin: 'ai-movie-company', key: 'beat' } as const, 0)
@@ -158,6 +161,7 @@ const MAX_QUESTION_OPTIONS = 4
 /** `$.store` keys: what outlives the session's process. */
 const STORE_SESSIONS = 'on-stage-sessions'
 const STORE_LANG = 'lang'
+const STORE_LOOK = 'look'
 /** True while Elsa's look may be on the app (set by a paint, cleared by a clear): D9. */
 const STORE_THEME = 'theme-painted'
 /** The restart card kept across the restart it asks for (PendingRestart). */
@@ -169,8 +173,10 @@ const MAX_SEEN = 2000
 /** How long a task or tool label may be on the bar. */
 const MAX_LABEL = 80
 
-// the page itself takes Elsa's warm paper, so her mode is seen at a glance (owner, 2026-11-27)
-const LOOK: ThemeSetArgs = { colors: makeColors(LOOK_INPUT).theme, backdrop: { color: 'surface-0' } }
+// Colour the page itself, so Elsa's room is seen at a glance.
+const themes = new Map<LookId, ThemeSetArgs>(LOOK_IDS.map(look => [
+  look, { colors: makeColors(LOOKS[look].input).theme, backdrop: { color: 'surface-0' } } satisfies ThemeSetArgs,
+]))
 
 // This process's own notes; a hot reload starts them over, which costs at most one more
 // copy of the contract in the conversation (and one more splash).
@@ -178,6 +184,10 @@ let contractText: string | undefined
 let buildHeld: BuildInfo | undefined
 /** An outstanding theme request made by this mod in this session. */
 let stageTheme: Promise<unknown> | undefined
+// Serialize preference reads and writes so a turn cannot undo a click in flight.
+let lookWork = Promise.resolve()
+let savedLook = DEFAULT_LOOK
+let unsavedLook = false
 let appleToolsMissing: Promise<boolean> | undefined
 let appleInstallCardAt: number | undefined
 let isContractSent = false
@@ -533,22 +543,88 @@ async function isRemembered($: EngineInterface): Promise<boolean> {
   return (await storedSessions($)).includes(await $.session.id())
 }
 
+function withLookWork(run: () => Promise<void>): Promise<void> {
+  const work = lookWork.then(run)
+  lookWork = work.catch(() => undefined)
+  return work
+}
+
+async function applyLook($: EngineInterface, look: LookId): Promise<void> {
+  const at = (await nowOf($)) ?? 0
+  await update($, tint, () => tintOf(look, at))
+}
+
+function restoreLook($: EngineInterface): Promise<void> {
+  return withLookWork(async () => {
+    let held: unknown
+    try {
+      held = await $.store.get(STORE_LOOK)
+    } catch {
+      return
+    }
+    const look = isLook(held) ? held : DEFAULT_LOOK
+    // After a failed save, retain the live choice unless another session writes a new value.
+    if (unsavedLook && look === savedLook) return
+    savedLook = look
+    unsavedLook = false
+    if (look !== lookOf(await read($, tint))) {
+      await applyLook($, look)
+      panelRefresh($)
+    }
+  })
+}
+
+async function paintTheme($: EngineInterface): Promise<void> {
+  if (!(await read($, onStage))) return
+  // Leave waits for this request before clearing. Also wait for an earlier paint to finish.
+  const previous = stageTheme
+  const painted = (async () => {
+    await previous?.catch(() => undefined)
+    const theme = themes.get(lookOf(await read($, tint)))
+    if (theme === undefined || !(await read($, onStage))) return
+    await $.theme.set(theme)
+    await $.store.set(STORE_THEME, true).catch(() => undefined)
+  })()
+  stageTheme = painted
+  await painted
+}
+
+function chooseLook($: EngineInterface, look: LookId): Promise<void> {
+  return withLookWork(async () => {
+    await applyLook($, look)
+    const saving = (async () => {
+      try {
+        await $.store.set(STORE_LOOK, look)
+        savedLook = look
+        unsavedLook = false
+      } catch {
+        unsavedLook = true
+      }
+    })()
+    await paintTheme($).catch(() => undefined)
+    panelRefresh($)
+    await saving
+  })
+}
+
+function openPanel($: EngineInterface, explicit = false): void {
+  panelOpen($, () => panelProject($), look => chooseLook($, look), explicit)
+}
+
 /** The look and, where no band is drawn, a status line with the name. */
 async function paint($: EngineInterface): Promise<void> {
   // Entering may have yielded to a leave or a session close while remembering the stage.
   if (!(await read($, onStage))) return
 
   startTicker($)
-  stageTheme = $.theme.set(LOOK)
-  await stageTheme
-  await $.store.set(STORE_THEME, true).catch(() => undefined)
+  await paintTheme($)
   const surfaces = await $.session.surfaces()
   const hasBand = surfaces.some(one => one === 'terminal' || one === 'desktop' || one === 'mobile')
 
   if (surfaces.length > 0 && !hasBand) {
     $.ui.status(NAME[await read($, lang)])
   }
-  panelOpen($, () => panelProject($))
+  openPanel($)
   panelRefresh($)
 }
 
@@ -902,16 +978,16 @@ function bandPositionText(words: DirectorLang, held: BandProgress): string | nul
   return [label, title, position.version].filter(Boolean).join(' · ')
 }
 
-/** One beat of the band: its colour drifts within the warm range, the bar follows the engine. */
+/** One beat of the band: its colour drifts within the look, the bar follows the engine. */
 async function tick($: EngineInterface): Promise<void> {
   if (!(await read($, onStage))) {
     return
   }
   const at = await $.clock.now()
-  const hue = warmHue(at / 1000)
+  const color = await read($, tint)
 
-  if (hue !== (await read($, tint))) {
-    await update($, tint, () => hue)
+  if (color !== tintOf(lookOf(color), at)) {
+    await update($, tint, current => tintOf(lookOf(current), at))
   }
   try {
     await pruneBackground($)
@@ -1287,6 +1363,7 @@ async function enter($: EngineInterface): Promise<boolean> {
   }
   await update($, onStage, () => true)
   await remember($, true)
+  await restoreLook($)
   await paint($)
 
   // Called now, by a command or by name: her next reply opens with the welcome splash, once.
@@ -2686,13 +2763,14 @@ function actionCardTree(
   $: EngineInterface,
   ui: ReturnType<EngineInterface['ui']['resolve']>,
   card: ActionCard,
+  accent: string,
 ): JSX.Element {
   const { Box, Button, Text } = ui
   const words = card.lang
 
   return (
-    <Box key="action-card" flexDirection="column" gap={1} borderStyle="bold" borderColor={ACCENT} paddingX={1}>
-      <Text bold size="title" color="#ffffff" backgroundColor={ACCENT}>
+    <Box key="action-card" flexDirection="column" gap={1} borderStyle="bold" borderColor={accent} paddingX={1}>
+      <Text bold size="title" color="#ffffff" backgroundColor={accent}>
         {` ${ACTION_MARK[words]} `}
       </Text>
       <Text bold size="heading">
@@ -2700,7 +2778,7 @@ function actionCardTree(
       </Text>
       <Text>{card.how}</Text>
       {card.notThis === null ? null : (
-        <Text bold color="#b3392f">
+        <Text bold color="text-danger">
           {`${ACTION_NOT_MARK} ${card.notThis}`}
         </Text>
       )}
@@ -2726,12 +2804,13 @@ function welcomeCardTree(
   $: EngineInterface,
   ui: ReturnType<EngineInterface['ui']['resolve']>,
   card: WelcomeCard,
+  accent: string,
 ): JSX.Element {
   const { Box, Button, Text } = ui
   const words = card.lang
 
   return (
-    <Box key="welcome-card" flexDirection="column" gap={1} borderStyle="bold" borderColor={ACCENT} paddingX={1}>
+    <Box key="welcome-card" flexDirection="column" gap={1} borderStyle="bold" borderColor={accent} paddingX={1}>
       <Text bold size="heading">
         {`${WELCOME_BACK[words]} «${card.title}»`}
       </Text>
@@ -2746,13 +2825,14 @@ function welcomeCardTree(
 /** The card that waits for the person now, drawn; null when none does. */
 async function cardNow($: EngineInterface, ui: ReturnType<EngineInterface['ui']['resolve']>): Promise<JSX.Element | null> {
   const held = await read($, action)
+  const { accent } = LOOKS[lookOf(await read($, tint))]
 
   if (held !== null && held.sent === null) {
-    return actionCardTree($, ui, held)
+    return actionCardTree($, ui, held, accent)
   }
   const back = await read($, welcome)
 
-  return back === null ? null : welcomeCardTree($, ui, back)
+  return back === null ? null : welcomeCardTree($, ui, back, accent)
 }
 
 function isFinished(tasks: readonly WorkTask[]): boolean {
@@ -2839,8 +2919,11 @@ async function panelProject($: EngineInterface): Promise<ProjectView> {
   }
   const needsReply = position?.state === 'waiting_person' || position?.wait === 'terms_not_accepted'
 
+  const color = await read($, tint)
+
   return {
-    paper: bandColor(await read($, tint)),
+    look: lookOf(color),
+    paper: paperOf(color),
     lang: await read($, lang),
     job, step, waiting: waiting === step ? null : waiting,
     progress: held?.live === true ? held.percent : null,
@@ -2881,6 +2964,8 @@ export const register: Register = on => {
       isLangKnown = true
       await update($, lang, () => storedLang)
     }
+
+    await restoreLook($)
 
     // Restore the stage preference on restart or reload, then apply the look again.
     if (!(await isSwitchedOff($)) && ((await read($, onStage)) || (await isRemembered($)))) {
@@ -3000,9 +3085,8 @@ export const register: Register = on => {
       await setMood($, 'working')
       if (await read($, onStage)) {
         // Another session without Elsa may have cleared the look meanwhile: put hers back.
-        stageTheme = $.theme.set(LOOK)
-        await stageTheme.catch(() => undefined)
-        await $.store.set(STORE_THEME, true).catch(() => undefined)
+        await restoreLook($)
+        await paintTheme($)
       }
     } else {
       // A subagent's run: work in her name until its turn ends (it outlives hers when backgrounded).
@@ -3199,7 +3283,7 @@ export const register: Register = on => {
   on('command.run', { command: 'elsa' }, async ($, e) => callElsa($, e.args))
 
   on('command.run', { command: 'panel' }, async $ => {
-    panelOpen($, () => panelProject($), true)
+    openPanel($, true)
     return { text: '' }
   })
 
@@ -3247,11 +3331,12 @@ export const register: Register = on => {
       )
     }
     const { Box, Text, Svg } = $.ui.resolve(e)
+    const release = splashReply === e.requestId ? releaseLabel(words, VERSION, await buildOf($)) : null
     const splash =
-      splashReply === e.requestId ? (
+      release !== null ? (
         <Svg
-          source={SPLASH[words]}
-          alt={SPLASH_ALT[words]}
+          source={splashSvg(words, release, lookOf(await read($, tint)))}
+          alt={splashAlt(words, release)}
           width={SPLASH_WIDTH}
           height={SPLASH_HEIGHT}
           isInteractive
@@ -3297,6 +3382,8 @@ export const register: Register = on => {
     const heldNotice = await read($, notice)
     const shown = heldNotice?.source === 'install' && (e.props.isWorking || !(await dialogueIsQuiet($)))
       ? null : heldNotice
+    const color = await read($, tint)
+    const band = LOOKS[lookOf(color)].band
     const noticeRow = (() => {
       if (shown === null) {
         return null
@@ -3330,7 +3417,7 @@ export const register: Register = on => {
         )
 
       return (
-        <Box flexDirection="column" borderStyle="round" borderColor={BAND_EDGE} paddingX={1}>
+        <Box flexDirection="column" borderStyle="round" borderColor={band.edge} paddingX={1}>
           <Markdown text={`## ${shown.text}`} />
           {buttons}
         </Box>
@@ -3358,7 +3445,7 @@ export const register: Register = on => {
       )
     }
     const words = await read($, lang)
-    const paper = bandColor(await read($, tint))
+    const paper = paperOf(color)
     const tracked = asBandProgress(await read($, progress))
     const running = tracked?.live === true ? tracked : null
     const clockNow = await nowOf($)
@@ -3371,7 +3458,7 @@ export const register: Register = on => {
     // A slim band (owner, 2026-11-27): one line at rest, where the project stands sits in that line;
     // a bar shows only while work runs.
     const restingPosition = running === null && positionLine !== null
-      ? <LiveText color={BAND_INK_SOFT}>{`· ${positionLine}`}</LiveText>
+      ? <LiveText color={band.soft}>{`· ${positionLine}`}</LiveText>
       : null
     const engineBar =
       running === null ? null : (
@@ -3380,7 +3467,7 @@ export const register: Register = on => {
           value={running.percent}
           max={100}
           valueText={`${Math.round(running.percent)}% · ${etaText(words, running.etaS)}`}
-          color={BAND_EDGE}
+          color={band.edge}
         />
       )
     if (e.surface === 'terminal') {
@@ -3390,15 +3477,15 @@ export const register: Register = on => {
     // only for an open-ended row, so that row and its elapsed time redraw on the sweep's clock.
     const openBar = async (label: string, valueText: string) => {
       if (e.surface !== 'terminal') {
-        return <Progress label={label} valueText={valueText} color={BAND_EDGE} />
+        return <Progress label={label} valueText={valueText} color={band.edge} />
       }
       const [before, lit, after] = sweepParts(await read($, beat))
 
       return (
-        <LiveText color={BAND_INK_SOFT}>
+        <LiveText color={band.soft}>
           {before}
-          <LiveText color={BAND_EDGE}>{lit}</LiveText>
-          {after} <LiveText color={BAND_INK}>{`${label} · ${valueText}`}</LiveText>
+          <LiveText color={band.edge}>{lit}</LiveText>
+          {after} <LiveText color={band.ink}>{`${label} · ${valueText}`}</LiveText>
         </LiveText>
       )
     }
@@ -3406,7 +3493,7 @@ export const register: Register = on => {
       turn === null ? null : turn.value === undefined ? (
         await openBar(turn.label, turn.valueText)
       ) : (
-        <Progress label={turn.label} value={turn.value} max={turn.max} valueText={turn.valueText} color={BAND_EDGE} />
+        <Progress label={turn.label} value={turn.value} max={turn.max} valueText={turn.valueText} color={band.edge} />
       )
     const behindBar = behind === null ? null : await openBar(behind.label, behind.valueText)
 
@@ -3417,14 +3504,14 @@ export const register: Register = on => {
         <Box flexDirection="column" backgroundColor={paper} paddingX={1}>
           {card}
           <Box flexDirection="row" gap={1}>
-            <Text bold color={BAND_INK}>
+            <Text bold color={band.ink}>
               {NAME[words]}
             </Text>
-            <Text color={BAND_INK_SOFT}>
+            <Text color={band.soft}>
               {ON_STAGE[words]} {release}
             </Text>
             {restingPosition}
-            <Button key="open-panel" label={OPEN_PANEL[words]} variant="primary" onPress={() => panelOpen($, () => panelProject($), true)} />
+            <Button key="open-panel" label={OPEN_PANEL[words]} variant="primary" onPress={() => openPanel($, true)} />
             <Button key="leave" label={LEAVE[words]} variant="primary" onPress={() => leaveByButton($)} />
           </Box>
           {noticeRow}
@@ -3442,23 +3529,23 @@ export const register: Register = on => {
         gap={1}
         backgroundColor={paper}
         borderStyle="round"
-        borderColor={BAND_EDGE}
+        borderColor={band.edge}
         paddingX={1}
       >
         {card}
         <Box flexDirection="row" gap={1} alignItems="center">
-          <Text bold color={BAND_INK} wrap="truncate">
+          <Text bold color={band.ink} wrap="truncate">
             {NAME[words]}
           </Text>
           {e.props.bodyColumns < PRESENCE_MIN_COLUMNS ? null : (
-            <Text color={BAND_INK_SOFT} wrap="truncate">{ON_STAGE[words]}</Text>
+            <Text color={band.soft} wrap="truncate">{ON_STAGE[words]}</Text>
           )}
           {restingPosition}
-          <Button key="open-panel" label={OPEN_PANEL[words]} variant="primary" onPress={() => panelOpen($, () => panelProject($), true)} />
+          <Button key="open-panel" label={OPEN_PANEL[words]} variant="primary" onPress={() => openPanel($, true)} />
           <Button key="leave" label={LEAVE[words]} variant="primary" onPress={() => leaveByButton($)} />
         </Box>
         {/* The release on its own line: beside the buttons a narrow window squeezed it into a tall column. */}
-        <Text color={BAND_INK_SOFT}>{release.replace(/^· /, '')}</Text>
+        <Text color={band.soft}>{release.replace(/^· /, '')}</Text>
         {noticeRow}
         {engineBar}
         {turnBar}

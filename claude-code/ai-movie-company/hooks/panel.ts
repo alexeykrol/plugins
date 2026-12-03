@@ -1,5 +1,7 @@
 // Native panel transport. The host's chat and its controls do not depend on this module.
 import type { EngineInterface, Timer } from 'claude-code'
+import { isLook } from './persona'
+import type { LookId } from './persona'
 
 export type PanelCard = {
   title: string
@@ -11,6 +13,7 @@ export type PanelCard = {
 export type ProjectView = {
   paper: string
   lang: 'en' | 'ru'
+  look?: LookId
   // Keep the legacy project payload for older panels. The current web view reads paper and lang.
   job: string | null
   step: string | null
@@ -50,6 +53,7 @@ async function sideSystem($: EngineInterface): Promise<string> {
 
 type Connection = {
   viewOf: () => Promise<ProjectView>
+  chooseLook: (look: LookId) => Promise<void>
   socket?: string
   startup?: Timer
   healthy: boolean
@@ -105,6 +109,7 @@ async function post($: EngineInterface, conn: Connection, body: object): Promise
 function disconnect($: EngineInterface, conn: Connection): void {
   if (active === conn) {
     conn.healthy = false
+    void post($, conn, { op: 'disconnected' })
     conn.shown = undefined
     unavailable($)
   }
@@ -223,6 +228,8 @@ function line($: EngineInterface, conn: Connection, text: string): void {
     }
   } else if (event.event === 'press' && typeof event.id === 'string') {
     void press($, conn, event.id, event.revision).catch(() => undefined)
+  } else if (event.event === 'look' && isLook(event.look) && active === conn && conn.healthy) {
+    void conn.chooseLook(event.look).catch(() => undefined)
   } else if (event.event === 'ask' && typeof event.chat === 'string' && /^[\da-f-]{36}$/i.test(event.chat)) {
     void sideChat($, conn, event.chat, event.messages)
   }
@@ -309,7 +316,7 @@ async function focus($: EngineInterface, conn: Connection): Promise<void> {
   }
 }
 
-export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>, explicit = false): void {
+export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>, chooseLook: Connection['chooseLook'], explicit = false): void {
   if (active !== undefined) {
     if (explicit) {
       if (active.socket === undefined) {
@@ -325,7 +332,7 @@ export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>
     return
   }
   const conn: Connection = {
-    viewOf, healthy: false, sending: false, dirty: false, focusing: false, focusOnReady: explicit, answers: new Set(),
+    viewOf, chooseLook, healthy: false, sending: false, dirty: false, focusing: false, focusOnReady: explicit, answers: new Set(),
   }
 
   active = conn

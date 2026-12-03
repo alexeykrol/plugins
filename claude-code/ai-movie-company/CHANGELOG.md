@@ -9,6 +9,12 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.1 alpha — build 48 — 2026-12-03 07:54 UTC
+
+- Elsa's welcome splash shows the release version, build and UTC time when available.
+- Light blue replaces the warm look. In the panel's Settings, choose Light blue, Mint, Lavender
+  or Gray. The choice updates the panel and Elsa's active session and is remembered across restarts.
+
 ## 0.12.0 alpha — build 47 — 2026-12-03 05:43 UTC
 
 - Elsa can open a draft update request in Claude from a macOS notification. Asking Elsa to check
