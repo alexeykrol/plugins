@@ -280,8 +280,8 @@
     "stock": {
       "code": "С",
       "name": {
-        "ru": "сток: видео, фото, музыка с лицензией",
-        "en": "stock footage, photos, music with license"
+        "ru": "сток: видео и фото с лицензией",
+        "en": "licensed stock footage and photos"
       },
       "group": "stock",
       "providers": [

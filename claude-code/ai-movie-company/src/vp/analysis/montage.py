@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import shlex
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -46,7 +47,7 @@ from typing import Any
 from ..adapters import media, picture
 from ..core.errors import VPError
 from ..core.io import read_json, write_json, write_yaml
-from ..core.paths import Job
+from ..core.paths import ELSA_DIR, Job
 from . import beats as beats_mod
 from . import render_plan
 from .scenes import analysis_dir, job_root, load_shots
@@ -312,6 +313,7 @@ def render(job: str | Path, item: str | None = None, canvas: tuple[int, int] | N
     if w < 2 or h < 2:
         raise VPError("data", "canvas width and height must each be at least 2 pixels")
     kind = c.get("kind") or ("reel" if h > w else "long")
+    project = root.parent.name if root.name == ELSA_DIR else root.name
     cdir.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".montage-", dir=cdir.parent) as tmp:
         stage = Path(tmp) / "clip"
@@ -320,7 +322,7 @@ def render(job: str | Path, item: str | None = None, canvas: tuple[int, int] | N
         render_plan.render(p["segments"], out, (w, h, float(c.get("fps") or FPS)),
                            music=p.get("music"))
         (stage / "clip.srt").write_text("", encoding="utf-8")
-        write_yaml(stage / "meta.yaml", {"kind": kind, "title": title or f"{root.name} {item}",
+        write_yaml(stage / "meta.yaml", {"kind": kind, "title": title or f"{project} {item}",
                                          "source": "montage", "plan": "montage/plan.json"})
         report = picture.inspect(out, kind, expect_size=(w - w % 2, h - h % 2))
         write_yaml(stage / "cut.qa.yaml", report)
@@ -386,5 +388,7 @@ def main(argv: list[str]) -> int:
     else:
         print(f"clip {res['item']}: {res['duration_ms'] / 1000:.2f} s -> {res['folder']}"
               + ("" if res["picture_ok"] else "  PICTURE CHECK FAILED: " + "; ".join(res["failures"])))
-        print(f"editors: vp capcut export {a.job} {res['item']}  |  vp resolve export {a.job} {res['item']}")
+        job_arg = shlex.quote(str(job_root(a.job)))
+        item_arg = shlex.quote(res["item"])
+        print(f"editors: vp capcut export {job_arg} {item_arg}  |  vp resolve export {job_arg} {item_arg}")
     return 0 if res["picture_ok"] else 2

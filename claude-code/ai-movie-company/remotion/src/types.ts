@@ -54,8 +54,8 @@ export type MainProps = Frame & {
 };
 
 export type CoverProps = {
-	/** Frame picture inside the public dir. */
-	frame: string;
+	/** Frame picture inside the public dir; null = bundled Studio sample. */
+	frame: string | null;
 	text: string;
 	brand: Brand;
 	/** Text colour already contrast-checked by code against brand.plateColor. */

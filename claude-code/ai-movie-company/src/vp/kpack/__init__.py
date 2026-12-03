@@ -32,6 +32,7 @@ TERMS_ALLOWING_KNOWLEDGE_SYNC: frozenset[str] = frozenset()
 KEEP_PACKS = 5
 BASELINE_DIR = Path(__file__).resolve().parent / "baseline"
 ETAG = re.compile(r'(?:W/)?"[!#-~]{1,128}"')
+MAX_NOTICE_ID = 2**53 - 1
 
 
 def _root():
@@ -102,18 +103,20 @@ def _usable_pack(root, state, public_keys):
     return None
 
 
-def read_content(directory=BASELINE_DIR):
-    """Read pack content files, with optional scenario overrides."""
-    def read(name):
-        with (directory / f"{name}.json").open("rb") as stream:
-            data = stream.read(MAX_ENVELOPE + 1)
-        if len(data) > MAX_ENVELOPE:
-            raise PackError("size", "input exceeds 512 KiB")
-        return decode_json(data)
+def _read_content_file(directory, name):
+    with (directory / f"{name}.json").open("rb") as stream:
+        data = stream.read(MAX_ENVELOPE + 1)
+    if len(data) > MAX_ENVELOPE:
+        raise PackError("size", "input exceeds 512 KiB")
+    return decode_json(data)
 
-    content = {name: read(name) for name in ("cases", "rules", "hints")}
+
+def read_content(directory=BASELINE_DIR):
+    """Read data for a pack. The default build source excludes release-only methodology."""
+    content = {name: _read_content_file(directory, name) for name in ("cases", "hints")}
+    content["rules"] = [] if directory.resolve() == BASELINE_DIR else _read_content_file(directory, "rules")
     try:
-        content["scenarios"] = read("scenarios")
+        content["scenarios"] = _read_content_file(directory, "scenarios")
     except FileNotFoundError:
         content["scenarios"] = []
     return content
@@ -123,7 +126,8 @@ def _content(pack):
     scenarios = {s["id"]: s for s in _raw()[0]["scenarios"]}
     content = pack["content"] if pack else read_content()
     scenarios.update((s["id"], s) for s in content["scenarios"])
-    return {**content, "scenarios": list(scenarios.values())}
+    return {**content, "scenarios": list(scenarios.values()),
+            "rules": _read_content_file(BASELINE_DIR, "rules")}
 
 
 def load(*, public_keys=None):
@@ -136,7 +140,30 @@ def status():
     root = _root()
     state = _read_state(root)
     pack = _usable_pack(root, state, None)
-    return {**state, "effective": pack["version"] if pack else None}
+    return {**state, "effective": pack["version"] if pack else None, "sync_allowed": sync_allowed()}
+
+
+def _notice_id(state):
+    value = state.get("notice_id")
+    # The existing mod carries message IDs as JavaScript numbers. Negative IDs are local only.
+    return value if type(value) is int and -MAX_NOTICE_ID <= value < 0 else 0
+
+
+def pending_notice():
+    state = _read_state(_root())
+    notice_id = _notice_id(state)
+    if state.get("notice_pending") is True and notice_id and state["active"] is not None:
+        return notice_id, state["active"]
+    return None
+
+
+def ack_notice(notice_id):
+    root = _root()
+    with _state_lock(root):
+        state = _read_state(root)
+        if state.get("notice_pending") is True and _notice_id(state) == notice_id:
+            state["notice_pending"] = False
+            _write_state(root, state)
 
 
 def sync_allowed() -> bool:
@@ -239,7 +266,9 @@ def _apply(root, raw, pack, url, tag, public_keys):
             atomic_write(_pack_path(root, version), raw)
             state.update(active=version, previous=old["version"] if old else None, pinned_below=None,
                          etag=tag if isinstance(tag, str) and ETAG.fullmatch(tag) else None,
-                         etag_version=version, etag_url=url)
+                         etag_version=version, etag_url=url,
+                         notice_id=-(abs(_notice_id(state)) % MAX_NOTICE_ID + 1),
+                         notice_pending=True)
             result = "activated"
         _write_state(root, state)
         if result == "activated":
@@ -310,6 +339,6 @@ def rollback(*, public_keys=None):
         version = previous["version"] if previous else None
         state.update(active=version, previous=None,
                      pinned_below=max(state["active"], state["pinned_below"] or 0),
-                     etag=None, etag_version=None, etag_url=None)
+                     etag=None, etag_version=None, etag_url=None, notice_pending=False)
         _write_state(root, state)
         return version or 0

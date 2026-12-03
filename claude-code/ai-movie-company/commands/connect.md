@@ -1,5 +1,5 @@
 ---
-description: Connect YouTube with the editing director, one small step at a time — a test channel, the Google file, the login screens
+description: Connect YouTube with the editing director, one small step at a time — choose a channel and sign in to Google through Elsa's service
 allowed-tools: Bash, Read, Glob, AskUserQuestion
 ---
 

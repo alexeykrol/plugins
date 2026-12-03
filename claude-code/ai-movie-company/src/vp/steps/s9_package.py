@@ -1,13 +1,13 @@
 """S9 — approval package, formal review by code, owner approval (SPEC S9). Job scope, human gate.
 
 1. Package (code): package/<item>.yaml = hashes of render.mp4, final.srt, thumb.png + the final
-   title / description (with the S10 links block) / tags (with the vp tag) / category / language +
+   title / description (with the S10 links block for long/full) / tags (with the vp tag) / category / language +
    video id, channel, playlist -> package_hash (canonical JSON). The schedule is NOT in the package.
 2. Formal review (code), per item -> review.yaml {ok | violation codes, package_hash}:
    processed; private (unless already published); title/description/tags limits and forbidden
    characters; chapters (00:00, ≥ 10 s, ascending, ≥ 3 — if there are chapters); captions on the
    platform == final.srt (recorded upload sha + the platform's caption flag, no download —
-   `captions_verified`); thumbnail set, 1280×720, < 2 MB; playlist assigned; links block present
+   `captions_verified`); thumbnail set, 1280×720, < 2 MB; playlist assigned; links block present for long/full
    and every link points to a video of this series; language; author fields; and "what is on
    the platform now == package". Optional model nuance check (task s9.nuance.<item>, config
    s9.nuance, off by default) only adds notes, never clears a violation.
@@ -173,9 +173,9 @@ def review_item(ctx: Ctx, pkg: dict[str, Any], entry: dict[str, Any], series_ids
     if not (entry.get("playlist") or {}).get("id"):
         v.append("playlist_missing")
     block = extract_links_block(meta["description"])
-    if block is None:
+    if block is None and pkg["kind"] != "reel":
         v.append("links_block_missing")
-    else:
+    elif block is not None:
         for line in block:
             tid = link_video_id(line)
             if tid is None or tid not in series_ids:

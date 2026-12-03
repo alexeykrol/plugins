@@ -369,9 +369,8 @@ def missing_tools(config: dict[str, Any] | None) -> list[str]:
 
 
 def effective_renderer(config: dict[str, Any] | None) -> tuple[str, str | None]:
-    """The renderer that will actually draw: `remotion` falls back to `ffmpeg` when the tools are
-    missing, with a note for the owner. S5 hashes the effective one, so installing the tools later
-    re-renders the items made in the plain look."""
+    """Pick a renderer from the local Node/Chrome prerequisites without installing anything.
+    The renderer factory prepares the workspace during execution and can still fall back then."""
     kind = (config or {}).get("renderer", "ffmpeg")
     if kind != "remotion":
         return kind, None
@@ -379,7 +378,7 @@ def effective_renderer(config: dict[str, Any] | None) -> tuple[str, str | None]:
     if not miss:
         return "remotion", None
     return "ffmpeg", ("the design look needs the extra pack (missing here: " + ", ".join(miss)
-                      + "); the video was made in the plain look for now — `vp extras install`")
+                      + "); using the plain look for now — `vp extras install`")
 
 
 def _hash(source: Path, files: Iterable[str], dirs: Iterable[str] = ()) -> str:
@@ -402,6 +401,14 @@ def source_hash(source: Path = REMOTION_SOURCE) -> str:
 def code_hash(source: Path = REMOTION_SOURCE) -> str:
     """Short hash of the compositions and configs: re-copied without reinstalling."""
     return _hash(source, CODE_FILES, SOURCE_DIRS)
+
+
+def workspace_ready(config: dict[str, Any] | None) -> bool:
+    """A read-only check for an installed dependency set, not an install or a browser launch."""
+    try:
+        return RemotionWorkspace(config).ready()
+    except (OSError, VPError, ValueError):
+        return False
 
 
 class RemotionWorkspace:
@@ -462,10 +469,29 @@ class RemotionWorkspace:
         return self.ready() and mark.is_file() and mark.read_text().strip() == code_hash(self.source)
 
     def ready(self) -> bool:
-        return (self.dir / READY_MARK).is_file() and (self.cli_js()).is_file()
+        return (self.dir / READY_MARK).is_file() and self._packages_present(self.dir)
 
     def cli_js(self) -> Path:
-        return self.dir / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
+        return self._cli_in(self.dir)
+
+    @staticmethod
+    def _cli_in(root: Path) -> Path:
+        return root / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
+
+    def _packages_present(self, root: Path) -> bool:
+        if not self._cli_in(root).is_file():
+            return False
+        try:
+            required = json.loads((self.source / "package.json").read_bytes())["dependencies"]
+            if not isinstance(required, dict) or not required:
+                return False
+            for name, version in required.items():
+                installed = json.loads((root / "node_modules" / name / "package.json").read_bytes())
+                if not isinstance(installed, dict) or installed.get("version") != version:
+                    return False
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        return True
 
     def _copy_code(self, dst: Path) -> None:
         for f in CODE_FILES:
@@ -508,6 +534,8 @@ class RemotionWorkspace:
                                   text=True, timeout=int(self.settings["install_timeout_s"]))
             if proc.returncode != 0:
                 raise VPError("transport", f"npm ci failed: {(proc.stderr or proc.stdout).strip()[-600:]}")
+            if not self._packages_present(staging):
+                raise VPError("internal", "npm ci finished but the Remotion packages are incomplete")
             (staging / READY_MARK).write_text(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
             if self.dir.exists():
                 shutil.rmtree(self.dir)

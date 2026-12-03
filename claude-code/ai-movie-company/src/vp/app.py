@@ -238,6 +238,8 @@ def _now() -> str:
 
 # ---- restart-claude -------------------------------------------------------------------------
 
+SESSION_FALLBACK = "Open a new Code tab in Claude and greet Elsa or ask her to resume your project."
+
 def _busy_state() -> dict[str, Any]:
     from .busy import state
     return state()
@@ -300,8 +302,11 @@ def restart_claude(sysm: System, delay: float = 2.0, timeout: float = 30.0, dry_
                   "state": "pending", "pid_before": (plan["main_pids"] or [None])[0],
                   "version_before": plan["version"]})
     proc = spawn_helper(sysm, delay, timeout, open_session)
-    return 0, {"result": "RESTARTING", "helper_pid": getattr(proc, "pid", None),
-               "marker": plan["marker"], "log": plan["log"]}
+    result = {"result": "RESTARTING", "helper_pid": getattr(proc, "pid", None),
+              "marker": plan["marker"], "log": plan["log"]}
+    if open_session:
+        result["hint"] = f"If the new tab does not open: {SESSION_FALLBACK}"
+    return 0, result
 
 
 def helper(sysm: System, delay: float, timeout: float, open_session: str | None = None) -> int:
@@ -330,8 +335,7 @@ def helper(sysm: System, delay: float, timeout: float, open_session: str | None 
         _update_marker(state="open_failed")
         return 1
     log(f"{' '.join(cmd)} -> {rc}")
-    _update_marker(state=("reopened" if gone else "not_quit") if rc == 0 else "open_failed",
-                   reopened_at=_now())
+    state = ("reopened" if gone else "not_quit") if rc == 0 else "open_failed"
     if rc == 0 and open_session:
         sysm.sleep(5.0)                        # let the window come up before the deep link
         try:
@@ -340,6 +344,13 @@ def helper(sysm: System, delay: float, timeout: float, open_session: str | None 
             log(f"open new session -> {rc2}")
         except (OSError, subprocess.SubprocessError) as e:
             log(f"open new session failed: {e.__class__.__name__}")
+            rc2 = 1
+        if rc2 != 0:
+            hint = f"Claude opened, but the new tab could not be opened. {SESSION_FALLBACK}"
+            log(hint)
+            _update_marker(state="session_open_failed", reopened_at=_now(), hint=hint)
+            return 1
+    _update_marker(state=state, reopened_at=_now())
     return 0 if rc == 0 and gone else 1
 
 
@@ -404,6 +415,8 @@ def main(argv: list[str], sysm: System | None = None) -> int:
             line = "\n".join(["DRY_RUN"] + [f"  {k}: {v}" for k, v in rec.items() if k != "result"])
         else:
             line = "RESTARTING"
+            if rec.get("hint"):
+                line += f"\n{rec['hint']}"
         _emit(rec, a.json, line)
         return rc
     if a.cmd == "quit":
@@ -416,6 +429,9 @@ def main(argv: list[str], sysm: System | None = None) -> int:
                          f"{' ' + v['version'] if v.get('version') else ''}"
                          for k, v in rec.items() if k != "restart_pending")
         line += f"\nrestart pending: {'yes' if rec['restart_pending'] else 'no'}"
+        restart = rec["restart_pending"] or {}
+        if restart.get("state") == "session_open_failed" and restart.get("hint"):
+            line += f"\n{restart['hint']}"
         _emit(rec, a.json, line)
         return 0
     if a.cmd == "clear-restart":

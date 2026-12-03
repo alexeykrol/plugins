@@ -134,7 +134,7 @@
       "url": "",
       "script": "docs/tutorials/t08-long-work-and-return.md",
       "card": {
-        "ru": "Сейчас будет долгая часть: она идёт в фоне, а я примерно раз в минуту пишу, что делаю и сколько уже сделано; Claude в это время не закрывайте — свернуть окно можно, закрыть нельзя: работа оборвётся. Ждать молча не обязательно — спрашивайте о чём угодно, работа от этого не остановится; давно нет строк — напишите «где сейчас?». Если прервёмся, ничего не пропадёт: работа сохраняется после каждого шага — напишите «Эльза» и нажмите «Вернуться к проекту».",
+        "ru": "Сейчас будет долгая часть: она идёт в фоне, а я примерно раз в минуту пишу, что делаю и сколько уже сделано; Claude в это время не закрывайте — свернуть окно можно, закрыть нельзя: работа оборвётся. Ждать молча не обязательно — спрашивайте о чём угодно, работа от этого не остановится; давно нет строк — напишите «где сейчас?». Если прервёмся, ничего не пропадёт: работа сохраняется после каждого шага — напишите «Эльза» и нажмите «Продолжить» (или «Другой проект»).",
         "en": "A long part comes now: it runs in the background, and about once a minute I write what I am doing and how much is done; keep Claude open meanwhile — you can minimise the window, but closing it stops the work. You need not wait in silence — ask anything, the work does not stop; no lines for a while — write \"where are we?\". If we are interrupted nothing is lost: the work is saved after every step — write \"Elsa\" and press \"Back to the project\"."
       }
     }

@@ -156,6 +156,8 @@ declare module 'claude-code' {
       action: ActionCard | null
       /** The welcome-back card after a restart, or null. */
       welcome: WelcomeCard | null
+      /** How many of Elsa's forms this session asked; from the second on, «← Назад» is added. */
+      formCount: number
     }
   }
 }

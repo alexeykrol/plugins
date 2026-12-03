@@ -7,11 +7,10 @@ the timeline built from the measured voice files, and the CapCut export (vp.adap
 
 Job folder of a text job (the contract the dialog writes against):
 
-  (folder chosen by the dialog, e.g. ~/Movies/AI Movie Company/<date> <title>)
+  (Elsa inside the folder chosen by the person)
   request.yaml        kind: text, title, source.text, enabled: false (the recording route never
                       runs on it)
-  source.txt|.md      the person's text: when `--file` already lies in the job folder it is used
-                      in place; otherwise it is copied to source.md. Never modified.
+                      source.text is an absolute path to the unmodified input text.
   brief.md            stage "brief"
   script.md           stage "script": the screenplay table `| S1 | voice text | screen | ≈ s |`;
                       its rows give the scenes when there is no scenes.json (cues split by code)
@@ -70,13 +69,13 @@ import json
 import math
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 from typing import Any, Callable
 
 from .core.errors import VPError
 from .core.io import now_iso, parse_iso, read_json, read_yaml, write_json, write_yaml
+from .core.paths import ELSA_DIR, job_folder_for
 
 KIND = "text"
 STAGES = ("brief", "script", "sketches", "voice", "music", "animation", "render", "capcut")
@@ -118,8 +117,8 @@ def is_text_job(folder: str | Path) -> bool:
 
 
 def new_job(folder: str | Path, text_file: str | Path, title: str | None = None) -> dict[str, Any]:
-    """Create a text job: request.yaml + source.md. Never overwrites an existing job."""
-    folder = Path(folder).expanduser().resolve()
+    """Create a text job, pointing at its original source. Never overwrite an existing job."""
+    folder = job_folder_for(folder)
     src = Path(text_file).expanduser().resolve()
     if not src.is_file():
         raise VPError("data", f"text file not found: {src}")
@@ -129,19 +128,13 @@ def new_job(folder: str | Path, text_file: str | Path, title: str | None = None)
     if (folder / "request.yaml").exists():
         raise VPError("data", f"a job already exists in {folder} (request.yaml); choose a new folder")
     folder.mkdir(parents=True, exist_ok=True)
-    if src.parent == folder:
-        rel = src.name                       # the text already lives in the job folder: kept as is
-    else:
-        rel = SOURCE
-        if (folder / SOURCE).exists():
-            raise VPError("data", f"{folder / SOURCE} already exists; choose a new folder")
-        shutil.copyfile(src, folder / SOURCE)
-    title = (title or "").strip() or _title_from_text(text) or folder.name
+    title = (title or "").strip() or _title_from_text(text) or (
+        folder.parent.name if folder.name == ELSA_DIR else folder.name)
     write_yaml(folder / "request.yaml", {"kind": KIND, "title": title, "enabled": False,
-                                         "created_at": now_iso(), "source": {"text": rel}})
+                                         "created_at": now_iso(), "source": {"text": str(src)}})
     from .projects import safe_touch
     safe_touch(folder)
-    return {"folder": str(folder), "title": title, "source": str(folder / rel),
+    return {"folder": str(folder), "title": title, "source": str(src),
             "estimate": estimate_job(folder)}
 
 
@@ -869,6 +862,7 @@ def main(argv: list[str]) -> int:
     m.add_argument("--version", help="vN (default: the newest render)")
     m.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    a.job = job_folder_for(a.job)
     if a.cmd == "timing":
         res = timing(a.job)
         if a.json:
@@ -925,6 +919,7 @@ def _main(a: argparse.Namespace) -> int:
             print(json.dumps(res, ensure_ascii=False, indent=1))
         else:
             print(f"CREATED {res['folder']}\ttitle: {res['title']}")
+            print(f"job folder: {res['folder']}")
             for line in estimate_lines(res["estimate"]):
                 print(line)
         return 0
@@ -933,7 +928,7 @@ def _main(a: argparse.Namespace) -> int:
         if a.json:
             print(json.dumps(res, ensure_ascii=False, indent=1))
         else:
-            print(f"job: {res['title']}\t{res['folder']}")
+            print(f"job: {res['title']}\njob folder: {res['folder']}")
             for s in STAGES:
                 print(f"  {'done' if res['stages'][s] else '-':<5} {s}")
             d = res["detail"]

@@ -18,6 +18,12 @@ export const ON_STAGE: Record<DirectorLang, string> = {
   en: 'on stage',
 }
 
+/** The label of the band button that opens the panel. */
+export const OPEN_PANEL: Record<DirectorLang, string> = {
+  ru: 'Открыть панель',
+  en: 'Open panel',
+}
+
 /** The label of the button that sends the director away. */
 export const LEAVE: Record<DirectorLang, string> = {
   ru: 'Выйти',
@@ -76,7 +82,7 @@ export const ACCENT = '#b4532a'
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.9.0'
+export const VERSION = '0.11.0'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -351,9 +357,9 @@ export const LOOK_INPUT = {
   light: {
     gray: {
       anchors: {
-        'surface-0': '#fbefe3',
-        'surface-1': '#fdf4ea',
-        'surface-2': '#fff9f3',
+        'surface-0': '#f6dfcc',
+        'surface-1': '#f9e8da',
+        'surface-2': '#fcf1e7',
         'text-primary': '#2a1b13',
         'text-secondary': '#4e3a2f',
         'text-muted': '#6a5244',
@@ -363,10 +369,10 @@ export const LOOK_INPUT = {
   dark: {
     gray: {
       anchors: {
-        'surface-0': '#1c1612',
-        'surface-1': '#221b16',
-        'surface-2': '#271f19',
-        'surface-3': '#2b231c',
+        'surface-0': '#26180f',
+        'surface-1': '#2c1d14',
+        'surface-2': '#312219',
+        'surface-3': '#34251c',
         'text-primary': '#f4e9df',
         'text-secondary': '#dac9bb',
         'text-muted': '#b9a596',
@@ -428,7 +434,7 @@ export const ELSA_TEXT: Record<DirectorLang, string> = {
 }
 
 /**
- * Told to the model beside a message that only calls Elsa by name ("Эльза", "Привет, Эльза"):
+ * Told to the model when a message calls Elsa by name or accepts an installer prompt:
  * the person means the plugin's guided start.
  */
 export const NAME_CALL_NOTE =
@@ -464,9 +470,16 @@ const GREETINGS: readonly string[] = [
 /** The spellings of the name a message may call her by. */
 const NAMES: readonly string[] = ['эльза', 'эльзочка', 'elsa']
 
+/** The two normalized RESTART drafts printed by install.sh, without the keystroke hint. */
+const INSTALLER_CALLS: readonly string[] = [
+  'эльза привет плагин установлен начнём',
+  'эльза плагин обновился продолжим мой проект с того места где остановились',
+]
+const INSTALLER_ENTER_HINT = 'нажмите enter чтобы отправить'
+
 /**
- * Whether a message only calls Elsa: her name alone, or with a greeting before or after it, in
- * any case and with any punctuation ("Эльза", "Привет, Эльза!", "Elsa, hi").
+ * Whether a message calls Elsa for guided start: just her name and an optional greeting, or one
+ * of the installer's own restart drafts. Ignore case and punctuation, but not extra words.
  */
 export function isNameCall(text: string): boolean {
   const words = text
@@ -474,6 +487,10 @@ export function isNameCall(text: string): boolean {
     .replace(/[^\p{L}\s]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+
+  if (INSTALLER_CALLS.some(call => words === call || words === `${call} ${INSTALLER_ENTER_HINT}`)) {
+    return true
+  }
 
   if (words === '' || words.length > 40) {
     return false
@@ -534,6 +551,11 @@ export function backgroundText(words: DirectorLang, count: number): string {
 
   return `Эльза работает в фоне: ${count} ${noun}`
 }
+
+export const BACK_OPTION = {
+  en: { label: '← Back', description: 'Back to the previous question' },
+  ru: { label: '← Назад', description: 'Вернуться к прошлому вопросу' },
+} as const
 
 /** The document pane: the buttons it shows when the model names none (approve first). */
 export const DOC_BUTTONS: Record<DirectorLang, readonly string[]> = {

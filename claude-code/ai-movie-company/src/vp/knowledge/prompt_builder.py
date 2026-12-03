@@ -18,7 +18,7 @@ nothing and the prompt is byte for byte what it was before the section existed �
 evals, replays and prompt hashes of jobs without a brief do not depend on this feature.
 
 The transcript itself is passed to the judge as the input `subtitles.txt`, not inside the prompt.
-S3c replays use the same function with a candidate version id and no brief.
+S3c replays use the same function with a candidate version id and any archived brief.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from ..steps._fragments import norm_tokens
 from .store import KnowledgeStore, KnowledgeVersion
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "prompts" / "s3a_select.md"
+TASK_DIR = TEMPLATE_PATH.parent
 BRIEF_TEMPLATE_PATH = TEMPLATE_PATH.with_name("s3a_brief.md")
 BRIEF_SLOT = "{{brief_section}}"    # in the selection template, right before "## The transcript"
 BRIEF_TEXT = "{{brief}}"            # in the brief template, between <brief> and </brief>
@@ -59,15 +60,17 @@ class BuiltPrompt:
                 "chars": self.chars, "sha256": self.sha256}
 
 
-def template_text() -> str:
-    return TEMPLATE_PATH.read_text(encoding="utf-8")
+def template_text(kind: str = "long") -> str:
+    task = TASK_DIR / f"s3a_select_{kind}_task.md"
+    return TEMPLATE_PATH.read_text(encoding="utf-8").replace(
+        "{{selection_task}}", task.read_text(encoding="utf-8").rstrip("\n"))
 
 
-def template_hash() -> str:
+def template_hash(kind: str = "long") -> str:
     """Hash of the selection template as a job WITHOUT a brief gets it (the brief slot rendered
     to nothing). The optional section therefore changed the state of no job that has no brief;
     its own wording is hashed by `brief_template_hash` and enters the state of briefed jobs only."""
-    return sha256_bytes(template_text().replace(BRIEF_SLOT, ""))
+    return sha256_bytes(template_text(kind).replace(BRIEF_SLOT, ""))
 
 
 def brief_template_text() -> str:
@@ -149,12 +152,12 @@ def format_rule(r: dict[str, Any]) -> str:
     return f"- **{r['id']}** ({r.get('kind', 'forbid')}): {r['text']}"
 
 
-def build_prompt(store: KnowledgeStore, version: str, kind: str, transcript: str, *, cap: int,
+def build_prompt(store: KnowledgeStore, version: str, kind: str, transcript: str, *, cap: int | None = None,
                  min_s: float, max_s: float, settings: dict[str, Any] | None = None,
                  brief: str | None = None) -> BuiltPrompt:
     """Build the selection prompt of `kind` (reel|long) from knowledge `version`.
 
-    `brief` — the director's task for this recording (free text) or None. Replays pass none."""
+    `brief` — the director's task for this recording (free text) or None. Only longs use `cap`."""
     if kind not in KIND_TITLE:
         raise ValueError(kind)
     opts = {**DEFAULTS, **(settings or {})}
@@ -169,11 +172,15 @@ def build_prompt(store: KnowledgeStore, version: str, kind: str, transcript: str
         "rules": "\n".join(format_rule(r) for r in rules) or "(no rules yet)",
         "cases": "\n".join(format_case(c, int(opts["case_text_max"])) for c in cases) or "(no cases yet)",
         "patterns": kv.patterns.strip() or "(no patterns yet)",
-        "cap": str(int(cap)), "min_s": _num(min_s), "max_s": _num(max_s),
+        "min_s": _num(min_s), "max_s": _num(max_s),
         "min_words": str(int(round(min_s * WORDS_PER_S))),
         "max_words": str(int(round(max_s * WORDS_PER_S))),
     }
-    template = template_text()
+    if kind == "long":
+        if cap is None:
+            raise ValueError("long fragment selection requires a proposal cap")
+        values["cap"] = str(int(cap))
+    template = template_text(kind)
     if template.count(BRIEF_SLOT) != 1:
         raise VPError("internal", f"{TEMPLATE_PATH.name} must hold exactly one {BRIEF_SLOT}")
     # The template is cut at the brief slot, each side is filled on its own and the section is

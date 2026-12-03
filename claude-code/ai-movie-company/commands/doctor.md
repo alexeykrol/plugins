@@ -15,3 +15,9 @@ bash`; no password; it skips what is already there); YouTube lines → not conne
 without it. Never edit
 `config.yaml` yourself. Never print, open or search for
 credential files, and never print environment variable values.
+
+Never offer installer test settings (`AIMC_*`) or edit the threshold. When space is short, free space.
+Measure free space only with `df -k ~`. Never walk the home folder or `~/Library` with `du`,
+`find`, or `ls -R`. To show what takes up space, open
+`open "x-apple.systempreferences:com.apple.settings.Storage"` with the help skill's
+«Освободите место на диске» card.

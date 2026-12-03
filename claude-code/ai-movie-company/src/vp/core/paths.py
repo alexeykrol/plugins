@@ -12,6 +12,25 @@ from .errors import VPError
 from .io import read_yaml, sha256_obj
 
 FULL = "full"  # item id of the full video
+ELSA_DIR = "Elsa"
+
+
+def job_folder_for(path: str | os.PathLike) -> Path:
+    """Resolve a source folder, a single source file, or an explicitly named workspace."""
+    given = Path(path).expanduser()
+    if given.name == ELSA_DIR and given.is_symlink():
+        raise VPError("data", f"the workspace must not be a symlink: {given}")
+    folder = (given.parent if given.is_file() else given).resolve()
+    if folder.name == ELSA_DIR:
+        return folder
+    workspace = folder / ELSA_DIR
+    if (workspace / "request.yaml").is_file() or not (folder / "request.yaml").is_file():
+        if workspace.is_symlink():
+            raise VPError("data", f"the workspace must not be a symlink: {workspace}")
+        if workspace.exists() and not workspace.is_dir():
+            raise VPError("data", f"the workspace must be a folder: {workspace}")
+        return workspace
+    return folder
 
 
 def vp_home() -> Path:

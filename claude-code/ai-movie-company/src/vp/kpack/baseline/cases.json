@@ -1,5 +1,33 @@
 [
   {
+    "id": "c-montage-from-clips",
+    "title": {
+      "ru": "Смонтировать ролик из снятых кусков",
+      "en": "Edit a reel from your clips"
+    },
+    "says": {
+      "ru": [
+        "вот видео, смонтируй",
+        "сделай ролик из этих кусков под музыку",
+        "собери вертикальный ролик из клипов с поездки"
+      ],
+      "en": [
+        "here are my clips, edit them into a reel",
+        "make a reel from these clips and cut it to music",
+        "turn my trip footage into a vertical montage"
+      ]
+    },
+    "scenario": "G",
+    "needs": [
+      "video"
+    ],
+    "result": {
+      "ru": "Смонтированный вертикальный ролик под музыку без титров.",
+      "en": "An edited vertical reel set to music, with no captions."
+    },
+    "status": "ready"
+  },
+  {
     "id": "c-reels-from-lecture",
     "title": {
       "ru": "Нарезать короткие ролики из лекции или эфира",

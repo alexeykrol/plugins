@@ -95,10 +95,10 @@ def marketplace() -> str:
 # ---- the settings switch -------------------------------------------------------------------------
 
 def _load_settings(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError) as e:
         raise SettingsError(f"{path} is not readable JSON ({type(e).__name__}); not touched") from e
     if not isinstance(data, dict):
@@ -106,17 +106,31 @@ def _load_settings(path: Path) -> dict[str, Any]:
     return data
 
 
+def _marketplace_settings(data: dict[str, Any], path: Path, mkt: str) -> tuple[dict, dict | None]:
+    extra = data.get("extraKnownMarketplaces")
+    if extra is None:
+        extra = {}
+    if not isinstance(extra, dict):
+        raise SettingsError(f"extraKnownMarketplaces in {path} is not an object; not touched")
+    entry = extra.get(mkt)
+    if entry is not None and not isinstance(entry, dict):
+        raise SettingsError(f"extraKnownMarketplaces.{mkt} in {path} is not an object; not touched")
+    return extra, entry
+
+
 def auto_status(mkt: str | None = None) -> dict[str, Any]:
     mkt = mkt or marketplace()
     path = settings_path()
     st = _state()
+    entry, auto, error = None, None, None
     try:
-        data = _load_settings(path)
-        entry = (data.get("extraKnownMarketplaces") or {}).get(mkt)
-        error = None
+        _, entry = _marketplace_settings(_load_settings(path), path, mkt)
+        value = entry.get("autoUpdate", False) if entry is not None else False
+        if not isinstance(value, bool):
+            raise SettingsError(f"extraKnownMarketplaces.{mkt}.autoUpdate in {path} is not a boolean")
+        auto = value
     except SettingsError as e:
-        entry, error = None, str(e)
-    auto = bool(isinstance(entry, dict) and entry.get("autoUpdate") is True)
+        error = str(e)
     return {"marketplace": mkt, "auto_update": auto, "entry_exists": isinstance(entry, dict),
             "settings": str(path), "offered": bool(st.get("declined_at") or st.get("enabled_at")),
             "declined_at": st.get("declined_at"), "error": error}
@@ -127,14 +141,7 @@ def set_auto(on: bool, mkt: str | None = None, now: datetime | None = None) -> d
     mkt = mkt or marketplace()
     path = settings_path()
     data = _load_settings(path)
-    extra = data.get("extraKnownMarketplaces")
-    if extra is None:
-        extra = {}
-    if not isinstance(extra, dict):
-        raise SettingsError(f"extraKnownMarketplaces in {path} is not an object; not touched")
-    entry = extra.get(mkt)
-    if entry is not None and not isinstance(entry, dict):
-        raise SettingsError(f"extraKnownMarketplaces.{mkt} in {path} is not an object; not touched")
+    extra, entry = _marketplace_settings(data, path, mkt)
     if entry is None:
         if not on:              # off and no entry: already off, nothing to write
             _record_choice(on, now)
@@ -219,7 +226,10 @@ def reminder_due(now: datetime | None = None, check_busy: bool = True,
     now = now or datetime.now(timezone.utc)
     st = _state()
     if auto_on is None:
-        auto_on = auto_status()["auto_update"]
+        status = auto_status()
+        if status["error"]:
+            return {"due": False, "reason": "auto-update status is unavailable", "error": status["error"]}
+        auto_on = status["auto_update"]
     if auto_on:
         return {"due": False, "reason": "auto-update is on"}
     if not st.get("declined_at"):
@@ -256,6 +266,25 @@ def _vkey(v: str) -> tuple[int, ...] | None:
     return _vtuple(v)
 
 
+def _has_plugin_runtime(root: Path) -> bool:
+    """Check the candidate's manifest and launcher entry points without running the copy."""
+    try:
+        path = root / ".claude-plugin" / "plugin.json"
+        if not path.is_file():
+            return False
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(manifest, dict) or manifest.get("name") != PLUGIN
+                or manifest.get("version") != root.name):
+            return False
+        for name in ("scripts/vp", "requirements.lock", "src/vp/__main__.py", "src/vp/cli.py"):
+            path = root / name
+            if not path.is_file() or not path.stat().st_size:
+                return False
+        return os.access(root / "scripts" / "vp", os.X_OK)
+    except (OSError, ValueError):
+        return False
+
+
 def check(plugin_root: Path | None = None, running: str | None = None) -> dict[str, Any]:
     """The running version against the newest folder of the plugin in Claude's cache. A newer one
     there = downloaded by an update, loads on the next start of Claude.
@@ -275,8 +304,7 @@ def check(plugin_root: Path | None = None, running: str | None = None) -> dict[s
     newest = None
     if plugin_root is not None and plugin_root.is_dir():
         versions = [(k, d.name) for d in plugin_root.iterdir()
-                    if d.is_dir() and (d / ".claude-plugin" / "plugin.json").is_file()
-                    and (k := _vkey(d.name)) is not None]
+                    if d.is_dir() and (k := _vkey(d.name)) is not None and _has_plugin_runtime(d)]
         if versions:
             newest = max(versions)[1]
     rk, nk = _vkey(running), _vkey(newest) if newest else None
@@ -316,10 +344,12 @@ def main(argv: list[str]) -> int:
             return 2
         if a.json:
             print(json.dumps(res, ensure_ascii=False))
+        elif res["error"]:
+            print(f"ERROR {res['error']}")
         else:
             print(f"auto-update for {res['marketplace']}: {'on' if res['auto_update'] else 'off'}"
                   + (f" (backup {res['backup']})" if res.get("backup") else ""))
-        return 0
+        return 2 if res["error"] else 0
     if a.cmd == "decline":
         decline()
         print("DECLINED auto-update; reminders on days " + ", ".join(map(str, REMINDER_DAYS)))

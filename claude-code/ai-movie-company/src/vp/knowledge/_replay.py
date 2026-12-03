@@ -38,7 +38,7 @@ from ..core.status import Status
 from ..steps import _fragments as F
 from ..steps.s3a_select import parse_output, place_fragments, transcript_text
 from . import _matching as M
-from .prompt_builder import build_prompt
+from .prompt_builder import build_prompt, template_hash
 from .store import KnowledgeStore
 
 KINDS = F.TYPES
@@ -261,7 +261,7 @@ def replay_path(store: KnowledgeStore, version: str, rid: str, kind: str) -> Pat
 
 def read_replay(store: KnowledgeStore, archive: Archive, version: str, rid: str,
                 kind: str) -> dict[str, Any] | None:
-    """A replay result for the same knowledge content, subtitles and brief."""
+    """A replay result for the same knowledge content, subtitles, brief and reel template."""
     doc = read_yaml(replay_path(store, version, rid, kind), default=None)
     meta = archive.load(rid)
     if not isinstance(doc, dict) or meta is None:
@@ -271,6 +271,8 @@ def read_replay(store: KnowledgeStore, archive: Archive, version: str, rid: str,
     if doc.get("subtitles_sha256") != meta.get("subtitles_sha256"):
         return None
     if doc.get("brief_sha") != (meta.get("live") or {}).get("brief_sha"):
+        return None
+    if kind == "reel" and doc.get("template_hash") != template_hash(kind):
         return None
     return doc
 
@@ -445,6 +447,8 @@ def run_replay(store: KnowledgeStore, archive: Archive, version: str, rids: Iter
                    "prompt_sha256": built.sha256, "cases": built.cases, "cost_usd": round(usd, 6),
                    "returned": len(items), "discarded": len(dropped),
                    "proposals": [{k: f_.get(k) for k in PROPOSAL_FIELDS} for f_ in kept]}
+            if kind == "reel":
+                doc["template_hash"] = template_hash(kind)
             write_yaml(path, doc)
             out.append({"recording_id": rid, "type": kind, "status": "replayed",
                         "proposals": len(kept), "discarded": len(dropped)})

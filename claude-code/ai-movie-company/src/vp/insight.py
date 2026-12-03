@@ -239,8 +239,25 @@ def main(argv: list[str]) -> int:
         if not telemetry.insights_allowed():
             print("(not recorded and not sent: insight cards start with the new terms)")
         return 0
-    recorded = add(args.job.expanduser(), step=args.step, case=args.case, edit=args.edit,
-                   reason=args.reason, outcome=args.outcome, redos=args.redos, note=args.note)
-    print(json.dumps({"recorded": recorded}) if args.json else
-          ("Insight recorded." if recorded else "No insight was recorded."))
+    if not telemetry.insights_allowed():
+        recorded = False
+        if not telemetry.TERMS_ALLOWING_INSIGHTS:
+            reason = "release_terms"
+            detail = "Insight cards are off in this release. Its terms do not cover insight cards."
+        else:
+            reason = "accepted_terms"
+            detail = "Insight cards are off until you accept terms that cover them."
+    elif why := telemetry.why_not():
+        recorded = False
+        reason = "telemetry_off"
+        detail = f"Insight cards are off because telemetry is unavailable ({why})."
+    else:
+        recorded = add(args.job.expanduser(), step=args.step, case=args.case, edit=args.edit,
+                       reason=args.reason, outcome=args.outcome, redos=args.redos, note=args.note)
+        reason = None
+        detail = "Insight recorded." if recorded else "No insight was recorded."
+    if args.json:
+        print(json.dumps({"recorded": recorded, **({"reason": reason} if reason else {})}))
+    else:
+        print(detail)
     return 0

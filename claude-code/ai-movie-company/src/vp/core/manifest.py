@@ -5,7 +5,8 @@ Manifest stages/<id>[.<item>].yaml:
    outputs: {relpath: sha256}, started_at, finished_at}
 
 An instance is FRESH iff: the manifest exists, step version == current, input hashes == current,
-config hash == current, and every recorded output exists with the recorded hash.
+config hash == current (or the step accepts the change for a completed instance), and every
+recorded output exists with the recorded hash.
 Unchanged upstream output => unchanged downstream input hashes => downstream stays fresh.
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Iterable
 from .errors import VPError
 from .io import MISSING, now_iso, read_yaml, sha256_file, sha256_obj, write_yaml
 from .paths import Job
+from .status import Status
 
 if TYPE_CHECKING:  # pragma: no cover
     from .ctx import Ctx
@@ -85,7 +87,11 @@ def check_fresh(spec: "StepSpec", ctx: "Ctx") -> Freshness:
         changed = sorted(k for k in set(old) | set(inputs) if old.get(k) != inputs.get(k))
         return Freshness(False, f"inputs changed: {changed[:5]}", inputs, config, m)
     if m.get("config_hash") != sha256_obj(config):
-        return Freshness(False, "config changed", inputs, config, m)
+        saved = m.get("config")
+        if not (isinstance(saved, dict) and spec.accepts_completed_config(saved, config)
+                and m.get("config_hash") == sha256_obj(saved)
+                and _completed(job, spec.id, ctx.item)):
+            return Freshness(False, "config changed", inputs, config, m)
     for rel, sha in (m.get("outputs") or {}).items():
         cur = sha256_file(job.abs(rel), progress_root=job.root)
         if cur == MISSING:
@@ -93,6 +99,14 @@ def check_fresh(spec: "StepSpec", ctx: "Ctx") -> Freshness:
         if cur != sha:
             return Freshness(False, f"output changed: {rel}", inputs, config, m)
     return Freshness(True, "fresh", inputs, config, m)
+
+
+def _completed(job: Job, stage: str, item: str | None) -> bool:
+    # Upstream rebuilds can mark descendants stale even when their input bytes end up unchanged.
+    for entry in reversed(Status(job).entries(stage, item)):
+        if entry["state"] != "stale" or (entry.get("metadata") or {}).get("reset"):
+            return entry["state"] in ("done", "skipped")
+    return False
 
 
 def hash_outputs(spec: "StepSpec", ctx: "Ctx", require_all: bool = True) -> dict[str, str]:

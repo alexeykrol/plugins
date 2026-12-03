@@ -2,8 +2,8 @@
 //
 // While the director is "on stage" in a session, the person can see it: replies open with her
 // name and picture, her first reply opens with a welcome splash, a band above the prompt says
-// she is here (her face moving and showing her mood, a progress bar while she works) and holds
-// a Leave button, the work indicator speaks her words, and the app takes the warm "Elsa's room"
+// she is here (name, release, notices, position and progress) and holds a Leave button,
+// the work indicator speaks her words, and the app takes the warm "Elsa's room"
 // look. The model gets the one-page contract (persona/contract.md) with the first command that
 // calls her, and in the system prompt after a compaction.
 //
@@ -63,7 +63,6 @@ import type {
   WorkTask,
 } from '../types'
 
-import { faceAt, FRAME_MS, MOOD_WORDS } from './faces'
 import { makeColors } from './make-colors.js'
 import {
   ACCENT,
@@ -75,6 +74,7 @@ import {
   AVATAR,
   AVATAR_TEXT,
   BACK_NOTE,
+  BACK_OPTION,
   BAND_EDGE,
   BAND_INK,
   BAND_INK_SOFT,
@@ -96,6 +96,7 @@ import {
   HERE_TEXT,
   isNameCall,
   LEAVE,
+  OPEN_PANEL,
   LEFT_NOTE,
   LEFT_TEXT,
   LEFT_TOAST,
@@ -129,6 +130,8 @@ import {
   WELCOME_BACK,
 } from './persona'
 import type { BuildInfo } from './persona'
+import { panelOpen, panelPrepare, panelRefresh } from './panel'
+import type { PanelCard, ProjectView } from './panel'
 import { SPLASH, SPLASH_ALT, SPLASH_HEIGHT, SPLASH_WIDTH } from './splash'
 
 const IDLE_WORK: TurnWork = { isRunning: false, startedAt: null, label: null, tasks: [] }
@@ -145,10 +148,14 @@ const doc = atom({ plugin: 'ai-movie-company', key: 'doc' } as const, null)
 const notice = atom({ plugin: 'ai-movie-company', key: 'notice' } as const, null)
 const action = atom({ plugin: 'ai-movie-company', key: 'action' } as const, null)
 const welcome = atom({ plugin: 'ai-movie-company', key: 'welcome' } as const, null)
+const FORM_COUNT = { plugin: 'ai-movie-company', key: 'formCount' } as const
+const MAX_QUESTION_OPTIONS = 4
 
 /** `$.store` keys: what outlives the session's process. */
 const STORE_SESSIONS = 'on-stage-sessions'
 const STORE_LANG = 'lang'
+/** True while Elsa's look may be on the app (set by a paint, cleared by a clear): D9. */
+const STORE_THEME = 'theme-painted'
 /** The restart card kept across the restart it asks for (PendingRestart). */
 const STORE_RESTART = 'pending-restart'
 /** How many sessions' "on stage" marks are kept; the oldest go first. */
@@ -158,12 +165,17 @@ const MAX_SEEN = 2000
 /** How long a task or tool label may be on the bar. */
 const MAX_LABEL = 80
 
-const LOOK: ThemeSetArgs = { colors: makeColors(LOOK_INPUT).theme }
+// the page itself takes Elsa's warm paper, so her mode is seen at a glance (owner, 2026-11-27)
+const LOOK: ThemeSetArgs = { colors: makeColors(LOOK_INPUT).theme, backdrop: { color: 'surface-0' } }
 
 // This process's own notes; a hot reload starts them over, which costs at most one more
 // copy of the contract in the conversation (and one more splash).
 let contractText: string | undefined
 let buildHeld: BuildInfo | undefined
+/** An outstanding theme request made by this mod in this session. */
+let stageTheme: Promise<unknown> | undefined
+let appleToolsMissing: Promise<boolean> | undefined
+let appleInstallCardAt: number | undefined
 let isContractSent = false
 /** False until the words' language came from the store, the system or the conversation. */
 let isLangKnown = false
@@ -171,8 +183,8 @@ let isLangKnown = false
 const seenReplies = new Map<string, boolean>()
 /** The band's clock while the director is on stage: colour drift and the engine's progress. */
 let ticker: Timer | undefined
-/** The face's clock while the director is on stage: one frame every FRAME_MS. */
-let faceClock: Timer | undefined
+/** The sweep's clock, only while the terminal draws an open-ended bar. */
+let sweepClock: Timer | undefined
 /** True from the moment she is called until her next reply is drawn: that reply gets the splash. */
 let isSplashDue = false
 /** True once the splash was given in this session: it is shown once. */
@@ -184,12 +196,15 @@ let splashReply: string | undefined
 const START_DELAY_MS = 30
 /** How often the band looks at the engine's progress and moves its colour. */
 const TICK_MS = 2000
+const SWEEP_MS = 700
 /** Status is sampled on the band clock, immediately on a job or activity change. */
 const POSITION_MS = 10_000
 const POSITION_TIMEOUT_MS = 3000
 const POSITION_MAX_MS = 120_000
 const POSITION_UNCHANGED_READS = 3
 const POSITION_BACKOFF_FACTOR = 2
+/** Space for the desktop band name and both buttons before the presence label is added. */
+const PRESENCE_MIN_COLUMNS = 48
 /** How long after a session starts the channel is asked (the session settles first). */
 const CHANNEL_DELAY_MS = 1500
 /** How often a waiting notice is looked at again (each look may ask `vp busy`). */
@@ -407,6 +422,36 @@ function langOf(text: string): DirectorLang | undefined {
   return latin >= 3 ? 'en' : undefined
 }
 
+/** Count forms, not questions. Prompts budget space for Back, or include it themselves.
+ * This fallback uses only a spare slot, never displacing an existing choice. */
+async function withBackOptions($: EngineInterface, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!Array.isArray(input.questions) || input.questions.length === 0 || !(await read($, onStage))) {
+    return input
+  }
+  const { value: seen } = await $.state.get(FORM_COUNT)
+  const count = typeof seen === 'number' ? seen : 0
+  await $.state.set(FORM_COUNT, count + 1)
+  if (count === 0) {
+    return input
+  }
+
+  const fallback = await read($, lang)
+  let changed = false
+  const questions = input.questions.map(question => {
+    const { question: text, options } = asRecord(question)
+    if (typeof text !== 'string' || !Array.isArray(options) || options.length >= MAX_QUESTION_OPTIONS ||
+        options.some(option => {
+          const { label } = asRecord(option)
+          return typeof label === 'string' && label.startsWith('← ')
+        })) {
+      return question
+    }
+    changed = true
+    return { ...question, options: [...options, BACK_OPTION[langOf(text) ?? fallback]] }
+  })
+  return changed ? { ...input, questions } : input
+}
+
 /** `ai-movie-company:start` -> `start`, for a name that is this plugin's own. */
 function ownShortName(name: string, plugin: string): string | undefined {
   return name.startsWith(`${plugin}:`) ? name.slice(plugin.length + 1) : undefined
@@ -486,14 +531,21 @@ async function isRemembered($: EngineInterface): Promise<boolean> {
 
 /** The look and, where no band is drawn, a status line with the name. */
 async function paint($: EngineInterface): Promise<void> {
+  // Entering may have yielded to a leave or a session close while remembering the stage.
+  if (!(await read($, onStage))) return
+
   startTicker($)
-  await $.theme.set(LOOK)
+  stageTheme = $.theme.set(LOOK)
+  await stageTheme
+  await $.store.set(STORE_THEME, true).catch(() => undefined)
   const surfaces = await $.session.surfaces()
   const hasBand = surfaces.some(one => one === 'terminal' || one === 'desktop' || one === 'mobile')
 
   if (surfaces.length > 0 && !hasBand) {
     $.ui.status(NAME[await read($, lang)])
   }
+  panelOpen($, () => panelProject($))
+  panelRefresh($)
 }
 
 /** The pipeline home, as the engine finds it: VP_HOME, else ~/.ai_video_pipeline. */
@@ -827,8 +879,8 @@ function bandPositionText(words: DirectorLang, held: BandProgress): string | nul
     const matches = position?.state === 'running' && (version !== null
       ? position.engine === held.step && position.version === version
       : position.engine === instance || (position.engine === held.step && position.item === held.item))
-    const code = Object.hasOwn(LIVE_ACTIVITY, held.step) ? LIVE_ACTIVITY[held.step] : 'running'
-    const label = (matches ? position.title[words] : undefined) ?? labels[code]
+    const code = Object.hasOwn(LIVE_ACTIVITY, held.step) ? LIVE_ACTIVITY[held.step]! : 'running'
+    const label = (matches ? position.title[words] : undefined) ?? labels[code]!
 
     return version === null ? label : `${label} · ${version}`
   }
@@ -864,16 +916,43 @@ async function tick($: EngineInterface): Promise<void> {
   }
   await followProgress($, at)
   await requestPosition($)
+  panelRefresh($)
 }
 
-/** One beat of the face: the next frame of her current mood. */
-async function faceTick($: EngineInterface): Promise<void> {
-  if (await read($, onStage)) {
-    await update($, beat, value => (value + 1) % 840)
+function stopSweepClock(): void {
+  sweepClock?.cancel()
+  sweepClock = undefined
+}
+
+function syncSweepClock($: EngineInterface, shown: boolean): void {
+  if (!shown) {
+    stopSweepClock()
+  } else if (sweepClock === undefined) {
+    try {
+      const clock = $.clock.every(SWEEP_MS, () => {
+        void sweepTick($, clock).catch(() => undefined)
+      })
+      sweepClock = clock
+    } catch {
+      // A host without a clock still gets a static bar.
+    }
   }
 }
 
-/** Starts the band's and the face's clocks once per process; a hot reload starts them again. */
+async function sweepTick($: EngineInterface, clock: Timer): Promise<void> {
+  // A detached terminal cannot render again to tell the clock to stop.
+  const shown = await read($, onStage) && (await $.session.surfaces()).includes('terminal')
+
+  if (sweepClock === clock) {
+    if (shown) {
+      await update($, beat, value => (value + 1) % SWEEP_CYCLE)
+    } else {
+      stopSweepClock()
+    }
+  }
+}
+
+/** Starts the colour and progress ticker once per process. */
 function startTicker($: EngineInterface): void {
   if (ticker === undefined) {
     try {
@@ -884,24 +963,264 @@ function startTicker($: EngineInterface): void {
       ticker = undefined
     }
   }
-
-  if (faceClock === undefined) {
-    try {
-      faceClock = $.clock.every(FRAME_MS, () => {
-        faceTick($).catch(() => undefined)
-      })
-    } catch {
-      faceClock = undefined
-    }
-  }
 }
 
 function stopTicker(): void {
   ticker?.cancel()
   ticker = undefined
-  faceClock?.cancel()
-  faceClock = undefined
+  stopSweepClock()
   positionPoll = undefined
+}
+
+const APPLE_STUBS = new Set(['python3', 'python', 'pip3', 'git', 'make', 'clang', 'gcc', 'cc'])
+const SHELL_PREFIXES = new Set(['!', '{', 'if', 'then', 'elif', 'else', 'while', 'until', 'do', 'time', 'command'])
+
+/** Tokenize simple shell words without treating redirects, comments or heredoc data as commands. */
+function* shellWords(command: string): Generator<{ word: string; separator: boolean }> {
+  const tokens = /[ \t]+|\n|(?:\d*|&)(?:<<<|<<-?|>>|<>|>&|<&|>\||[<>])|&&|\|\|&?|[;|&()]|#.*|(?:[^\s;&|()<>"'\\]+|"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S])+/y
+  const heredocs: { word: string; stripTabs: boolean }[] = []
+  let redirect = ''
+  let offset = 0
+  let match: RegExpExecArray | null
+  while ((match = tokens.exec(command)) !== null) {
+    const word = match[0]
+    offset = tokens.lastIndex
+    if (word === '\n') {
+      for (const { word: end, stripTabs } of heredocs.splice(0)) {
+        for (;;) {
+          const newline = command.indexOf('\n', offset)
+          const line = command.slice(offset, newline === -1 ? command.length : newline)
+          if (newline === -1) return
+          offset = newline + 1
+          if ((stripTabs ? line.replace(/^\t+/, '') : line) === end) break
+        }
+      }
+      tokens.lastIndex = offset
+      yield { word, separator: true }
+    } else if (/^[ \t#]/.test(word) || word === '\\\n') {
+      continue
+    } else if (/^[;&|()]$|^(?:&&|\|\|)$/.test(word)) {
+      yield { word, separator: true }
+    } else if (/^(?:\d*|&)[<>]/.test(word)) {
+      redirect = word
+    } else if (redirect !== '') {
+      if (/^\d*<<-?$/.test(redirect)) {
+        heredocs.push({ word: word.replace(/["'\\]/g, ''), stripTabs: redirect.endsWith('-') })
+      }
+      redirect = ''
+    } else {
+      yield { word, separator: false }
+    }
+  }
+}
+
+function* shellCommands(command: string): Generator<{ words: string[]; after: string }> {
+  let words: string[] = []
+  for (const { word, separator } of shellWords(command)) {
+    if (separator) {
+      yield { words, after: word }
+      words = []
+    } else if (words.length > 0 || (!/^[A-Za-z_][\w]*=/.test(word) && !SHELL_PREFIXES.has(word))) {
+      words.push(word)
+    }
+  }
+  yield { words, after: '' }
+}
+
+/** Recognize only bare stubs in command position, not paths or arguments. */
+function invokesAppleStub(command: string): boolean {
+  for (const { words: [head] } of shellCommands(command)) {
+    if (head !== undefined && APPLE_STUBS.has(/^(['"])([a-z0-9]+)\1$/.exec(head)?.[2] ?? head)) return true
+  }
+  return false
+}
+
+function unquote(word: string): string {
+  // Also accept a quoted path prefix followed by a plain slash suffix, e.g. "$HOME"/Library/*.
+  const quoted = /^(['"])([^'"\\]*)\1(\/[^'"\\]*)?$/.exec(word)
+  return quoted === null ? word : quoted[2] + (quoted[3] ?? '')
+}
+
+const INSTALLER_URL = 'https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/install.sh'
+
+function invokesInstaller(command: string): boolean {
+  let fromInstallerCurl = false
+  for (const { words, after } of shellCommands(command)) {
+    if (words.length === 0 && after === '\n') continue // A pipeline may continue on the next line.
+    const [head, ...args] = words.map(unquote)
+    if (/^(?:(?:\/usr)?\/bin\/)?(?:ba)?sh$/.test(head ?? '')) {
+      // Do not confuse a command string or a positional argument with the script being run.
+      let i = 0
+      while (/^-[eluxv]+$/.test(args[i] ?? '')) i++
+      if (fromInstallerCurl && (i === args.length || args[i] === '-s')) return true
+      if (args[i] === '--') i++
+      const script = args[i]
+      if (script !== undefined && /^(?:[^\r\n]*\/)?install\.sh$/.test(script) && !script.startsWith('-')) return true
+    }
+    fromInstallerCurl = after === '|' && /^(?:\/usr\/bin\/)?curl$/.test(head ?? '') &&
+      args.includes(INSTALLER_URL)
+  }
+  return false
+}
+
+const PRIVATE_HOME_FOLDERS = new Set(['Desktop', 'Documents', 'Downloads', 'Music', 'Movies', 'Pictures', 'Library'])
+const HOME_GLOBS = new Set(['*', '.*', '.[!.]*', '.??*'])
+
+/** A path relative to home, when home is explicit. Do not evaluate shell expansions. */
+function homePath(word: string, home: string | undefined): string | undefined {
+  const path = unquote(word)
+  const explicit = word === path || word.startsWith('"') ? /^(\$HOME|\$\{HOME\}|~)(?=\/|$)/.exec(path) : null
+  if (explicit !== null && !(explicit[0] === '~' && word.startsWith('"'))) {
+    return path.slice(explicit[0].length).replace(/^\/+|\/+$/g, '')
+  }
+  if (home && (path === home || path.startsWith(home + '/'))) {
+    return path.slice(home.length).replace(/^\/+|\/+$/g, '')
+  }
+  return undefined
+}
+
+/** Only inspect the starting paths, not find predicates or option values. */
+function* scanPaths(head: string, args: string[]): Generator<string> {
+  let options = true
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    const word = unquote(arg)
+    if (options && word === '--') {
+      options = false
+    } else if (head === 'find' && (/^[!()\-]/.test(word))) {
+      if (options && /^-[HLPXx]+$/.test(word)) continue
+      if (options && word === '-f') {
+        if (++i < args.length) yield args[i]!
+        continue
+      }
+      return
+    } else if (options && head === 'du' && word.startsWith('-') && word !== '-') {
+      if (/^-[AHLPacghkmnrsx]*[dI]$/.test(word)) i++
+      else if (!/^-[AHLPacghkmnrsx]+$|^-[AHLPacghkmnrsx]*[dI].+$/.test(word)) return
+    } else {
+      if (head === 'find') options = false
+      yield arg
+    }
+  }
+}
+
+async function scansPrivateHome($: EngineInterface, command: string): Promise<boolean> {
+  let cdHome = false
+  for (const { words: [raw, ...args], after } of shellCommands(command)) {
+    const head = unquote(raw ?? '').replace(/^(?:\/usr)?\/bin\//, '')
+    if (head === 'du' || head === 'find') {
+      const home = (await $.env.get('HOME'))?.replace(/\/+$/, '')
+      for (const arg of scanPaths(head, args)) {
+        const path = unquote(arg)
+        const relative = homePath(arg, home) ?? (cdHome && path !== '' && !path.startsWith('/')
+          ? path.replace(/\/+$/, '').replace(/^\.\//, '') : undefined)
+        if (relative === undefined) continue
+        const [first, second, ...rest] = relative.split('/') as [string, ...string[]]
+        const glob = /(?:^|[^\\])\*$/.test(arg) // Quoted asterisks do not expand.
+        if (relative === '' || relative === '.' || PRIVATE_HOME_FOLDERS.has(relative) ||
+            (glob && (HOME_GLOBS.has(relative) ||
+              (PRIVATE_HOME_FOLDERS.has(first) && second === '*' && rest.length === 0)))) return true
+      }
+    }
+
+    // Infer a relative path only immediately after a simple cd in the same shell.
+    if (raw === undefined && after === '\n') continue
+    cdHome = head === 'cd' && (after === ';' || after === '&&' || after === '\n') &&
+      (args.length === 0 || (args.length === 1 &&
+        homePath(args[0]!, (await $.env.get('HOME'))?.replace(/\/+$/, '')) === ''))
+  }
+  return false
+}
+
+const APPLE_INSTALL_CARD = {
+  ru: {
+    title: 'Нажмите «Установить» в окне Apple',
+    how: 'В окне Apple с предложением установить инструменты разработчика нажмите «Установить». Потом Apple покажет лицензию — нажмите «Agree» («Принимаю»).',
+    not_this: 'Не нажимайте «Не сейчас» / Cancel',
+    after: 'Дальше установщик ждёт Apple (до 30 минут) и продолжит сам — я напишу, когда закончит.',
+    buttons: ['Нажал(а) «Установить»'],
+  },
+  en: {
+    title: 'Click “Install” in the Apple window',
+    how: 'In the Apple window asking to install developer tools, click “Install”. Then Apple will show its license agreement. Click “Agree”.',
+    not_this: 'Do not click “Not Now” or “Cancel”',
+    after: 'The installer will wait for Apple (up to 30 minutes) and continue on its own. I’ll let you know when it finishes.',
+    buttons: ['I clicked “Install”'],
+  },
+}
+
+async function showAppleInstallCard($: EngineInterface): Promise<void> {
+  if (!(await developerToolsMissing($))) return
+  const stored = await $.store.get(STORE_LANG)
+  const at = await $.clock.now()
+  if (appleInstallCardAt !== undefined && at - appleInstallCardAt < 60_000) return
+
+  // Reserve the slot before drawing so concurrent Bash launches cannot both show the card.
+  appleInstallCardAt = at
+  try {
+    const shown = await showAction($, APPLE_INSTALL_CARD[isLang(stored) ? stored : 'ru'])
+    if (shown.deny === undefined) return
+  } catch {
+    // A card failure must not prevent the installer from running.
+  }
+  if (appleInstallCardAt === at) appleInstallCardAt = undefined
+}
+
+/** Apple's installer app, as the installer finds it (pgrep -f: the process name is cut to 16). */
+const APPLE_WINDOW_PROCESS = 'Install Command Line Developer Tools'
+const APPLE_WINDOW_POLL_MS = 2000
+const APPLE_WINDOW_WATCH_MS = 90_000
+let appleWindowWatch: { cancel(): void } | undefined
+
+/**
+ * The installer opens Apple's window only when the Mac has room for the tools; a run that stops
+ * on disk space opens none. So the Install card waits for the window itself to appear, for a
+ * minute and a half after the installer starts, and is never shown for a window that is not there.
+ */
+function watchAppleWindow($: EngineInterface): void {
+  appleWindowWatch?.cancel()
+  let started: number | undefined
+  let busy = false
+  const stop = (): void => {
+    appleWindowWatch?.cancel()
+    appleWindowWatch = undefined
+  }
+  try {
+    appleWindowWatch = $.clock.every(APPLE_WINDOW_POLL_MS, () => {
+      if (busy) return
+      busy = true
+      ;(async () => {
+        const now = await $.clock.now()
+        started ??= now
+        if (now - started > APPLE_WINDOW_WATCH_MS) {
+          stop()
+          return
+        }
+        const probe = await $.process.run(['/usr/bin/pgrep', '-f', APPLE_WINDOW_PROCESS], { timeoutMs: 3000 })
+        if (probe.exitCode === 0) {
+          stop()
+          await showAppleInstallCard($)
+        }
+      })().catch(() => stop()).finally(() => {
+        busy = false
+      })
+    })
+  } catch {
+    appleWindowWatch = undefined
+  }
+}
+
+function developerToolsMissing($: EngineInterface): Promise<boolean> {
+  return appleToolsMissing ??= (async () => {
+    try {
+      const probe = await $.process.run(['/usr/bin/xcode-select', '-p'], { timeoutMs: 3000 })
+      // Missing executable, timeout and other errors are not evidence that CLT is absent.
+      return (probe.exitCode === 1 || probe.exitCode === 2) &&
+        /^xcode-select: error: (?:unable to get active developer directory|no developer tools were found)\b/im.test(probe.stderr)
+    } catch {
+      return false
+    }
+  })()
 }
 
 /** Sets the language of the interface words and keeps it for the next sessions. */
@@ -910,6 +1229,7 @@ async function setLang($: EngineInterface, next: DirectorLang): Promise<void> {
 
   if (next !== (await read($, lang))) {
     await update($, lang, () => next)
+    panelRefresh($)
   }
 
   if ((await $.store.get(STORE_LANG)) !== next) {
@@ -973,24 +1293,37 @@ async function enter($: EngineInterface): Promise<boolean> {
   return true
 }
 
-/** Sends the director away, on the person's ask alone; false when she was not on stage. */
-async function leave($: EngineInterface): Promise<boolean> {
+/** Leaves the stage. Ending a session keeps its stage preference for when it is reopened. */
+async function leave($: EngineInterface, isEnding = false): Promise<boolean> {
   if (!(await read($, onStage))) {
     return false
   }
   await update($, onStage, () => false)
-  await remember($, false)
-  // The session has one theme and this clears it whoever set it: only here, on the person's ask.
-  await $.theme.clear()
-  $.ui.status(undefined)
+  if (!isEnding) {
+    await remember($, false)
+  }
   stopTicker()
   isSplashDue = false
+  const painted = stageTheme
+  if (painted !== undefined) {
+    stageTheme = undefined
+    // Do not let a pending set finish after its matching clear.
+    await painted.catch(() => undefined)
+    if (stageTheme === undefined) {
+      await $.theme.clear()
+      await $.store.set(STORE_THEME, false).catch(() => undefined)
+    }
+  }
+  if (isEnding) return true
+
+  $.ui.status(undefined)
   await update($, progress, value => {
     const held = asBandProgress(value)
 
     return held === null ? null : { ...idleProgress(held.job, held.selectedAt), position: held.position,
       liveVersion: held.liveVersion }
   })
+  panelRefresh($)
 
   return true
 }
@@ -1057,7 +1390,7 @@ function queueStart($: EngineInterface, args: string): void {
 }
 
 /** Prompts sent by the plugin bypass its own submit hook. */
-async function submitPrompt($: EngineInterface, args: { text: string; asUser?: boolean }) {
+async function submitPrompt($: EngineInterface, args: Parameters<EngineInterface['prompt']['submit']>[0]) {
   await requestPosition($, () => true).catch(() => undefined)
 
   return $.prompt.submit(args)
@@ -1262,7 +1595,7 @@ function workBar(
 const BACKGROUND_STALE_MS = 3 * 60 * 60_000
 /** An agent `$.agent.list()` has not listed for this long has ended and been dropped by the engine. */
 const AGENT_UNLISTED_MS = 30_000
-/** `$.store` key: this session's background work, so a reloaded mod still shows it. */
+/** `$.store` key: restorable background work, excluding local shell tasks. */
 const STORE_BACKGROUND = 'background-work'
 /** How many sessions' background lists the store keeps. */
 const MAX_BACKGROUND_SESSIONS = 20
@@ -1271,6 +1604,7 @@ const ENDED_STATUSES = new Set(['completed', 'failed', 'killed', 'stopped', 'can
 /** Width of the moving bar the terminal draws while she thinks or works in the background. */
 const SWEEP_WIDTH = 18
 const SWEEP_SPAN = 4
+const SWEEP_CYCLE = 2 * (SWEEP_WIDTH - SWEEP_SPAN)
 
 function isBackgroundTask(value: unknown): value is BackgroundTask {
   if (typeof value !== 'object' || value === null) {
@@ -1339,8 +1673,9 @@ async function setBackground($: EngineInterface, next: BackgroundTask[]): Promis
     const all = await storedBackground($)
     delete all[id]
 
-    if (next.length > 0) {
-      all[id] = next
+    const restorable = next.filter(one => one.kind !== 'shell')
+    if (restorable.length > 0) {
+      all[id] = restorable
     }
     const kept = Object.entries(all).slice(-MAX_BACKGROUND_SESSIONS)
     await $.store.set(STORE_BACKGROUND, Object.fromEntries(kept))
@@ -1510,13 +1845,15 @@ async function pruneBackground($: EngineInterface): Promise<void> {
   }
 }
 
-/** A session starts or the mod reloads: this session's background work comes back, the stale left out. */
+/** Restore durable hints without resurrecting a local shell from a previous engine process. */
 async function restoreBackground($: EngineInterface): Promise<void> {
   try {
     const id = await $.session.id()
     const kept = (await storedBackground($))[id] ?? []
     const now = await nowOf($)
-    const fresh = kept.filter(one => now === null || now - one.startedAt <= BACKGROUND_STALE_MS)
+    // On a hot reload the live state may already hold the shell. Without it, only the
+    // engine's next classic.Stop roster can confirm that the shell is still running.
+    const fresh = kept.filter(one => one.kind !== 'shell' && (now === null || now - one.startedAt <= BACKGROUND_STALE_MS))
     const held = await read($, background)
     const merged = [...held, ...fresh.filter(one => !held.some(mine => mine.id === one.id))]
     await setBackground($, merged)
@@ -1542,9 +1879,8 @@ function backgroundBar(
 /** A bar that moves: a lit span sweeping back and forth across a dim track, one cell a beat. */
 function sweepParts(beat: number): [string, string, string] {
   const travel = SWEEP_WIDTH - SWEEP_SPAN
-  const cycle = travel * 2
-  const step = ((beat % cycle) + cycle) % cycle
-  const at = step <= travel ? step : cycle - step
+  const step = ((beat % SWEEP_CYCLE) + SWEEP_CYCLE) % SWEEP_CYCLE
+  const at = step <= travel ? step : SWEEP_CYCLE - step
 
   return ['━'.repeat(at), '█'.repeat(SWEEP_SPAN), '━'.repeat(travel - at)]
 }
@@ -1660,6 +1996,7 @@ async function showDocument($: EngineInterface, input: Record<string, unknown>):
   }
   const body = text.length > MAX_DOC_CHARS ? `${text.slice(0, MAX_DOC_CHARS)}\n\n…` : text
   await update($, doc, () => ({ path, title, text: body, lang: words, buttons, sent: null }))
+  await notePanelCard($, 'doc')
   let opened: UiOpenResult
 
   try {
@@ -1696,12 +2033,14 @@ async function sendDocChoice($: EngineInterface, label: string): Promise<void> {
     return
   }
   await update($, doc, now => (now === null ? now : { ...now, sent: label }))
+  panelRefresh($)
 
   try {
     await submitPrompt($, { text: label, asUser: true })
   } catch {
     // Not delivered: the buttons come back, so the person can press again or type.
     await update($, doc, now => (now === null || now.sent !== label ? now : { ...now, sent: null }))
+    panelRefresh($)
   }
 }
 
@@ -2126,10 +2465,11 @@ async function showAction($: EngineInterface, input: Record<string, unknown>): P
     buttons,
     sent: null,
   }
-  await update($, action, () => card)
+  await keepRestart($, card)
   // A new step stands in for a welcome-back card still up.
   await update($, welcome, () => null)
-  await keepRestart($, card)
+  await update($, action, () => card)
+  await notePanelCard($, 'action')
 
   if (await hasBand($)) {
     return { result: actionResult(card, 'band') }
@@ -2162,12 +2502,14 @@ async function sendActionChoice($: EngineInterface, label: string): Promise<void
     return
   }
   await update($, action, now => (now === null ? now : { ...now, sent: label }))
+  panelRefresh($)
 
   try {
     await submitPrompt($, { text: label, asUser: true })
   } catch {
     // Not delivered: the card comes back, so the person can press again or type.
     await update($, action, now => (now === null || now.sent !== label ? now : { ...now, sent: null }))
+    panelRefresh($)
   }
 }
 
@@ -2304,8 +2646,106 @@ function isFinished(tasks: readonly WorkTask[]): boolean {
   return tasks.length > 0 && tasks.every(one => one.status === 'completed')
 }
 
+type PanelSource = 'action' | 'doc'
+type PanelScope = { id: number; job: string | null; gate: string | null }
+const panelScopes: Partial<Record<PanelSource, PanelScope>> = {}
+let panelCardId = 0
+
+function panelGate(held: BandProgress | null): string | null {
+  const position = held?.position
+
+  return position == null ? null : JSON.stringify([position.engine, position.version, position.wait, position.state])
+}
+
+function panelWait(held: BandProgress | null): string | null {
+  return held?.position?.wait == null ? null : panelGate(held)
+}
+
+/** Card identity belongs to the panel only. The original atoms and button handlers stay authoritative. */
+async function notePanelCard($: EngineInterface, source: PanelSource): Promise<void> {
+  const id = ++panelCardId
+  try {
+    const held = asBandProgress(await read($, progress))
+
+    panelScopes[source] = { id, job: held?.job ?? null, gate: panelWait(held) }
+  } catch {
+    delete panelScopes[source]
+  }
+}
+
+async function panelProject($: EngineInterface): Promise<ProjectView> {
+  const isOn = await read($, onStage)
+  const held = isOn ? asBandProgress(await read($, progress)) : null
+  const job = held?.job ?? null
+  const position = held?.position
+  const labels = POSITION_WORDS.ru
+  const word = (code: string | null | undefined) => code != null && Object.hasOwn(labels, code)
+    ? labels[code] ?? null : null
+  const gate = panelGate(held)
+  const waitGate = panelWait(held)
+  const cards: PanelCard[] = []
+  const choices = new Map<string, () => Promise<void>>()
+  const identities: number[] = []
+  const step = held === null ? null : (held.live ? bandPositionText('ru', held) : position?.title.ru) ??
+    word(position?.state) ?? 'Уточняю текущий этап'
+  const waiting = position?.wait == null ? null : word(position.wait) ?? word(position.state)
+  const add = (source: PanelSource, title: string, detail: string, labels: readonly string[],
+    send: (label: string) => Promise<void>) => {
+    const scope = panelScopes[source]
+
+    if (scope === undefined || scope.job !== job || (scope.gate !== null && scope.gate !== waitGate)) {
+      return
+    }
+    // A card can arrive just before the status read that first reports its gate.
+    scope.gate ??= waitGate
+    identities.push(scope.id)
+    cards.push({ title, detail, document: source === 'doc', buttons: labels.map((label, i) => {
+      const id = `${source}-${i}`
+      choices.set(id, () => send(label))
+      return { id, label }
+    }) })
+  }
+
+  // Fragment review has no approve/reject buttons today, even if an older card remains in chat.
+  if (isOn && position?.wait !== 'fragment_review') {
+    const hand = await read($, action)
+    const document = await read($, doc)
+
+    if (hand !== null && hand.sent === null) {
+      const detail = [hand.how, hand.notThis == null ? null : `${ACTION_NOT_MARK} ${hand.notThis}`, hand.after,
+        hand.kind === 'restart' ? ACTION_RESTART_NOTE[hand.lang] : null, ACTION_CHECK[hand.lang]].filter(Boolean).join('\n')
+      add('action', hand.title, detail, hand.buttons, label => sendActionChoice($, label))
+    }
+    if (document !== null && document.sent === null) {
+      add('doc', document.title, document.text, document.buttons, label => sendDocChoice($, label))
+    }
+  }
+  const canStart = job === null
+  if (canStart) {
+    choices.set('start', async () => queueStart($, ''))
+  }
+  const needsReply = position?.state === 'waiting_person' || position?.wait === 'terms_not_accepted'
+
+  return {
+    paper: bandColor(await read($, tint)),
+    lang: await read($, lang),
+    job, step, waiting: waiting === step ? null : waiting,
+    progress: held?.live === true ? held.percent : null,
+    progressText: held?.live === true ? `${Math.round(held.percent)}% · ${etaText('ru', held.etaS)}` : null,
+    hint: needsReply && cards.length === 0 ? 'Ответьте Эльзе в чате' : null,
+    canStart, cards,
+    choiceKey: JSON.stringify([isOn, job, gate, identities]),
+    press: async id => { await choices.get(id)?.() },
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    appleToolsMissing = undefined
+    appleInstallCardAt = undefined
+    appleWindowWatch?.cancel()
+    appleWindowWatch = undefined
+    await panelPrepare($, e.cwd, e.surface !== null)
     await $.command.register({
       name: 'director',
       description: 'Call the editing director of AI Movie Company into this conversation',
@@ -2329,14 +2769,28 @@ export const register: Register = on => {
       await update($, lang, () => storedLang)
     }
 
-    // A restart or a reload: the session comes back as the person left it, look included
-    // (a theme is display only and does not outlive the process).
+    // Restore the stage preference on restart or reload, then apply the look again.
     if (!(await isSwitchedOff($)) && ((await read($, onStage)) || (await isRemembered($)))) {
       await update($, onStage, () => true)
       await paint($)
+    } else {
+      // A look left over from an earlier Elsa session (Claude quit without ending it) must not
+      // colour a session without her (D9). Her own sessions paint it back on their next turn.
+      try {
+        // Never recorded, but Elsa was here before (a version before 0.10.8 painted without the
+        // mark): clear once too. A fresh install has nothing to clear.
+        const painted = await $.store.get(STORE_THEME)
+        const wasHere = (await $.store.get(STORE_SESSIONS)) !== undefined || storedLang !== undefined
+        if (painted === true || (painted === undefined && wasHere)) {
+          await $.theme.clear()
+          await $.store.set(STORE_THEME, false)
+        }
+      } catch {
+        // A host without a store or a theme: nothing was left over.
+      }
     }
 
-    // Work left running in the background before a reload is shown again until it ends.
+    // Bring back restorable background work. A local shell needs live engine state or a roster.
     await restoreBackground($)
 
     // Claude opened again after a restart the director asked for: the person is met where they left.
@@ -2349,9 +2803,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('session.end', async ($, e, next) => {
+    await leave($, true).catch(() => undefined)
+    return next(e)
+  })
+
   // A typed command of the plugin calls the director before the reply starts, so the reply
-  // opens with her face. A message that only calls her by name does too, and becomes the
-  // guided start: the model is told beside it, the person's words stay as typed.
+  // opens with her face. A call by name or an installer restart draft does too, and becomes
+  // the guided start: the model is told beside it, the person's words stay as typed.
   on('prompt.submit', async ($, e, next) => {
     let resumed: string[] = []
 
@@ -2422,6 +2881,12 @@ export const register: Register = on => {
       const startedAt = await nowOf($)
       await update($, work, held => ({ ...held, isRunning: true, startedAt, label: null }))
       await setMood($, 'working')
+      if (await read($, onStage)) {
+        // Another session without Elsa may have cleared the look meanwhile: put hers back.
+        stageTheme = $.theme.set(LOOK)
+        await stageTheme.catch(() => undefined)
+        await $.store.set(STORE_THEME, true).catch(() => undefined)
+      }
     } else {
       // A subagent's run: work in her name until its turn ends (it outlives hers when backgrounded).
       await addBackground($, e.agentId, 'agent', '')
@@ -2435,6 +2900,21 @@ export const register: Register = on => {
   // the way: the bookkeeping cannot stop a call.
   on('tool.call', async ($, e, next) => {
     const input = e as unknown as Record<string, unknown>
+    const command = input.command ?? asRecord(input.input).command
+    if (e.tool === 'Bash' && typeof command === 'string' && invokesAppleStub(command) &&
+        await developerToolsMissing($)) {
+      return { deny: "Apple's developer tools are not installed. That command opens Apple's install window. Follow /ai-movie-company:doctor to run the plugin installer instead." }
+    }
+    if (e.tool === 'Bash' && typeof command === 'string') {
+      try {
+        if (await scansPrivateHome($, command)) {
+          return { deny: 'macOS will ask the person for access to private folders. Measure free space with df -k ~ and open System Settings → General → Storage instead.' }
+        }
+        if (invokesInstaller(command) && await developerToolsMissing($)) watchAppleWindow($)
+      } catch {
+        // When the command or the host cannot be checked, let Bash go on.
+      }
+    }
     const isMain = e.agentId === undefined
     let run: JobRun | undefined
 
@@ -2453,6 +2933,21 @@ export const register: Register = on => {
     } catch {
       // Bookkeeping only.
     }
+    let forwarded = e
+    if (e.tool === 'AskUserQuestion') {
+      try {
+        // The test host flattens built-in input into the event; also accept the input envelope.
+        const { tool, agentId, tool_use_id, input: envelope, ...flatInput } = input
+        const nested = typeof envelope === 'object' && envelope !== null
+        const payload = nested ? asRecord(envelope) : flatInput
+        const rewritten = await withBackOptions($, payload)
+        if (rewritten !== payload) {
+          forwarded = (nested ? { ...e, input: rewritten } : { ...e, ...rewritten }) as typeof e
+        }
+      } catch {
+        // A state failure should never prevent the person from answering the question.
+      }
+    }
     // The mod's own tool is answered here; every other call goes on to the engine.
     let result: ToolCallResult
     try {
@@ -2462,7 +2957,7 @@ export const register: Register = on => {
           ? await showAction($, input)
           : e.tool === `mcp__${$.plugin.name}__${CLEAR_ACTION_TOOL}`
             ? await clearAction($)
-            : await next(e)
+            : await next(forwarded)
     } catch (error) {
       if (run !== undefined) {
         jobRuns.delete(run)
@@ -2490,6 +2985,7 @@ export const register: Register = on => {
         jobRuns.delete(run)
       }
     }
+    panelRefresh($)
 
     return result
   })
@@ -2585,6 +3081,11 @@ export const register: Register = on => {
   // /elsa: the short way in. The guided start runs right after, as if typed.
   on('command.run', { command: 'elsa' }, async ($, e) => callElsa($, e.args))
 
+  on('command.run', { command: 'panel' }, async $ => {
+    panelOpen($, () => panelProject($), true)
+    return { text: '' }
+  })
+
   // Name and picture where a reply opens. A reply keeps what it was first drawn with: one made
   // before the director came stays plain, one of her keeps her name after she left. Her first
   // reply after she was called opens with the welcome splash.
@@ -2665,12 +3166,15 @@ export const register: Register = on => {
     return next({ ...e, props: { ...e.props, word: words[hashOf(word) % words.length] ?? word } })
   })
 
-  // The band above the prompt: who the person is talking to (her face moving with her mood),
+  // The status band above the prompt: who the person is talking to,
   // which release she is, what the engine and the model are doing now, and the way out.
   // A hand step waiting for the person (or the welcome back after a restart) leads the band, framed,
   // whether or not the director is on stage.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) {
+      if (e.surface === 'terminal') {
+        stopSweepClock()
+      }
       return next(e)
     }
     const shown = await read($, notice)
@@ -2710,6 +3214,9 @@ export const register: Register = on => {
     const card = await cardNow($, $.ui.resolve(e))
 
     if (!(await read($, onStage))) {
+      if (e.surface === 'terminal') {
+        stopSweepClock()
+      }
       if (noticeRow === null && card === null) {
         return next(e)
       }
@@ -2735,22 +3242,26 @@ export const register: Register = on => {
     const release = `· v${releaseLabel(words, VERSION, await buildOf($))}`
     const { Progress, Text: LiveText } = $.ui.resolve(e)
     const positionLine = tracked === null ? null : bandPositionText(words, tracked)
+    // A slim band (owner, 2026-11-27): one line at rest, where the project stands sits in that line;
+    // a bar shows only while work runs.
     const restingPosition = running === null && positionLine !== null
-      ? <LiveText color={BAND_INK_SOFT}>{positionLine}</LiveText>
+      ? <LiveText color={BAND_INK_SOFT}>{`· ${positionLine}`}</LiveText>
       : null
     const engineBar =
       running === null ? null : (
         <Progress
-          label={positionLine ?? POSITION_WORDS[words].running}
+          label={positionLine ?? POSITION_WORDS[words].running!}
           value={running.percent}
           max={100}
           valueText={`${Math.round(running.percent)}% · ${etaText(words, running.etaS)}`}
           color={BAND_EDGE}
         />
       )
-    // A bar with no known end. The desktop draws Progress with no value as running; the terminal
-    // gets a row that moves on the face's clock (reading the beat redraws it every frame), so the
-    // clock beside it is seen ticking too.
+    if (e.surface === 'terminal') {
+      syncSweepClock($, (turn !== null && turn.value === undefined) || behind !== null)
+    }
+    // Desktop and mobile draw Progress with no value as running. The terminal reads the beat
+    // only for an open-ended row, so that row and its elapsed time redraw on the sweep's clock.
     const openBar = async (label: string, valueText: string) => {
       if (e.surface !== 'terminal') {
         return <Progress label={label} valueText={valueText} color={BAND_EDGE} />
@@ -2781,25 +3292,23 @@ export const register: Register = on => {
           {card}
           <Box flexDirection="row" gap={1}>
             <Text bold color={BAND_INK}>
-              {AVATAR_TEXT} {NAME[words]}
+              {NAME[words]}
             </Text>
             <Text color={BAND_INK_SOFT}>
               {ON_STAGE[words]} {release}
             </Text>
-            <Button key="leave" label={LEAVE[words]} onPress={() => leaveByButton($)} />
+            {restingPosition}
+            <Button key="open-panel" label={OPEN_PANEL[words]} variant="primary" onPress={() => panelOpen($, () => panelProject($), true)} />
+            <Button key="leave" label={LEAVE[words]} variant="primary" onPress={() => leaveByButton($)} />
           </Box>
           {noticeRow}
           {engineBar}
-          {restingPosition}
           {turnBar}
           {behindBar}
         </Box>
       )
     }
-    const { Box, Button, Text, Svg } = $.ui.resolve(e)
-    const held = await read($, mood)
-    // Work runs in the background after her turn: her face keeps working too.
-    const feeling = behind !== null && held === 'idle' ? 'working' : held
+    const { Box, Button, Text } = $.ui.resolve(e)
 
     return (
       <Box
@@ -2812,25 +3321,20 @@ export const register: Register = on => {
       >
         {card}
         <Box flexDirection="row" gap={1} alignItems="center">
-          <Svg
-            source={faceAt(feeling, await read($, beat))}
-            alt={`${NAME[words]} — ${MOOD_WORDS[words][feeling]}`}
-            width={28}
-            height={28}
-            isInteractive
-          />
-          <Text bold color={BAND_INK}>
+          <Text bold color={BAND_INK} wrap="truncate">
             {NAME[words]}
           </Text>
-          <Text color={BAND_INK_SOFT}>
-            {ON_STAGE[words]}
-          </Text>
-          <Text color={BAND_INK_SOFT}>{release}</Text>
-          <Button key="leave" label={LEAVE[words]} onPress={() => leaveByButton($)} />
+          {e.props.bodyColumns < PRESENCE_MIN_COLUMNS ? null : (
+            <Text color={BAND_INK_SOFT} wrap="truncate">{ON_STAGE[words]}</Text>
+          )}
+          {restingPosition}
+          <Button key="open-panel" label={OPEN_PANEL[words]} variant="primary" onPress={() => panelOpen($, () => panelProject($), true)} />
+          <Button key="leave" label={LEAVE[words]} variant="primary" onPress={() => leaveByButton($)} />
         </Box>
+        {/* The release on its own line: beside the buttons a narrow window squeezed it into a tall column. */}
+        <Text color={BAND_INK_SOFT}>{release.replace(/^· /, '')}</Text>
         {noticeRow}
         {engineBar}
-        {restingPosition}
         {turnBar}
         {behindBar}
       </Box>

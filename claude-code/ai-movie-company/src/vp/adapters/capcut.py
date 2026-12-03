@@ -4,10 +4,9 @@ The project has a video track with the cut and a text track with one editable su
 per cue (the same kind of segments CapCut makes when you import an .srt).
 
 FORMAT IS VERSION-BOUND. CapCut's draft format is undocumented. The writer fills
-`capcut_template.json`, derived from a real CapCut 9.8.0 (macOS) project by
-`scripts/capcut_template_from_draft.py` — every field CapCut wrote is kept, only ids, paths,
-times and texts are ours. When a CapCut update stops opening our drafts, re-derive the template
-(see that script) instead of patching fields here.
+`capcut_template.json`, derived from a real CapCut 9.8.0 (macOS) project. Every field CapCut wrote
+is kept, only ids, paths, times and texts are ours. If a CapCut update stops opening our drafts,
+the template needs a new verified reference project.
 
 Safety rules (owner, 2026-11-18):
   * only NEW folders are created in the CapCut drafts folder; existing projects are never
@@ -106,20 +105,28 @@ def capcut_running() -> bool:
     return proc.returncode == 0
 
 
-CAPCUT_APPS = (Path("/Applications/CapCut.app"), Path.home() / "Applications" / "CapCut.app")
+TEMPLATE_APP = Path("/Applications/CapCut.app")
+CAPCUT_APPS = (TEMPLATE_APP, Path.home() / "Applications" / "CapCut.app")
 
 
-def capcut_version(apps: tuple[Path, ...] | None = None) -> str | None:
-    """CapCut desktop version from its Info.plist (VP_CAPCUT_APP overrides the location)."""
+def _capcut_installation(apps: tuple[Path, ...] | None = None) -> tuple[Path, str] | None:
+    """Find the app and its version together (VP_CAPCUT_APP overrides the location)."""
     import plistlib
     env = os.environ.get("VP_CAPCUT_APP")
     for app in ((Path(env).expanduser(),) if env else (apps or CAPCUT_APPS)):
         try:
             with open(app / "Contents" / "Info.plist", "rb") as f:
-                return str(plistlib.load(f).get("CFBundleShortVersionString") or "") or None
+                version = plistlib.load(f).get("CFBundleShortVersionString")
+                return (app.absolute(), str(version)) if version else None
         except (OSError, plistlib.InvalidFileException):
             continue
     return None
+
+
+def capcut_version(apps: tuple[Path, ...] | None = None) -> str | None:
+    """CapCut desktop version from its Info.plist."""
+    installation = _capcut_installation(apps)
+    return installation[1] if installation else None
 
 
 def version_warning(installed: str | None, tpl: dict) -> str | None:
@@ -129,14 +136,34 @@ def version_warning(installed: str | None, tpl: dict) -> str | None:
         return (f"CapCut version unknown (CapCut.app not found); the project format follows "
                 f"CapCut {want}")
     if installed != want:
-        return (f"installed CapCut is {installed}, the project format follows CapCut {want}: if "
-                f"the project does not open, the template must be re-derived "
-                f"(scripts/capcut_template_from_draft.py)")
+        return (f"installed CapCut is {installed}, the project format follows CapCut {want}. "
+                "If the draft does not open, use the rendered video and report the version mismatch.")
     return None
 
 
 def load_template() -> dict[str, Any]:
     return json.loads(TEMPLATE_PATH.read_text(encoding="utf-8"))
+
+
+def load_export_template() -> dict[str, Any]:
+    """Move the reference app's font paths to the app that will open the draft."""
+    tpl = load_template()
+    installation = _capcut_installation()
+    if not installation or installation[0] == TEMPLATE_APP:
+        return tpl
+    app = installation[0]
+    text = tpl["proto"]["text_material"]
+    path = Path(text["font_path"])
+    if path.is_relative_to(TEMPLATE_APP):
+        text["font_path"] = str(app / path.relative_to(TEMPLATE_APP))
+    content = json.loads(text["content"])
+    for style in content.get("styles", []):
+        font = style.get("font") or {}
+        path = Path(font.get("path") or "")
+        if path.is_relative_to(TEMPLATE_APP):
+            font["path"] = str(app / path.relative_to(TEMPLATE_APP))
+    text["content"] = json.dumps(content, ensure_ascii=False)
+    return tpl
 
 
 def load_audio_template() -> dict[str, Any]:
@@ -579,13 +606,29 @@ def _cover(tl: ClipTimeline, out: Path) -> None:
         pass
 
 
+def _read_registry(root: Path) -> dict[str, Any] | None:
+    registry = root / ROOT_META
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise VPError("data", f"cannot read CapCut registry: {registry}") from e
+    except (ValueError, RecursionError) as e:
+        raise VPError("data", f"invalid CapCut registry: {registry}") from e
+    if not isinstance(data, dict) or not isinstance(data.get("all_draft_store"), list):
+        raise VPError("data", f"invalid CapCut registry: {registry}")
+    return data
+
+
 def register(root: Path, entry: dict, backup_dir: Path) -> Path | None:
     """Put `entry` first in root_meta_info.json. Saves a timestamped backup first.
 
     Returns the backup path (None if there was no registry yet)."""
     reg = root / ROOT_META
     backup = None
-    if reg.exists():
+    data = _read_registry(root)
+    if data is not None:
         backup_dir.mkdir(parents=True, exist_ok=True)
         backup = backup_dir / f"root_meta_info.{time.strftime('%Y%m%d-%H%M%S')}.json"
         n = 2
@@ -593,10 +636,9 @@ def register(root: Path, entry: dict, backup_dir: Path) -> Path | None:
             backup = backup_dir / f"root_meta_info.{time.strftime('%Y%m%d-%H%M%S')}-{n}.json"
             n += 1
         shutil.copy2(reg, backup)
-        data = json.loads(reg.read_text(encoding="utf-8"))
     else:
         data = {"all_draft_store": [], "draft_ids": 0, "root_path": str(root)}
-    store = data.setdefault("all_draft_store", [])
+    store = data["all_draft_store"]
     store.insert(0, entry)
     data["draft_ids"] = int(data.get("draft_ids") or 0) + 1
     data.setdefault("root_path", str(root))
@@ -636,16 +678,8 @@ def check_drafts(drafts_root: str | Path) -> dict[str, list[dict[str, Any]]]:
     A missing registry is empty. Legacy rows without a stored folder path are skipped.
     """
     root = Path(drafts_root).expanduser().absolute()
-    registry = root / ROOT_META
-    try:
-        data = json.loads(registry.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        data = {"all_draft_store": []}
-    except (ValueError, RecursionError) as e:
-        raise VPError("data", f"invalid CapCut registry: {registry}") from e
-    entries = data.get("all_draft_store") if isinstance(data, dict) else None
-    if not isinstance(entries, list):
-        raise VPError("data", f"invalid CapCut registry: {registry}")
+    registry = _read_registry(root)
+    entries = registry["all_draft_store"] if registry is not None else []
 
     registered = set()
     missing = []
@@ -708,7 +742,8 @@ def write_draft(tl: ClipTimeline, name: str, root: Path | None = None,
     if not root.is_dir():
         raise VPError("data", f"CapCut drafts folder not found: {root}. Is CapCut desktop installed "
                               "and opened at least once? (or set VP_CAPCUT_DRAFTS)")
-    tpl = load_template()
+    _read_registry(root)  # Fail before creating anything when the draft cannot be registered.
+    tpl = load_export_template()
     folder = unique_folder(root, safe_name(name))
     now_us = int(time.time() * 1_000_000)
     timeline_id, draft_id = _uid(), _uid()
@@ -817,7 +852,7 @@ def _clip_build(tl: ClipTimeline, name: str, audio: list[AudioClip] | None = Non
     def build(final: Path, rels: list[Path]) -> dict[str, Any]:
         t = dataclasses.replace(tl, video_path=final / rels[0])
         aud = [dataclasses.replace(c, path=final / r) for c, r in zip(audio, rels[1:])]
-        info = build_draft_info(t, load_template(), _uid(), audio=aud or None)
+        info = build_draft_info(t, load_export_template(), _uid(), audio=aud or None)
         for n, track in enumerate(info["tracks"]):          # rule K2/L3: the track's position
             for s in track["segments"]:
                 s["track_render_index"] = n
@@ -947,6 +982,8 @@ def export_job(job_root: str | Path, items: list[str] | None = None, root: Path 
     if missing:
         raise VPError("data", f"no finished clip (clips/<id>/cut.mp4) for: {', '.join(missing)}; "
                               f"available: {', '.join(available) or 'none'}")
+    if not items:
+        raise VPError("data", "no finished clip (clips/<id>/cut.mp4) to export")
     if running():
         raise VPError("data", "CapCut is running. Quit CapCut (Cmd+Q) and run the export again.")
     warning = version_warning(capcut_version(), load_template())
@@ -1067,22 +1104,26 @@ def main(argv: list[str]) -> int:
         except VPError:
             is_running = None
         installed = capcut_version()
+        drafts = drafts_root()
         # `installed`: is CapCut on this Mac at all — asked at the START of the text route, so
         # a missing CapCut is said before the work, not as an error at the last step
         res = {"running": is_running, "installed": installed is not None,
                "installed_version": installed,
-               "drafts": str(drafts_root()),
-               "drafts_exists": drafts_root().is_dir(),
+               "drafts": str(drafts),
+               "drafts_exists": drafts.is_dir(),
                "format": load_template()["source"]}
         if res["drafts_exists"]:
             try:
-                res["orphans"] = check_drafts(drafts_root())   # read-only: nothing is changed
+                res["orphans"] = check_drafts(drafts)   # read-only: nothing is changed
             except VPError as e:
                 res["orphans_error"] = e.msg
+            except OSError as e:
+                res["orphans_error"] = f"cannot inspect CapCut drafts ({e.__class__.__name__})"
+        res["ready"] = res["installed"] and "orphans" in res
         if a.json:
             print(json.dumps(res, ensure_ascii=False))
             return 0
-        print(f"CapCut running: {res['running']}\ndrafts: {res['drafts']} "
+        print(f"CapCut ready: {res['ready']}\nCapCut running: {res['running']}\ndrafts: {res['drafts']} "
               f"({'found' if res['drafts_exists'] else 'missing'})\n"
               f"draft format: CapCut {res['format']['capcut_app_version']}; installed: "
               f"{res['installed_version'] or 'not found'}")

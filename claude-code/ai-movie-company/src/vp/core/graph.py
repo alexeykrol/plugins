@@ -82,6 +82,10 @@ class StepSpec:
     def config(self, ctx: "Ctx") -> dict:
         return {}
 
+    def accepts_completed_config(self, saved: dict, current: dict) -> bool:
+        """Opt in to preserving verified completed outputs across generation-policy changes."""
+        return False
+
     def outputs(self, ctx: "Ctx") -> list[Path]:
         return []
 

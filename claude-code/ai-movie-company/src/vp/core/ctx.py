@@ -7,6 +7,7 @@ YouTube never imports the Google client. Tests pass ready objects instead.
 from __future__ import annotations
 
 import importlib
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -90,6 +91,7 @@ class Ctx:
         return c
 
     sleep: Callable[[float], None] = staticmethod(time.sleep)
+    force: bool = False  # explicit regeneration of this step instance, not a pipeline resume
 
     def retry(self, fn: Callable[[], Any]) -> Any:
         """Run `fn` with transport retries from config `retries` (default 3 retries, backoff 2/5/15 s).
@@ -154,13 +156,19 @@ def _make_renderer(ctx: Ctx) -> Any:
     if kind == "ffmpeg":
         return _load_attr("vp.adapters.render:FfmpegRenderer")(ctx.config)
     if kind == "remotion":
-        # Node or Chrome missing: the item is made in the plain look with a note, never a failure.
         kind, note = _load_attr("vp.adapters.render_remotion:effective_renderer")(ctx.config)
-        if kind == "ffmpeg":
-            r = _load_attr("vp.adapters.render:FfmpegRenderer")(ctx.config)
-            r.design_note = note
-            return r
-        return _load_attr("vp.adapters.render_remotion:RemotionRenderer")(ctx.config)
+        if kind == "remotion":
+            try:
+                renderer = _load_attr("vp.adapters.render_remotion:RemotionRenderer")(ctx.config)
+                renderer.workspace.ensure()
+            except (VPError, OSError, subprocess.SubprocessError):
+                note = ("The Remotion design tools could not be prepared. Using the plain look "
+                        "for now. Retry with `vp extras install`.")
+            else:
+                return renderer
+        r = _load_attr("vp.adapters.render:FfmpegRenderer")(ctx.config)
+        r.design_note = note
+        return r
     raise VPError("data", f"unknown renderer {kind!r}")
 
 

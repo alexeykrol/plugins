@@ -37,7 +37,7 @@ from ..builders.presets import REEL_PRESETS
 from ..core.errors import VPError
 from ..core.io import MISSING, atomic_write, canonical_json, now_iso, sha256_bytes, sha256_obj, write_json
 from ..core.lock import job_lock
-from ..core.paths import BuildPaths, FULL, Job, vp_home
+from ..core.paths import BuildPaths, FULL, Job, job_folder_for, vp_home
 from ..core.srt import format_srt, parse_srt
 from . import long_plan, reel_plan
 from ._author_fields import author_fields, check_author_fields
@@ -1267,7 +1267,7 @@ def _main(command: str, argv) -> int:
         parser.add_argument("--item")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    job = Job(args.job)
+    job = Job(job_folder_for(args.job))
     inputs = Inputs(job)
     result = {"command": command, "status": "ok", "work_root": None, "builds": []}
     rc = 0

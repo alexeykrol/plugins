@@ -9,6 +9,134 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.11.0 alpha — build 45 — 2026-12-02 23:53 UTC
+
+- YouTube sign-in now goes through Elsa's own sign-in service. The invented Google client file that
+  came with the plugin is gone: it never worked. Tokens are saved only on the user's Mac, and video
+  still goes directly to YouTube. Users with their own Google Desktop client can keep using it.
+- Elsa shows the YouTube login's end date when Google supplies it and offers to reconnect when
+  three days or less remain, or when the saved login has expired or been revoked.
+- The connection guide explains that Google has not finished reviewing Elsa and documents the
+  standard YouTube quota of 100 video uploads per project per day.
+- Honest results: updates, opening Claude after install, the Remotion extra, CapCut checks and
+  export, knowledge sync, insight cards, telemetry and the message feed no longer report success
+  without it.
+- Honest checks: service keys, caption fonts, Telegram and the terminal notifier are reported as
+  ready only as far as they were really checked.
+- A plain look is used when the Remotion extra is not fully installed. An update or a first
+  Remotion install no longer makes finished videos stale.
+- The "Back" answer works on forms with four choices, and the panel follows the dialog language.
+- Knowledge packs from the server carry data only. Rules always come from the release.
+- Elsa offers to analyse a public YouTube clip through the person's own Gemini app.
+- The manifest lists the privacy, terms and support pages and the network hosts.
+
+## 0.10.11 alpha — build 43 — 2026-11-28 10:22 UTC
+
+- The «Нажмите «Установить» в окне Apple» card now waits for Apple's window to actually open, so a
+  run that stops on disk space never shows a card for a window that is not there (D5).
+
+## 0.10.10 alpha — build 42 — 2026-11-28 10:17 UTC
+
+- On a Mac without Apple's developer tools, the plugin itself shows the «Нажмите «Установить» в
+  окне Apple» card as soon as the installer starts, and the card names the licence step that
+  follows (Agree). Elsa no longer asks about Apple's window in plain chat (D5, D15).
+- Elsa no longer walks the home folder to find what takes disk space: macOS asked the person for
+  access to Music, Desktop and other apps' data. Free space is measured with `df`, and Storage
+  settings are opened for the person (D13).
+- The installer's test settings are never offered to the person (D14).
+
+## 0.10.9 alpha — build 41 — 2026-11-28 08:53 UTC
+
+- A session without Elsa no longer keeps her colours left over from an earlier session that Claude
+  closed without ending it.
+
+## 0.10.8 alpha — build 40 — 2026-11-28 08:45 UTC
+
+- On a Mac without Apple's developer tools, writing to Elsa no longer pops Apple's «install
+  developer tools» window before the installer has explained anything.
+- The band's «на связи» stays on one line; in a narrow window it steps aside.
+- Elsa's colours are on only in her own sessions and leave with her.
+- The side chat knows today's date.
+
+## 0.10.7 alpha — build 39 — 2026-11-28 07:51 UTC
+
+- Elsa's panel is now a real Mac app, «Эльза» (Elsa in English): her face as the icon in the Dock,
+  her name in the menu. It is signed with the author's Apple Developer ID and checked by Apple
+  (notarized), so it opens on any Mac without a warning and keeps one identity across versions.
+- Dictation apps (MacWhisper and others) can now see the panel as an app to type into.
+
+## 0.10.6 alpha — build 38 — 2026-11-28 07:19 UTC
+
+- Elsa keeps everything she makes for a job (subtitles, fragments, renders, previews, notes) in one
+  folder `Elsa` inside the folder of the recording; the recording and its Zoom files stay untouched
+  beside it. Another tool that watches the Zoom folder took her renders for new recordings; now the two
+  never meet. Jobs started earlier stay where they are and continue there.
+- Elsa never takes the files in her own `Elsa` folder for a new source.
+
+## 0.10.5 alpha — build 37 — 2026-11-28 05:58 UTC
+
+Fixes from the first test of Elsa on a clean Mac (test VM, report docs/reports/vm-ui-test-2026-11-28.md):
+- Apple's "install the command line developer tools" window is brought to the front (it opened behind Claude).
+- With less than about 20 GB free the installer stops before asking Apple (`FAILED disk`): Apple's window
+  refuses then, and Elsa used to ask to press Install again in a loop. Elsa now names the cause and shows a
+  card to free space; the Install step is a card too.
+- «← Назад» is added by code to every Elsa form after the first (the model did not add it).
+- A background task that died with a restart no longer stays on the band.
+
+## 0.10.4 alpha — build 34 — 2026-11-28 05:26 UTC
+
+- Elsa's band in a narrow Claude Desktop window: the release line moved under the name and buttons,
+  so it no longer wraps into a tall column that hid half the chat (found in the test VM).
+- The band's «Открыть панель» button follows the interface language like «Выйти» (English: "Open panel").
+
+## 0.10.3 alpha — build 33 — 2026-11-27 08:02 UTC
+
+- **A slim band.** One line at rest — name, version, where the project stands, «Открыть панель», «Выйти»;
+  a progress bar shows only while work runs.
+- **«Чат сбоку» input grows upward** with its text (up to 40% of the window), as in Claude's own chat; text
+  inserted at the caret — a paste, MacWhisper's dictation — grows it at once.
+- **The panel tests itself before every release:** 33 checks in its own hidden window (tabs, tiles, colours
+  and contrast, the side chat, input growth, narrow windows). A long title no longer pushes the panel sideways.
+
+## 0.10.2 alpha — build 32 — 2026-11-27 06:40 UTC
+
+- **Elsa's mode is seen at a glance.** The chat page itself takes her warm colour, not only the band.
+- **«Выйти» is visible** on the band in Claude Desktop.
+- **A way back from every form.** Every form after the first carries «← Назад» (and «В начало» when
+  deeper); «Пропустить» means nothing was chosen, never a silent default.
+- **Panel:** the «Проект» tab is gone (it repeated the chat); «Кейсы» and «Обучение» show sample tiles;
+  the panel takes Elsa's band colour; paste and macOS dictation work in «Чат сбоку».
+
+## 0.10.1 alpha — build 31 — 2026-11-27 05:03 UTC
+
+- **The band shows the right version.** 0.10.0 named itself 0.9.0 on the band.
+- **Visible band buttons.** «Открыть панель» and «Выйти» are drawn as real buttons in Claude Desktop.
+
+## 0.10.0 alpha — build 30 — 2026-11-27 05:01 UTC
+
+### The panel and the chat
+
+- **See where you are without leaving the chat.** The panel opens beside the chat when Elsa starts. The live «Проект» tab shows the current step, progress, and the existing card and document buttons. «Кейсы», «Обучение», «Настройки» and «Чат сбоку» are placeholders for now. You can open the panel from «Открыть панель» in the band above the prompt. This is a first version and has yet to be checked in Claude Desktop. If the panel does not open, everything still works in the chat as before.
+- **A simpler status band.** The band keeps the project status but no longer shows or animates Elsa’s avatar.
+- **Pick up a project or start a new one.** Elsa’s first question lets you continue your latest project, pick another when there is one, start from a ready case, or describe a project from scratch.
+- **Choose a button or answer in your own words.** A pinned choice card can show up to four buttons. A reply in the chat counts as an answer too.
+
+### Clips → montage
+
+- **Make one video from a folder of clips.** Choose the mood, length and shape. Elsa looks through the footage, cuts to the beat and shows you the result. You can ask her to change the cut or finish it yourself in CapCut. The montage needs a music track and does not add captions. With your own track, it needs no outside service. The CapCut export is one edited video, not separate clips on the timeline.
+
+### Recording → reels and long videos
+
+- **Build from the chat.** Elsa can now use `vp reel`, `vp long-plan` and `vp long-render` from the dialog to build the edits you approve.
+- **Take as many good reels as the recording gives you.** Elsa looks for distinct fragments that stand on their own, without a preset cap. Updating the plugin does not make finished jobs redo their work.
+- **Give each Short a full description without a link line.** Elsa writes the description for people and search. If you want a clickable link to the full video, she can guide you through setting Related video by hand in YouTube Studio.
+- **Watch before you publish, right in the chat.** Elsa sends the finished videos in review order. If a file is too large to send, she tells you where to find it. She no longer opens a browser tab for every draft, and publishing still waits for your approval.
+
+### How Elsa works
+
+- **Keep what you teach Elsa.** Corrections and ways of working you’ve confirmed are saved in Elsa’s data folder with `vp lesson add|list|sync`. She reads the saved lessons at the start of work and uses the ones that apply.
+- **Use editing defaults as recommendations.** Elsa adapts choices about pacing, framing and what to cut to the material. When she is unsure, she brings you into the decision. Platform limits still apply.
+
 ## 0.9.0 alpha — build 28 — 2026-11-24 17:53 UTC
 
 ### Recording → reels

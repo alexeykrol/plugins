@@ -168,8 +168,11 @@ class S7Thumbnail(StepSpec):
             raise VPError("data", f"{item}: thumbnail {info['width']}x{info['height']}, want {THUMB_W}x{THUMB_H}")
         if size >= THUMB_MAX_BYTES:
             raise VPError("data", f"{item}: thumbnail {size} bytes ≥ 2 MB")
-        return {"candidate": n, "candidates": len(cands), "bytes": size,
-                "contrast": round(contrast, 2), "blur": round(chosen["blur"], 3)}
+        result = {"candidate": n, "candidates": len(cands), "bytes": size,
+                  "contrast": round(contrast, 2), "blur": round(chosen["blur"], 3)}
+        if note := getattr(ctx.renderer, "design_note", None):
+            result["note"] = note
+        return result
 
 
 STEP = S7Thumbnail()

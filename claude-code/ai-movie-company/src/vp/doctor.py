@@ -3,9 +3,10 @@
 First line: the plugin's release line (`INFO plugin: 0.8.8 alpha · build 57 · 2026-11-23 22:40
 UTC`, vp.buildinfo) — which build this report is about.
 Checks: Python version, virtualenv, dependencies importable, ffmpeg/ffprobe (+ the `subtitles`
-filter from libass and `drawtext`), VP_HOME writable, config sanity (publisher, notifier, judge).
-Secret contents are never read or printed: for credential files only "exists / missing" is shown,
-for env vars only "set / not set".
+filter from libass and `drawtext` with a usable font), VP_HOME writable, config sanity
+(publisher, notifier, judge).
+YouTube credential files are validated locally without printing their contents. For secret
+environment variables only "set / not set" is shown. No YouTube sign-in or API call is made.
 
 Also the add-ons for the design look (Node, Chrome Headless Shell, the Remotion project, the
 Remotion plugin for Claude — `vp extras`): a missing one is WARN with the fix in plain words.
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .core.config import config_path, load_config
+from .core.errors import VPError
 from .core.paths import vp_home
 
 MIN_PY = (3, 12)
@@ -88,6 +90,33 @@ def _render_checks(cfg: dict[str, Any]) -> list[tuple[str, str, str]]:
     ]
 
 
+def _font_check(ffmpeg: str, cfg: dict[str, Any]) -> tuple[str, str, str]:
+    from .adapters.render import _filter_quote, brand_settings, find_font
+
+    name = "drawtext font"
+    explicit = brand_settings(cfg).get("font_file")
+    try:
+        # A missing configured file must not appear to pass via the default font.
+        path = Path(explicit).expanduser() if explicit is not None else Path(find_font())
+        label = "configured font" if explicit is not None else "default font"
+        if not path.is_file():
+            return ("FAIL", name, f"{label} is not a file: {path} — check config brand.font_file")
+        filtergraph = f"drawtext=fontfile={_filter_quote(str(path))}:text=Ag"
+        proc = subprocess.run(
+            [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "debug", "-f", "lavfi",
+             "-i", "color=s=64x64:r=1", "-vf", filtergraph, "-frames:v", "1", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, TypeError, ValueError, VPError, subprocess.TimeoutExpired) as e:
+        detail = e.msg if isinstance(e, VPError) else type(e).__name__
+        return ("FAIL", name, f"could not check font ({detail}) — check config brand.font_file")
+    # Fontconfig-enabled FFmpeg can render successfully using a different face.
+    fallback = any("drawtext" in line and 'Using "' in line for line in (proc.stderr or "").splitlines())
+    if proc.returncode or fallback:
+        return ("FAIL", name, f"{label} did not render without substitution: {path} — check config brand.font_file")
+    return ("OK", name, f"{label} rendered by drawtext: {path}")
+
+
 def checks(home: Path | None = None) -> list[tuple[str, str, str]]:
     """[(level, name, detail)], level OK|INFO|WARN|FAIL."""
     res: list[tuple[str, str, str]] = []
@@ -115,8 +144,8 @@ def checks(home: Path | None = None) -> list[tuple[str, str, str]]:
         add("WARN", "ffmpeg video encoders", "could not list encoders")
     else:
         add("INFO", "ffmpeg video encoders", ", ".join(encoders) or "none of the tracked encoders")
+    filters = _ffmpeg_filters(fpath) if fpath else set()
     if fpath:
-        filters = _ffmpeg_filters(fpath)
         for f, why in (("subtitles", "burned-in subtitles (ffmpeg built with libass)"),
                        ("drawtext", "cards and thumbnails (ffmpeg built with libfreetype)")):
             add("OK" if f in filters else "FAIL", f"ffmpeg filter {f}",
@@ -139,6 +168,8 @@ def checks(home: Path | None = None) -> list[tuple[str, str, str]]:
         add("FAIL", "config", f"{config_path(h)}: {e}")
         return res
     add("OK", "config", str(config_path(h)))
+    if fpath and "drawtext" in filters:
+        res.append(_font_check(fpath, cfg))
     res.extend(_render_checks(cfg))
     res.extend(_publisher_checks(cfg))
     res.extend(_notifier_checks(cfg))
@@ -188,38 +219,37 @@ def _publisher_checks(cfg: dict[str, Any]) -> list[tuple[str, str, str]]:
                                     "publisher: youtube in config.yaml for real private uploads)")]
     if kind != "youtube":
         return [("FAIL", "publisher", f"unknown publisher {kind!r} (youtube | fake)")]
-    out = [("OK", "publisher", "youtube (videos are uploaded as private drafts)")]
+    from .adapters.publisher import PublisherError
+    from .adapters.youtube import _read_client, read_token
+    from .adapters.youtube_signin import login_expiry_warning, saved_login_expiry
+
+    out = [("INFO", "publisher", "youtube (private drafts; not checked online — run `vp youtube status`)")]
     missing = [m for m in YOUTUBE_MODULES if not _module_ok(m)]
     out.append(("FAIL" if missing else "OK", "youtube modules",
                 "missing: " + ", ".join(missing) if missing else "importable"))
     yt = cfg.get("youtube") or {}
-    secrets = yt.get("client_secrets_path")
-    if not secrets:
-        out.append(("FAIL", "youtube.client_secrets_path",
-                    "not set — put the path of the Google OAuth client file (client_secret_*.json, "
-                    "Desktop app) into youtube.client_secrets_path in config.yaml"))
+    client = yt.get("client_secrets_path")
+    if client:
+        _, _, problem = _read_client(client)
+        out.append(("FAIL", "youtube.client_secrets_path", problem) if problem else
+                   ("INFO", "youtube.client_secrets_path", "own Desktop client; not checked online"))
     else:
-        p = Path(str(secrets)).expanduser()
-        out.append(("OK", "youtube.client_secrets_path", f"{p} exists") if p.is_file() else
-                   ("FAIL", "youtube.client_secrets_path",
-                    f"{p} missing — put the Google OAuth client file (client_secret_*.json, "
-                    f"Desktop app) there, or point youtube.client_secrets_path at it"))
+        out.append(("INFO", "youtube sign-in", "Elsa sign-in service; not checked online"))
     token = yt.get("token_path")
-    if not token:
-        out.append(("FAIL", "youtube.token_path",
-                    "not set — choose a path for the login token in config.yaml "
-                    "(e.g. ~/.ai_video_pipeline/youtube_token.json), then run `vp youtube authorize`"))
+    try:
+        path, data, _ = read_token(token)
+    except PublisherError as e:
+        out.append(("FAIL", "youtube.token_path", e.msg))
+        path = Path(str(token)).expanduser() if token else None
     else:
-        p = Path(str(token)).expanduser()
-        out.append(("OK", "youtube.token_path", f"{p} exists") if p.is_file() else
-                   ("FAIL", "youtube.token_path",
-                    f"{p} missing — the channel is not connected: run `vp youtube authorize` "
-                    f"(browser login), then `vp youtube status`"))
-        out.extend(_login_problem(cfg, p))
-    out.append(("OK" if yt.get("channel_id") else "FAIL", "youtube.channel_id",
-                "set" if yt.get("channel_id") else
-                "not set — run `vp youtube authorize` (browser login): it fills the channel id in "
-                "itself"))
+        out.append(("INFO", "youtube.token_path", "saved login looks valid locally; not checked online"))
+        if (end := saved_login_expiry(data)) and (warning := login_expiry_warning(end)):
+            out.append(("WARN", "youtube login expiry", warning))
+    if path is not None:
+        out.extend(_login_problem(cfg, path))
+    out.append(("INFO", "youtube.channel_id", "set; not checked online") if yt.get("channel_id") else
+               ("FAIL", "youtube.channel_id", "not set — run `vp youtube authorize` (browser login), "
+                "then `vp youtube status`"))
     return out
 
 
@@ -248,11 +278,12 @@ def _notifier_checks(cfg: dict[str, Any]) -> list[tuple[str, str, str]]:
     if kind != "telegram":
         return [("FAIL", "notifier", f"unknown notifier {kind!r}")]
     tg = cfg.get("telegram") or {}
-    out = [("OK", "notifier", "telegram")]
+    out = [("INFO", "notifier", "telegram — not checked online")]
     for key in ("token_env", "chat_id_env"):
         name = tg.get(key)
         ok = bool(name and os.environ.get(str(name)))
-        out.append(("OK" if ok else "FAIL", f"telegram.{key}", f"env {name} " + ("set" if ok else "not set")))
+        out.append(("INFO" if ok else "FAIL", f"telegram.{key}",
+                    f"env {name} " + ("set; not checked online" if ok else "not set")))
     return out
 
 
@@ -265,8 +296,8 @@ def _judge_checks(cfg: dict[str, Any]) -> list[tuple[str, str, str]]:
         return [("WARN", "judge", f"fake ({src}): canned answers, tests only")]
     if kind == "claude_cli":
         exe = shutil.which("claude")
-        return [("OK" if exe else "FAIL", "judge",
-                 f"claude_cli ({src}): " + (exe or "`claude` not on PATH"))]
+        return [("INFO" if exe else "FAIL", "judge",
+                 f"claude_cli ({src}): " + (f"{exe} (found, not run)" if exe else "`claude` not on PATH"))]
     return [("FAIL", "judge", f"unknown judge {kind!r}")]
 
 

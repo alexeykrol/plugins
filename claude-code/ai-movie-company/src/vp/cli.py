@@ -2,6 +2,7 @@
 
   run <job> [--whole-recording [full|reel]]  run the pipeline until done / gate / failure
   status <job>                               print status summary
+  job-folder <path> [--json]                 resolve the workspace without writing
   stage <job> <id> [--item X] [--force] [--reset]
   reel <job> [--item ID] [--json]             compile, render and check local reels
   long-plan <job> [--json]                    compile a local long-video timeline
@@ -12,6 +13,7 @@
   approve-ingest <job>                       Telegram answers -> approval.yaml: vp.steps.s9_publish:approve_ingest(ctx)
   learn ...                                  S3c: vp.knowledge.learn:main(argv)
   knowledge ...                              vp.knowledge.store:main(argv)
+  lesson add|list|sync ...                   local field lessons: vp.lessons:main(argv)
   review show|preview|set|add|close ...      S3b gate in the dialog: vp.gates.review:main(argv)
   approve show|set ...                       S9 gate in the dialog: vp.gates.approve:main(argv)
   doctor [--json]                            machine/config readiness: vp.doctor:main(argv)
@@ -113,7 +115,7 @@ from .core import runner
 from .core.errors import (EXIT_CONSENT_REQUIRED, ConsentRequired, VPError, failure_noted,
                           note_failure, take_failure)
 from .core.lock import job_lock
-from .core.paths import Job
+from .core.paths import Job, job_folder_for
 
 EXIT_NOT_IMPLEMENTED = 3
 
@@ -175,6 +177,9 @@ MEDIA_COMMANDS = {
     "music": "vp.adapters.elevenlabs:music_main",
 }
 SUBCOMMAND_MAINS.update(MEDIA_COMMANDS)
+# Local-only command names are also kept out of the receiver's telemetry vocabulary.
+LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main"}
+DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # ---------------------------------------------------------------------------------------------
 # commands that may run long (render, upload, export, install): a busy marker while they run,
 # except the quick sub-commands listed in QUICK_SUBCOMMANDS
@@ -195,8 +200,9 @@ QUICK_SUBCOMMANDS = {("extras", "status"), ("extras", "check"), ("extras", "deci
 # the channel's own commands are neither recorded nor followed by a flush (the mod calls them);
 # `version` only reads two files of the plugin (the installer and the release script ask it too)
 LOCAL_BUILD_COMMANDS = {"reel", "long-plan", "long-render"}
+LOCAL_COMMANDS = LOCAL_BUILD_COMMANDS | LOCAL_ONLY_MAINS.keys()
 SILENT_COMMANDS = {"telemetry", "insight", "messages", "kpack", "case", "busy", "progress", "version",
-                   "pick", None} | LOCAL_BUILD_COMMANDS
+                   "pick", None} | LOCAL_COMMANDS
 # commands the mod runs in EVERY session (the channel, reminders, restart): they do not make the
 # session Elsa's for the prompt journal (vp.journal.mark_session); any other command does
 NOT_ELSA_COMMANDS = SILENT_COMMANDS | {"update", "app"}
@@ -269,6 +275,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="vp", description="video pipeline")
     p.add_argument("--home", help="pipeline home (sets VP_HOME; default ~/.ai_video_pipeline)")
     sub = p.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("job-folder", help="resolve a folder or source file to its job folder")
+    s.add_argument("path")
+    s.add_argument("--json", action="store_true")
     for name in ("run", "status", "unlock", "approve-ingest", "judge-pending"):
         s = sub.add_parser(name, allow_abbrev=name != "run")
         s.add_argument("job")
@@ -290,7 +299,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("resolve-upload")
     s.add_argument("job")
     s.add_argument("item")
-    for name in ("learn", "knowledge", "review", "approve", "doctor", "youtube", "results",
+    for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
                  "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text",
                  "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "insight",
                  "messages", "kpack", "case", "busy", "update", "version", "transcribe", "captions",
@@ -309,7 +318,7 @@ def _command_of(raw: list[str]) -> tuple[str | None, str | None]:
     goes to telemetry (the rest may be the person's text)."""
     words = [w for w in raw if not w.startswith("-")]
     cmd = words[0] if words else None
-    sub = words[1] if len(words) > 1 and cmd in SUBCOMMAND_MAINS else None
+    sub = words[1] if len(words) > 1 and cmd in DELEGATED_MAINS else None
     if sub is not None and ("/" in sub or len(sub) > 40):
         sub = None
     return cmd, sub
@@ -321,7 +330,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["VP_HOME"] = str(Path(home).expanduser().resolve())
     read_status = raw[:1] == ["status"] and os.environ.get("VP_STATUS_READ_ONLY") == "1"
     read_plan = raw[:1] == ["run"] and "--plan" in raw[:raw.index("--") if "--" in raw else len(raw)]
-    if read_status or read_plan:
+    if read_status or read_plan or raw[:1] == ["job-folder"]:
         # Read commands bypass session marks, busy markers, telemetry, and background sync.
         take_failure()
         try:
@@ -331,7 +340,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cmd, sub = _command_of(raw)
     from . import telemetry
     from .busy import marker
-    local = cmd in LOCAL_BUILD_COMMANDS or (cmd, sub) in LOCAL_SUBCOMMANDS
+    local = cmd in LOCAL_COMMANDS or (cmd, sub) in LOCAL_SUBCOMMANDS
     quiet = cmd in SILENT_COMMANDS or local
     is_busy = cmd in BUSY_COMMANDS and (cmd, sub) not in QUICK_SUBCOMMANDS and not local
     t0 = time.monotonic()
@@ -375,8 +384,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _dispatch(raw: list[str]) -> int:
     # learn / knowledge: everything after the subcommand goes to their own parser untouched
     # (argparse REMAINDER cannot start with an option such as `--force`)
-    if raw and raw[0] in SUBCOMMAND_MAINS:
-        target = SUBCOMMAND_MAINS[raw[0]]
+    if raw and raw[0] in DELEGATED_MAINS:
+        target = DELEGATED_MAINS[raw[0]]
         fn = _lookup(target)
         try:
             return int(fn(raw[1:]) or 0) if fn else _not_implemented(raw[0])
@@ -389,10 +398,22 @@ def _dispatch(raw: list[str]) -> int:
     cmd = args.command
     if cmd == "run" and args.json and not args.plan:
         parser.error("--json requires --plan")
-    if cmd == "stage" or (cmd == "run" and not args.plan):
-        from .projects import safe_touch
-        safe_touch(args.job)          # K3: every job worked on is listed by `vp projects list`
     try:
+        if cmd == "job-folder":
+            folder = job_folder_for(args.path)
+            if args.json:
+                import json
+                print(json.dumps({"job_folder": str(folder),
+                                  "exists": (folder / "request.yaml").is_file()},
+                                 ensure_ascii=False))
+            else:
+                print(f"job folder: {folder}")
+            return 0
+        if hasattr(args, "job") and cmd != "judge-pending":
+            args.job = job_folder_for(args.job)
+        if cmd == "stage" or (cmd == "run" and not args.plan):
+            from .projects import safe_touch
+            safe_touch(args.job)      # K3: every job worked on is listed by `vp projects list`
         if cmd == "run":
             job = Job(args.job)
             if args.plan:
@@ -455,7 +476,10 @@ def _dispatch(raw: list[str]) -> int:
             return runner.unlock(Job(args.job))
         if cmd == "judge-pending":
             from .core.judge import pending_tasks
-            tasks = pending_tasks(Job(args.job))
+            folder = job_folder_for(args.job)
+            # Knowledge replay also stages standalone judge tasks without a job request.
+            job = Job(folder if (folder / "request.yaml").is_file() else args.job)
+            tasks = pending_tasks(job)
             for t in tasks:
                 print(f"{t['task']}\t{t['output']}")
             if not tasks:

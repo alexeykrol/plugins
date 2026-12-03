@@ -17,17 +17,18 @@
 #                               opened and this run waited 6 minutes): run this again at once,
 #                               without asking — it waits on and then goes on; ~30 minutes in all
 #   STATUS: FAILED <step>     — the message above says what went wrong (`devtools`: Apple's window
-#                               was closed; a rerun opens it again)
+#                               was closed; a rerun opens it again; `disk`: free space first)
 #
 # Its own log: every line it prints (and the engine's output) also goes to a lasting file,
 # ~/.ai_video_pipeline/logs/install-<UTC time>.log. It stays on this Mac: the installer sends nothing
 # to the plugin's authors (it runs before the person accepts the terms). If something went wrong,
 # the person may attach the log to a message themselves.
 #
-# For testing (not for users): AIMC_STORE=<owner/repo | path to a marketplace folder> installs from
+# AIMC_* settings are for test and support use only — never offer them to the person.
+# AIMC_STORE=<owner/repo | path to a marketplace folder> installs from
 # another store (default alexeykrol/plugins); AIMC_MARKETPLACE=<name> its marketplace name (default
 # krol); AIMC_SKIP_ADDONS=1 skips the add-ons; AIMC_DEVTOOLS_WAIT / AIMC_DEVTOOLS_POLL (seconds)
-# shorten the wait for Apple's tools.
+# shorten the wait for Apple's tools; AIMC_DEVTOOLS_MIN_FREE_GB overrides their 20 GB preflight.
 set -uo pipefail
 
 STORE="${AIMC_STORE:-alexeykrol/plugins}"
@@ -98,9 +99,34 @@ FF_BASE=https://ffmpeg.martin-riedl.de/download/macos
 MACOS_MIN=1300; ADDONS_MACOS_MIN=1305; DISK_MIN_MB=1024; ADDONS_DISK_MIN_MB=2048
 MACOS_VER="$(sw_vers -productVersion 2>/dev/null || echo 0)"
 MACOS_NUM="$(echo "$MACOS_VER" | awk -F. '{ printf "%d", $1 * 100 + $2 }')"
-FREE_MB="$(df -Pk "$HOME" 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1024 }')"
 [ "${MACOS_NUM:-0}" -ge "$MACOS_MIN" ] \
   || fail macos "this Mac has macOS $MACOS_VER; the plugin and Claude itself need macOS 13 (Ventura) or newer — update macOS in System Settings → General → Software Update, then run the installer again"
+home_free_kb() { df -k "$HOME" 2>/dev/null | awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $4 }'; }
+FREE_KB="$(home_free_kb)"
+FREE_MB=$(( ${FREE_KB:-0} / 1024 ))
+
+DEVTOOLS_MARK="$HOME/.ai_video_pipeline/install/devtools-requested"
+DEVTOOLS_MIN_FREE_GB="${AIMC_DEVTOOLS_MIN_FREE_GB:-20}"
+devtools_ok() { xcode-select -p >/dev/null 2>&1; }
+check_devtools_disk() {
+  local low_gb
+  [ -n "$1" ] || return 0
+  # Match the decimal GB Apple shows in the dialog, with an unrounded comparison.
+  low_gb="$(LC_ALL=C awk -v kb="$1" -v min="$DEVTOOLS_MIN_FREE_GB" \
+    'BEGIN { gb = kb * 1024 / 1000000000; if (gb < min) printf "%.2f", gb }')"
+  [ -z "$low_gb" ] || fail disk "this Mac has $low_gb GB free; Apple needs about $DEVTOOLS_MIN_FREE_GB GB for the developer tools — free some space and run the installer again"
+}
+need_devtools=0; request_devtools=0
+if ! devtools_ok; then
+  need_devtools=1
+  asked="$(cat "$DEVTOOLS_MARK" 2>/dev/null || echo 0)"
+  case "$asked" in ''|*[!0-9]*) asked=0 ;; esac
+  # Preflight a new request, not an install that Apple may already be working on.
+  if [ $(( $(date +%s) - asked )) -gt 2400 ]; then        # not asked in the last 40 minutes
+    check_devtools_disk "$FREE_KB"
+    request_devtools=1
+  fi
+fi
 [ "${FREE_MB:-0}" -ge "$DISK_MIN_MB" ] \
   || fail disk "the Mac has only ${FREE_MB:-0} MB free; the installation needs about 1 GB (2 GB with the design add-ons) — free some space (empty the Bin, delete old downloads) and run the installer again"
 ADDONS_HOLD=""
@@ -118,26 +144,31 @@ say "Installing AI Movie Company: $STEPS steps, about 3–5 minutes. Please wait
 #    under the 10 minutes of one Claude command) — and go on with the install in the same run.
 #    Still installing when the time is up: STATUS: NEED_DEVTOOLS (the assistant runs this again at
 #    once, without asking; about 30 minutes in all). Apple's window closed without installing:
-#    STATUS: FAILED devtools (the assistant asks with buttons; a rerun opens the window again).
-DEVTOOLS_MARK="$HOME/.ai_video_pipeline/install/devtools-requested"
+#    STATUS: FAILED disk if space is now short, or FAILED devtools (no assumption about why).
 DEVTOOLS_WAIT="${AIMC_DEVTOOLS_WAIT:-360}"
 DEVTOOLS_POLL="${AIMC_DEVTOOLS_POLL:-10}"
-devtools_ok() { xcode-select -p >/dev/null 2>&1; }
 # Apple's installer app (verified on disk: /System/Library/CoreServices/Install Command Line
 # Developer Tools.app, executable "Install Command Line Developer Tools"). -f: the process name
 # itself is cut to 16 characters by macOS.
 apple_window_open() { pgrep -f "Install Command Line Developer Tools" >/dev/null 2>&1; }
-if ! devtools_ok; then
-  mkdir -p "$(dirname "$DEVTOOLS_MARK")"
-  asked="$(cat "$DEVTOOLS_MARK" 2>/dev/null || echo 0)"
-  case "$asked" in ''|*[!0-9]*) asked=0 ;; esac
-  if [ $(( $(date +%s) - asked )) -gt 2400 ]; then        # not asked in the last 40 minutes
+raise_apple_window() {
+  [ "$raised" = 0 ] || return 0
+  if open -a "/System/Library/CoreServices/Install Command Line Developer Tools.app" >/dev/null 2>&1; then
+    raised=1
+  fi
+}
+if [ "$need_devtools" = 1 ]; then
+  raised=0; seen=0; gone=0
+  if [ "$request_devtools" = 1 ]; then
+    mkdir -p "$(dirname "$DEVTOOLS_MARK")"
     xcode-select --install >/dev/null 2>&1 || true
+    # LaunchServices may not have started the app yet. Only activate a running window.
+    if apple_window_open; then seen=1; raise_apple_window; fi
     date +%s >"$DEVTOOLS_MARK"
-    say "      Apple's window \"install the command line developer tools\" is open: press Install."
+    say "      When Apple's window \"install the command line developer tools\" appears, press Install."
   fi
   say "      waiting for Apple's developer tools (up to $(( DEVTOOLS_WAIT / 60 )) minutes)…"
-  waited=0; seen=0; gone=0
+  waited=0
   until devtools_ok; do
     if [ "$waited" -ge "$DEVTOOLS_WAIT" ]; then
       say "Apple is still installing its developer tools."
@@ -145,12 +176,15 @@ if ! devtools_ok; then
       echo "STATUS: NEED_DEVTOOLS"
       exit 0
     fi
-    if apple_window_open; then seen=1; gone=0
+    if apple_window_open; then
+      seen=1; gone=0
+      raise_apple_window
     elif [ "$seen" = 1 ]; then
       gone=$((gone + 1))
       if [ "$gone" -ge 6 ]; then                 # a minute without the window
         rm -f "$DEVTOOLS_MARK"
-        fail devtools "Apple's window closed before the developer tools were installed (\"Not Now\" or an error) — run the installer again and it opens the window again"
+        check_devtools_disk "$(home_free_kb)"
+        fail devtools "Apple's window closed before the developer tools were installed — check whether Apple showed an error before trying again"
       fi
     fi
     sleep "$DEVTOOLS_POLL"; waited=$((waited + DEVTOOLS_POLL))
@@ -240,12 +274,12 @@ sys.exit(0 if any(isinstance(i, dict) and i.get(sys.argv[1]) == sys.argv[2] for 
 if ! claude plugin marketplace list --json 2>/dev/null | json_has name "$MKT"; then
   claude plugin marketplace add "$STORE" >/dev/null 2>&1 || fail plugin "could not add the plugin store (internet?)"
 else
-  claude plugin marketplace update "$MKT" >/dev/null 2>&1 || true
+  claude plugin marketplace update "$MKT" >/dev/null 2>&1 || fail plugin "could not refresh the plugin store; run the installer again when it is reachable"
 fi
 UPDATING=0
 if claude plugin list --json 2>/dev/null | json_has id "$PLUGIN_ID"; then
+  claude plugin update "$PLUGIN_ID" >/dev/null 2>&1 || fail plugin "could not update the plugin; run the installer again to retry"
   UPDATING=1
-  claude plugin update "$PLUGIN_ID" >/dev/null 2>&1 || true
 else
   claude plugin install "$PLUGIN_ID" >/dev/null 2>&1 || fail plugin "could not install the plugin"
 fi

@@ -63,7 +63,7 @@ from .core import io, progress
 from .core.errors import VPError
 from .core.io import atomic_write, now_iso, read_json, read_yaml, sha256_bytes, sha256_obj, write_json, write_yaml
 from .core.lock import job_lock
-from .core.paths import Job, vp_home
+from .core.paths import Job, job_folder_for, vp_home
 from .core.srt import Cue, format_srt, read_srt, srt_duration_ms
 from .steps._s2_retime import LINE, MAX_CHARS, MAX_SPAN, MIN_DUR, GAP, SENT_MIN, load_words, wrap
 
@@ -1858,9 +1858,11 @@ def main(argv: list[str]) -> int:
                              "voice and music"])
         return 0
 
-    job = Job(a.job)
+    job = Job(job_folder_for(a.job))
     if a.cmd == "purge":
         return _purge_cli(job, confirmed=a.yes, as_json=a.json)
+    if a.cmd in ("estimate", "run") and not a.video and Path(a.job).expanduser().is_file():
+        a.video = Path(a.job).expanduser().resolve()
     if a.cmd == "estimate":
         e = estimate(job, a.video, language=a.language, diarize=a.diarize)
         lines = [

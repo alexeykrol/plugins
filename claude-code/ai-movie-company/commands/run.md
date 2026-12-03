@@ -1,11 +1,10 @@
 ---
 description: Run the AI movie company pipeline on a job folder; review fragments, watch the private drafts and say "ok" in this dialog
-argument-hint: <job-folder>
+argument-hint: <folder-or-file-path>
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion
 ---
 
-Process the job folder `$ARGUMENTS` (the folder with `request.yaml`) with the `pipeline` skill of
-this plugin.
+Process the job for `$ARGUMENTS` with the `pipeline` skill of this plugin.
 
 Launcher (use exactly this prefix for every engine command; judgment is done by this session):
 
@@ -13,10 +12,11 @@ Launcher (use exactly this prefix for every engine command; judgment is done by 
 VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/scripts/vp" <command> ...
 ```
 
-Resolve the job folder to an absolute path, name it in the first job message, and use it as the
-working directory for job commands. Keep job notes in its own files through the engine. If
-`$ARGUMENTS` is empty or the folder has no `request.yaml` (check with Glob), follow the guided start
-(`commands/start.md`). Otherwise run `... status "<absolute job folder>" --json` and use `position`
+If `$ARGUMENTS` is empty, or `vp job-folder <path> --json` returns `exists: false`, follow guided
+start (`commands/start.md`). Otherwise use the returned absolute `job_folder` in every command,
+and tell the person where the results are saved in plain words ("Source and job folders" in the
+skill). Keep job notes in its files through the engine. For a request with `kind: montage`,
+follow "Montage path" instead of the recording loop. Otherwise run `vp status <job> --json` and use `position`
 to follow "Coming back" in the skill. When status says `done` or `next.action` is `none`, and
 before any other whole-job message that says nothing will be redone, run `vp run <job> --plan --json`
 and follow **Check what a run would redo**. For a recording with work due, explain what would be

@@ -7,12 +7,11 @@ VPError("contract")). Zero fragments is valid.
 
 The director's task (request.yaml `brief`, optional free text) goes into the prompt as its own
 section and into the step's state: adding, changing or removing it makes S3a stale, the same way
-a change of the lengths in `overrides` does. A job without a brief has the prompt and the state
-it had before the brief existed.
+a change of the lengths in `overrides` does. Without a brief, no brief text or state is added.
 
 Bookkeeping (code): quote matching, boundaries per mode (vp.steps._fragments), discards with a
 recorded reason (quote_length, quote_not_found, end_before_start, out_of_range,
-duplicate_overlap, over_cap), the proposal cap = ceil(expected × selection_margin), ids r01../l01..
+duplicate_overlap, over_cap for long fragments), ids r01../l01..
 in time order, `fragments.proposed.yaml` with times in ms, text and the knowledge version.
 """
 from __future__ import annotations
@@ -97,8 +96,8 @@ def parse_output(text: str) -> list[dict[str, Any]]:
 
 
 def place_fragments(kind: str, items: list[dict[str, Any]], timeline: F.Timeline,
-                    rng: tuple[int, int], cap: int, known_refs: set[str]) -> tuple[list[dict], list[dict]]:
-    """Code bookkeeping for one type: match, range, dedup, cap. Returns (kept, discarded);
+                    rng: tuple[int, int], cap: int | None, known_refs: set[str]) -> tuple[list[dict], list[dict]]:
+    """Code bookkeeping for one type: match, range, dedup, cap long fragments. Returns (kept, discarded);
     kept is in time order without ids."""
     discarded: list[dict[str, Any]] = []
     placed: list[dict[str, Any]] = []
@@ -137,7 +136,7 @@ def place_fragments(kind: str, items: list[dict[str, Any]], timeline: F.Timeline
         if clash is not None:
             drop(fr, "duplicate_overlap", f"overlaps > {int(F.OVERLAP_MAX * 100)}% with «{clash['title']}»")
             continue
-        if len(kept) >= cap:
+        if kind == "long" and cap is not None and len(kept) >= cap:
             drop(fr, "over_cap", f"more than {cap} proposals")
             continue
         kept.append(fr)
@@ -175,17 +174,30 @@ class S3aSelect(StepSpec):
         store = self._store(ctx)
         v = store.active_version()
         p = ctx.profile
+        rates = p.get("selection_expected_per_hour")
+        if isinstance(rates, dict):
+            rates = {k: v for k, v in rates.items() if k != "reel"}
         state = {"knowledge_version": v, "knowledge_hash": store.manifest(v)["content_hash"],
-                 "template_hash": template_hash(), "reel": p.get("reel"), "long": p.get("long"),
+                 "template_hash": template_hash(), "reel_template_hash": template_hash("reel"),
+                 "reel": p.get("reel"), "long": p.get("long"),
                  "selection_margin": p.get("selection_margin", 1.5),
-                 "selection_expected_per_hour": p.get("selection_expected_per_hour"),
+                 "selection_expected_per_hour": rates,
                  "selection": selection_settings(ctx)}
         brief = job_brief(ctx)
         if brief is not None:
-            # The key exists only for a briefed job: without a brief the state is exactly what it
-            # was before the brief existed, so no such job turns stale because of this feature.
+            # An absent brief contributes nothing to the state.
             state["brief"] = {"text": brief, "template_hash": brief_template_hash()}
         return state
+
+    def accepts_completed_config(self, saved: dict, current: dict) -> bool:
+        def without_reel_policy(config):
+            other = {k: v for k, v in config.items() if k != "reel_template_hash"}
+            rates = other.get("selection_expected_per_hour")
+            if isinstance(rates, dict):
+                other["selection_expected_per_hour"] = {k: v for k, v in rates.items() if k != "reel"}
+            return other
+
+        return without_reel_policy(saved) == without_reel_policy(current)
 
     def outputs(self, ctx: Ctx) -> list[Path]:
         return [ctx.job.fragments_proposed]

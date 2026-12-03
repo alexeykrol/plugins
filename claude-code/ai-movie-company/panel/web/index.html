@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>AI Movie Company</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="masthead">
+      <span class="brand">AI Movie Company</span>
+      <button id="pin" class="quiet" type="button" aria-pressed="false" data-text-ru="Поверх всех" disabled>Always on top</button>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Panel sections" data-aria-label-ru="Разделы панели">
+      <button id="tab-cases" type="button" role="tab" aria-controls="cases" aria-selected="true" tabindex="0" data-text-ru="Кейсы">Cases</button>
+      <button id="tab-training" type="button" role="tab" aria-controls="training" aria-selected="false" tabindex="-1" data-text-ru="Обучение">Training</button>
+      <button id="tab-settings" type="button" role="tab" aria-controls="settings" aria-selected="false" tabindex="-1" data-text-ru="Настройки">Settings</button>
+      <button id="tab-side" type="button" role="tab" aria-controls="side" aria-selected="false" tabindex="-1" data-text-ru="Чат сбоку">Side Chat</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="cases" role="tabpanel" aria-labelledby="tab-cases" tabindex="0">
+      <p class="sample-note" data-text-ru="Пример: так будут выглядеть кейсы.">A preview of the cases.</p>
+      <div class="sample-grid">
+        <article class="sample-card">
+          <h2 data-text-ru="Ролики из лекции">Clips from a lecture</h2>
+          <p data-text-ru="Нарезка записи на короткие ролики с субтитрами.">Turn a recording into short clips with subtitles.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Монтаж по картинке">A scene from an image</h2>
+          <p data-text-ru="Короткая сцена из одного изображения.">Make a short scene from a single image.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Видео из текста">Video from text</h2>
+          <p data-text-ru="Видеоверсия статьи с озвучкой и иллюстрациями.">Turn an article into a video with narration and illustrations.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Интервью → клипы">Interview clips</h2>
+          <p data-text-ru="Самостоятельные клипы из длинного разговора.">Create standalone clips from a long conversation.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Сторис из стрима">Livestream highlights</h2>
+          <p data-text-ru="Вертикальная подборка ярких моментов эфира.">Pick the best moments for a vertical highlight reel.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Обложки и заставки">Covers and intros</h2>
+          <p data-text-ru="Единое оформление для серии роликов.">Give a series of videos a consistent look.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+      </div>
+    </section>
+
+    <section id="training" role="tabpanel" aria-labelledby="tab-training" tabindex="0" hidden>
+      <p class="sample-note" data-text-ru="Пример: так будут выглядеть уроки.">A preview of the lessons.</p>
+      <div class="sample-grid">
+        <article class="sample-card">
+          <h2 data-text-ru="Первый ролик за 10 минут">Your first video in 10 minutes</h2>
+          <p data-text-ru="От исходника до первого черновика.">Go from source footage to your first cut.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Как Эльза выбирает фрагменты">How Elsa picks clips</h2>
+          <p data-text-ru="Что она ищет в записи и что стоит проверить самому.">What Elsa looks for in a recording and what to check yourself.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Титры и шрифты">Captions and fonts</h2>
+          <p data-text-ru="Как сделать субтитры читаемыми на телефоне.">Make subtitles easy to read on a phone.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="CapCut: слои и правки">CapCut layers and edits</h2>
+          <p data-text-ru="Как поправить монтаж, не собирая проект заново.">Tweak an edit without rebuilding the project.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Публикация на YouTube">Publishing to YouTube</h2>
+          <p data-text-ru="Что проверить перед загрузкой ролика.">What to check before uploading a video.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+        <article class="sample-card">
+          <h2 data-text-ru="Музыка и голос">Music and voice</h2>
+          <p data-text-ru="Как выстроить баланс речи и фоновой музыки.">Balance speech and background music.</p>
+          <span data-text-ru="Скоро">Coming soon</span>
+        </article>
+      </div>
+    </section>
+    <section id="settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
+      <p class="stub" data-text-ru="Раздел настроек пока недоступен.">Settings are not available yet.</p>
+    </section>
+
+    <section id="side" role="tabpanel" aria-labelledby="tab-side" tabindex="0" hidden>
+      <div class="chat-controls">
+        <label for="chat-scope" data-text-ru="История">History</label>
+        <select id="chat-scope" disabled>
+          <option value="current" data-text-ru="Текущая сессия">Current session</option>
+          <option value="all" data-text-ru="Все сессии">All sessions</option>
+        </select>
+        <label for="chat-history" data-text-ru="Чат">Chat</label>
+        <select id="chat-history" disabled><option value="" data-chat-label="noChat">No chat selected</option></select>
+        <button id="chat-new" class="quiet" type="button" data-text-ru="Новый чат" disabled>New chat</button>
+      </div>
+
+      <div id="chat-log" role="log" aria-label="Messages" data-aria-label-ru="Сообщения" aria-relevant="additions" tabindex="0"></div>
+      <p id="chat-status" class="feedback" role="status">Loading history…</p>
+      <p id="chat-error" class="feedback error" role="alert" hidden></p>
+
+      <form id="chat-form" class="composer">
+        <label for="chat-text" class="sr-only" data-text-ru="Сообщение">Message</label>
+        <textarea id="chat-text" rows="2" placeholder="Message…" data-placeholder-ru="Сообщение…" aria-describedby="chat-keys" disabled></textarea>
+        <button id="chat-send" class="primary" type="submit" data-text-ru="Отправить" disabled>Send</button>
+        <p id="chat-keys" data-text-ru="Enter — отправить, Shift+Enter — новая строка">Enter to send, Shift+Enter for a new line</p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

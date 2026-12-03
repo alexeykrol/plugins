@@ -2,7 +2,14 @@
 import argparse
 import json
 
-from . import _content, _read_state, _root, _usable_pack, load, rollback, status, sync
+from . import (TERMS_ALLOWING_KNOWLEDGE_SYNC, _content, _read_state, _root, _usable_pack,
+               load, rollback, status, sync)
+
+
+def _sync_off():
+    if not TERMS_ALLOWING_KNOWLEDGE_SYNC:
+        return "Knowledge pack sync is off in this release. Its terms do not cover knowledge downloads."
+    return "Knowledge pack sync is off until you accept terms that cover knowledge downloads."
 
 
 def _show():
@@ -26,8 +33,7 @@ def main(argv):
     if args.action == "sync":
         result = sync()
         if result == "skipped_terms":
-            print("Knowledge pack sync is off until the new terms are accepted: no request was made. "
-                  "The knowledge built into this release is in use.")
+            print(f"{_sync_off()} No request was made.")
             return 0
         print(f"Knowledge pack sync: {result}")
         return 0 if result in {"activated", "unchanged", "ignored_version",
@@ -47,6 +53,7 @@ def main(argv):
     else:
         state = status()
         print(f"Effective knowledge version: {state['effective'] or 'release baseline'}")
+        print("Knowledge pack sync is allowed." if state["sync_allowed"] else _sync_off())
         for key in ("active", "previous", "pinned_below", "last_sync_at", "last_error"):
             print(f"{key}: {state.get(key) if state.get(key) is not None else '—'}")
     return 0

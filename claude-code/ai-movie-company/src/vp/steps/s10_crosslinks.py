@@ -4,16 +4,18 @@ Judgment (task `s10.graph`): the model gets the items as numbered texts — type
 recording, title, thesis — and returns links as item NUMBERS with a kind
 (fragment | next | prev | related). It never sees video ids, URLs or times.
 
-Bookkeeping (code): every fragment gets an automatic link to the full recording at its place
+Bookkeeping (code): every long fragment gets an automatic link to the full recording at its place
 (t = fragment start in the recording + intro_ms of the full render manifest); the model's links
 are validated (numbers exist, no self/duplicate links, no links to the full recording, ≤ 4 per
 fragment, ≤ 5 from the full recording; invalid -> contract error); URLs are built by code; the
 block between ⟦vp-links⟧…⟦/vp-links⟧ in each description is replaced via read-modify-write
 (the rest of the text stays as it is on the platform); if the description would exceed the
 YouTube limit, the lowest-priority links are dropped (related, then prev/next/fragment).
+Reel descriptions get no new managed links. Preserve verified legacy links when resuming a job
+for the same upload, until S10 is explicitly regenerated.
 
 Acceptance: every link points to an uploaded video of this series that exists on the platform;
-the block is present in every description; the description limit holds; the vp tag survives
+the block is present only in long/full descriptions; the description limit holds; the vp tag survives
 (Publisher.update_snippet verifies it).
 
 Output: crosslinks.yaml {links: [...], descriptions: {item: {video_id, description, block}}}.
@@ -26,12 +28,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..core.io import read_yaml, sha256_bytes, write_yaml
+from ..core.io import read_yaml, sha256_bytes, sha256_file, write_yaml
+from ..core.manifest import read_manifest
 from ..core.paths import FULL
 from ..core.timefmt import fmt_clock
 from . import _limits
 from ._package import (extract_links_block, fragment_info, item_meta, link_video_id, load_uploads,
-                       platform_video_url, replace_links_block, series_items, uploaded_ids)
+                       platform_video_url, replace_links_block, series_items, strip_links_block,
+                       uploaded_ids)
 from .base import Ctx, StepSpec, VPError
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "s10_crosslinks.md"
@@ -122,16 +126,22 @@ def _title_for_line(ctx: Ctx, item: str) -> str:
     return t[:80]
 
 
+def reel_items(ctx: Ctx, nums: dict[int, str]) -> set[str]:
+    info = fragment_info(ctx.job)
+    return {it for it in nums.values() if it != FULL and (info.get(it) or {}).get("kind", "reel") == "reel"}
+
+
 def build_lines(ctx: Ctx, nums: dict[int, str], links: list[dict[str, Any]],
                 ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
     """Per source item: ordered link records {to, kind, url, line, auto}."""
     out: dict[str, list[dict[str, Any]]] = {it: [] for it in nums.values()}
+    reels = reel_items(ctx, nums)
     if FULL in out:
         info = fragment_info(ctx.job)
         man = read_yaml(ctx.job.render_manifest(FULL), default={}) or {}
         intro = int(man.get("intro_ms") or 0)
         for it in out:
-            if it == FULL:
+            if it == FULL or it in reels:
                 continue
             t_ms = int((info.get(it) or {}).get("start_ms") or 0) + intro
             url = platform_video_url(ctx.publisher, ids[FULL], t_ms or None)
@@ -139,6 +149,9 @@ def build_lines(ctx: Ctx, nums: dict[int, str], links: list[dict[str, Any]],
             out[it].append({"to": FULL, "kind": "full", "url": url, "line": line, "auto": True})
     for ln in links:
         src, dst = nums[ln["from"]], nums[ln["to"]]
+        # Apply the Shorts rule here so the shared graph prompt and long links stay unchanged.
+        if src in reels:
+            continue
         url = platform_video_url(ctx.publisher, ids[dst])
         line = f"{_LABEL[ln['kind']]}: {_title_for_line(ctx, dst)} — {url}"
         out[src].append({"to": dst, "kind": ln["kind"], "url": url, "line": line, "auto": False})
@@ -161,6 +174,28 @@ def fit_block(base: str, recs: list[dict[str, Any]], limit: int) -> tuple[str, l
                 break
             recs.pop(victims[-1])
     raise VPError("data", "description too long even without cross-links")
+
+
+def _saved_reel_links(ctx: Ctx, reels: set[str], ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
+    if ctx.force or not reels:
+        return {}
+    job = ctx.job
+    path = job.crosslinks_yaml
+    manifest = read_manifest(job, "S10") or {}
+    saved_hash = (manifest.get("outputs") or {}).get(job.rel(path))
+    if saved_hash is None or sha256_file(path) != saved_hash:
+        return {}
+    saved = read_yaml(path)
+    descriptions = saved["descriptions"]
+    kept: dict[str, list[dict[str, Any]]] = {
+        it: [] for it in reels if it in descriptions and descriptions[it]["video_id"] == ids[it]
+        and extract_links_block(descriptions[it]["description"]) is not None
+    }
+    for link in saved["links"]:
+        src, dst = link["from"], link["to"]
+        if src in kept and dst in ids and link_video_id(link["line"]) == ids[dst]:
+            kept[src].append({**link, "auto": link["kind"] == "full"})
+    return kept
 
 
 class S10Crosslinks(StepSpec):
@@ -195,6 +230,9 @@ class S10Crosslinks(StepSpec):
             raw = ctx.judge.run(TASK, prompt, {"items": items_text(ctx, nums)}, "output.json", ctx)
             links = parse_links(raw, nums, _max_links(ctx))
         per_item = build_lines(ctx, nums, links, ids)
+        reels = reel_items(ctx, nums)
+        retained = _saved_reel_links(ctx, reels, {it: ids[it] for it in nums.values()})
+        per_item.update(retained)
 
         pub = ctx.publisher
         series_ids = set(ids[it] for it in nums.values())
@@ -222,7 +260,12 @@ class S10Crosslinks(StepSpec):
             frozen = bool((entries.get(it) or {}).get("published"))
             base = (item_meta(job, it)["description"] if frozen
                     else (video.get("snippet") or {}).get("description") or "")
-            new, kept = fit_block(base, per_item[it], _limits.DESCRIPTION_MAX)
+            if it in reels and it not in retained:
+                new, kept = strip_links_block(base), []
+                if len(new) > _limits.DESCRIPTION_MAX:
+                    raise VPError("data", "description too long even without cross-links")
+            else:
+                new, kept = fit_block(base, per_item[it], _limits.DESCRIPTION_MAX)
             for r in kept:
                 tvid = link_video_id(r["line"])
                 if tvid not in series_ids or not check_exists(tvid):
@@ -234,7 +277,7 @@ class S10Crosslinks(StepSpec):
             elif new != base:
                 ctx.retry(lambda: pub.update_snippet(vid, {"description": new}))
                 written += 1
-            if extract_links_block(new) is None or len(new) > _limits.DESCRIPTION_MAX:
+            if (it not in reels and extract_links_block(new) is None) or len(new) > _limits.DESCRIPTION_MAX:
                 raise VPError("internal", f"S10: block missing or too long for {it}")
             descriptions[it] = {"video_id": vid, "description": new,
                                 "block": [r["line"] for r in kept]}

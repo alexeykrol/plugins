@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .core.errors import VPError, note_failure
+from .core.paths import ELSA_DIR, job_folder_for
 
 FRAMES = 12
 MAX_FREEZE_S = 3.0
@@ -56,8 +57,12 @@ def check_picture(video: str | Path, sheet: str | Path | None = None, frames: in
     av = (scan or picture.scan_av)(video, 0, total_ms, st, False)
     black = classify(av["black"], total_s, float(st["black_min_s"]), tail_s)
     frozen = classify(av["frozen"], total_s, max_freeze_s, tail_s)
-    sheet_path = Path(sheet).expanduser().resolve() if sheet else \
-        video.with_name(f"{video.stem}.sheet.png")
+    if sheet:
+        sheet_path = Path(sheet).expanduser().resolve()
+    else:
+        in_workspace = any(parent.name == ELSA_DIR for parent in video.parents)
+        folder = video.parent if in_workspace else job_folder_for(video)
+        sheet_path = folder / f"{video.stem}.sheet.png"
     n = max(1, min(int(frames), 30))
     (make_sheet or build_sheet)(video, 0, total_ms, n, sheet_path)
     failures = [f"black picture {a:g}–{b:g} s" for a, b in black["fail"]] + \
@@ -76,7 +81,7 @@ def main(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("picture", help="black/frozen picture + a contact sheet of frames")
     p.add_argument("video")
-    p.add_argument("--sheet", help="where to write the sheet PNG (default <video>.sheet.png)")
+    p.add_argument("--sheet", help="where to write the sheet PNG (default: inside the job folder)")
     p.add_argument("--frames", type=int, default=FRAMES)
     p.add_argument("--max-freeze", type=float, default=MAX_FREEZE_S)
     p.add_argument("--tail", type=float, default=TAIL_S)

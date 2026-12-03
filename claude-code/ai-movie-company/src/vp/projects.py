@@ -40,8 +40,9 @@ from pathlib import Path
 from typing import Any
 
 from . import position
+from .core.errors import VPError
 from .core.io import now_iso, read_json, read_yaml, write_json
-from .core.paths import vp_home
+from .core.paths import ELSA_DIR, job_folder_for, vp_home
 
 FILE = "projects.json"
 STATES = ("in_work", "waiting_review", "done", "missing")
@@ -77,6 +78,8 @@ def job_title(folder: Path, req: dict[str, Any] | None = None) -> str:
         v = req.get(key)
         if isinstance(v, str) and v.strip():
             return v.strip()
+    if folder.name == ELSA_DIR:
+        folder = folder.parent
     if folder.name.startswith("_"):
         return f"{folder.parent.name}/{folder.name}"
     return folder.name
@@ -121,22 +124,26 @@ def forget(folder: str | os.PathLike, home: Path | None = None) -> bool:
 
 
 def scan(root: str | os.PathLike, depth: int = 4) -> list[Path]:
-    """Job folders (with request.yaml) under `root`, at most `depth` levels down."""
+    """Find jobs by source folder depth, without traversing any Elsa workspace."""
     root = Path(root).expanduser().resolve()
     found: list[Path] = []
 
     def walk(d: Path, level: int) -> None:
-        if (d / "request.yaml").is_file():
-            found.append(d)
+        try:
+            folder = job_folder_for(d)
+        except VPError:
             return
-        if level >= depth:
+        if (folder / "request.yaml").is_file():
+            found.append(folder)
+            return
+        if level >= depth or d.name.casefold() == ELSA_DIR.casefold():
             return
         try:
             entries = sorted(e for e in d.iterdir() if e.is_dir() and not e.name.startswith("."))
         except OSError:
             return
         for e in entries:
-            if e.name in ("node_modules", "__pycache__", "Legacy"):
+            if e.name in ("node_modules", "__pycache__", "Legacy") or e.name.casefold() == ELSA_DIR.casefold():
                 continue
             walk(e, level + 1)
 
@@ -314,8 +321,9 @@ def main(argv: list[str]) -> int:
             print("next: Start a recording project by choosing the folder with your recording.")
         return 0
     if a.cmd == "add":
-        ok = touch(a.folder)
-        res = {"added": ok, "folder": str(Path(a.folder).expanduser().resolve())}
+        folder = job_folder_for(a.folder)
+        ok = touch(folder)
+        res = {"added": ok, "folder": str(folder)}
         print(json.dumps(res, ensure_ascii=False) if a.json else
               (f"ADDED {res['folder']}" if ok else f"NOT A JOB FOLDER (no request.yaml): {res['folder']}"))
         return 0 if ok else 2

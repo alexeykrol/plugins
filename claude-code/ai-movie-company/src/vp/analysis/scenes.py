@@ -11,10 +11,11 @@ it with `vp shots describe-set <job> <shot-id> "<text>"` (optionally a 1–5 rat
 Re-running detection keeps annotations by matching the closest starts within `KEEP_MS` on the
 same source, with each annotation used at most once.
 
-Layout (job = a folder of videos, or a job folder with request.yaml):
-  sources   request.yaml `source.videos` (a folder or a list of files), else <job>/footage/,
-            else the video files in <job> itself
-  output    <job>/analysis/shots.json, <job>/analysis/keyframes/<shot-id>.jpg
+Layout (job = a video, a source folder, or its Elsa workspace):
+  sources   request.yaml `source.videos` (paths to files/folders, relative to the request),
+            else the named video, footage/, or top-level videos in the source folder
+  output    Elsa/analysis/shots.json and Elsa/analysis/keyframes/<shot-id>.jpg
+            An existing job with a root request.yaml still writes in its own analysis/.
 
 CLI:
   vp shots detect <job> [--threshold 0.3] [--min-shot 1.0] [--json]
@@ -35,6 +36,7 @@ from typing import Any
 from ..adapters import media
 from ..core.errors import VPError
 from ..core.io import read_json, read_yaml, write_json
+from ..core.paths import ELSA_DIR, job_folder_for
 
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".mpg", ".mpeg")
 THRESHOLD = 0.3          # scene score for a hard cut (0..1)
@@ -54,10 +56,14 @@ _FFMPEG_ERROR = re.compile(r"^(?:\[[^\]]+\] )*\[(?:error|fatal|panic)\] ")
 # ---- where things are ---------------------------------------------------------------------
 
 def job_root(job: str | Path) -> Path:
-    root = Path(job).expanduser().resolve()
-    if not root.is_dir():
-        raise VPError("data", f"not a folder: {root}")
-    return root
+    workspace = job_folder_for(job)
+    path = Path(job).expanduser().resolve()
+    if not (path.is_dir() or path.is_file() or
+            (path == workspace and not path.exists() and path.parent.is_dir())):
+        raise VPError("data", f"not a source file or folder: {path}")
+    if workspace.exists() and not workspace.is_dir():
+        raise VPError("data", f"not a folder: {workspace}")
+    return workspace
 
 
 def analysis_dir(job: str | Path) -> Path:
@@ -77,7 +83,8 @@ def _videos_in(folder: Path) -> list[Path]:
 def source_videos(job: str | Path) -> list[Path]:
     root = job_root(job)
     req = read_yaml(root / "request.yaml", {}) or {}
-    src = (req.get("source") or {}).get("videos") if isinstance(req.get("source"), dict) else None
+    source = req.get("source") if isinstance(req, dict) else None
+    src = source.get("videos") if isinstance(source, dict) else None
     if src:
         items = src if isinstance(src, list) else [src]
         out: list[Path] = []
@@ -89,10 +96,21 @@ def source_videos(job: str | Path) -> list[Path]:
         if missing:
             raise VPError("data", "source.videos: not found: " + ", ".join(missing))
         return out
-    footage = root / "footage"
-    vids = _videos_in(footage) if footage.is_dir() else _videos_in(root)
+    named = Path(job).expanduser()
+    if named.is_file():
+        if named.suffix.lower() not in VIDEO_EXT:
+            raise VPError("data", f"not a video: {named}")
+        return [named.resolve()]
+    source_dir = root.parent if root.name == ELSA_DIR else root
+    footage = source_dir / "footage"
+    workspace = root if root != source_dir else None
+    folder = footage if footage.is_dir() and (
+        workspace is None or not footage.resolve().is_relative_to(workspace)
+    ) else source_dir
+    vids = [p for p in _videos_in(folder)
+            if workspace is None or not p.resolve().is_relative_to(workspace)]
     if not vids:
-        raise VPError("data", f"no videos in {root} (put them in {footage} or set source.videos "
+        raise VPError("data", f"no videos in {source_dir} (put them in {footage} or set source.videos "
                               "in request.yaml)")
     return vids
 
@@ -263,7 +281,7 @@ def detect(job: str | Path, threshold: float = THRESHOLD, min_shot_ms: int = MIN
         if shot.get("source_path") and (shot.get("description") or shot.get("rating") or shot.get("tags")):
             kept.setdefault(shot["source_path"], {})[int(shot.get("start_ms", 0))] = shot
     sources, shots = [], []
-    for vi, path in enumerate(videos or source_videos(root), 1):
+    for vi, path in enumerate(videos or source_videos(job), 1):
         path = Path(path).resolve()
         sid = f"v{vi:02d}"
         a = analyse_video(path, threshold)

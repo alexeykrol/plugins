@@ -45,7 +45,7 @@ const mainDefaults: MainProps = {
 };
 
 const coverDefaults: CoverProps = {
-	frame: 'frame.png',
+	frame: null,
 	text: 'Один бот правит всеми',
 	brand: DEFAULT_BRAND,
 	textOnPlate: '#FFFFFF',

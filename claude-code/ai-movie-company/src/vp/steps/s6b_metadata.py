@@ -29,7 +29,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ..core.io import read_yaml, write_yaml
+from ..core.io import read_yaml, sha256_bytes, write_yaml
 from ..core.srt import read_srt
 from ..core.timefmt import fmt_clock
 from ._author_fields import AuthorField, apply_field, author_fields, check_author_fields, fields_as_config
@@ -38,13 +38,23 @@ from ._limits import (DESCRIPTION_MAX, HASHTAGS_MAX, TAGS_TOTAL_MAX, clean_tags,
                       fit_tags, metadata_violations, normalize_hashtag, tags_length, title_violations)
 from .base import Ctx, StepSpec, VPError
 from .s4_cut import fragment_record
-from .s6a_design_texts import author_input, clip_text, fragment_input, load_prompt, parse_json_object, prompt_hash
+from .s6a_design_texts import author_input, clip_text, fragment_input, load_prompt, parse_json_object
 
 PROMPT = "s6b_metadata.md"
+REEL_DESCRIPTION = "s6b_reel_description.md"
 META_FIELDS = ("title", "description", "tags", "hashtags")
 DEFAULTS: dict[str, Any] = {"description_reserve": 600, "tags_reserve": 20, "min_chapters": 3,
                             "chapter_min_gap_s": 10, "category_id": "27", "language": "ru",
                             "max_hashtags": 3}
+
+
+def metadata_prompt(kind: str) -> str:
+    prompt = load_prompt(PROMPT)
+    if kind != "reel":
+        return prompt
+    start = prompt.index("2. `description`")
+    stop = prompt.index("3. `tags`", start)
+    return prompt[:start] + load_prompt(REEL_DESCRIPTION) + prompt[stop:]
 
 
 def s6b_settings(config: dict[str, Any]) -> dict[str, Any]:
@@ -223,7 +233,12 @@ class S6bMetadata(StepSpec):
         fields = author_fields(ctx.job.request(), ctx.item)
         return {"fragment": {k: rec[k] for k in ("id", "kind", "title", "thesis")},
                 "author": fields_as_config({n: f for n, f in fields.items() if n in META_FIELDS}),
-                "s6b": s6b_settings(ctx.config), "prompt": prompt_hash(PROMPT)}
+                "s6b": s6b_settings(ctx.config), "prompt": sha256_bytes(metadata_prompt(rec["kind"]))[:16]}
+
+    def accepts_completed_config(self, saved: dict, current: dict) -> bool:
+        return (current.get("fragment", {}).get("kind") == "reel"
+                and {k: v for k, v in saved.items() if k != "prompt"}
+                == {k: v for k, v in current.items() if k != "prompt"})
 
     def outputs(self, ctx: Ctx) -> list[Path]:
         return [ctx.job.meta_yaml(ctx.item)]
@@ -248,7 +263,7 @@ class S6bMetadata(StepSpec):
                                   "tags_max_total_chars": tags_budget,
                                   "chapters": rec["kind"] in ("long", "full")}, ensure_ascii=False),
         }
-        raw = ctx.judge.run(task, load_prompt(PROMPT), inputs, "output.json", ctx)
+        raw = ctx.judge.run(task, metadata_prompt(rec["kind"]), inputs, "output.json", ctx)
         meta = build_meta(parse_json_object(raw, task), rec, fields, cues, int(manifest["duration_ms"]),
                           settings, task)
 

@@ -26,7 +26,7 @@ _PROFILE_BASE: dict[str, Any] = {
     "long": {"min_s": 600, "max_s": 2400},
     # S3a/S3b (vp.steps._fragments, s3a_select, s3b_review)
     "selection_margin": 1.5,
-    "selection_expected_per_hour": {"reel": 8.0, "long": 2.0},
+    "selection_expected_per_hour": {"long": 2.0},
     "selection_full_scan": True,
     # 9:16 centre crop of a 21:9 frame: w = H*9/16 / W = 1440*0.5625/3440   (S4)
     "reel_crop": {"x_frac": 0.3823, "w_frac": 0.2355},
@@ -46,7 +46,7 @@ DEFAULTS: dict[str, Any] = {
                                     # request.yaml `publisher:` overrides it for one job
     "fake_publisher": {"state_path": None},   # None -> <vp_home>/fake_publisher.json
     "youtube": {
-        "client_secrets_path": None,   # None -> <vp_home>/youtube_client_secret.json
+        "client_secrets_path": None,   # optional override; otherwise use local client if present
         "token_path": None,            # None -> <vp_home>/youtube_token.json
         "channel_id": None,            # filled by `vp youtube authorize`
         "expected_channel_handle": None,  # filled by authorize when empty
@@ -65,6 +65,7 @@ DEFAULTS: dict[str, Any] = {
     # the person's telemetry switch (vp.telemetry; `vp telemetry off|on`), read by vp.telemetry
     # straight from config.yaml; AIMC_TELEMETRY=off works too
     "telemetry": {"enabled": True},
+    "dev": {"lessons_inbox": None},  # optional absolute path for local lesson copies
     # S3a prompt builder (vp.knowledge.prompt_builder.DEFAULTS)
     "selection": {"k_cases": 6, "case_chars_budget": 6000, "case_text_max": 700},
     # S5/S7 renderer (vp.adapters.render.BRAND_DEFAULTS / RENDER_DEFAULTS)
@@ -173,8 +174,6 @@ DEFAULTS: dict[str, Any] = {
 PUBLISHERS = ("youtube", "fake")
 YOUTUBE_CLIENT_FILE = "youtube_client_secret.json"   # default name in <vp_home>
 YOUTUBE_TOKEN_FILE = "youtube_token.json"
-# <plugin root>/assets/youtube_client.json (this file is <root>/src/vp/core/config.py)
-BUNDLED_YOUTUBE_CLIENT = Path(__file__).resolve().parents[3] / "assets" / "youtube_client.json"
 BRIEF_MAX_CHARS = 2000              # request.yaml `brief`, counted after stripping
 
 
@@ -206,19 +205,17 @@ def load_config(home: str | os.PathLike | None = None) -> dict[str, Any]:
         raise VPError("data", f"{path}: config must be a mapping")
     cfg = deep_merge(DEFAULTS, user)
     cfg["vp_home"] = str(h.resolve())
-    # A new user only drops the Google client file into <vp_home>: the YouTube paths default
-    # there (computed, not written to config.yaml; an explicit path in config.yaml wins).
+    # Old releases could leave their shipped path in config.yaml. Ignore that path
+    # even if the corresponding old distribution is still on disk.
     yt = cfg["youtube"]
-    own_client = bool(yt.get("client_secrets_path"))
-    for key, name in (("client_secrets_path", YOUTUBE_CLIENT_FILE), ("token_path", YOUTUBE_TOKEN_FILE)):
-        if not yt.get(key):
-            yt[key] = str(h.resolve() / name)
-    # The plugin ships its own Google client (a desktop app's client is not a secret by Google's
-    # design: the user's channel access is the token, which stays on this machine). An explicit
-    # path in config.yaml, or a file the user put into <vp_home>, wins over the bundled one.
-    if (not own_client and not Path(yt["client_secrets_path"]).is_file()
-            and BUNDLED_YOUTUBE_CLIENT.is_file()):
-        yt["client_secrets_path"] = str(BUNDLED_YOUTUBE_CLIENT)
+    configured = yt.get("client_secrets_path")
+    if configured and Path(str(configured)).parts[-2:] == ("assets", "youtube_client.json"):
+        configured = None
+    local_client = h.resolve() / YOUTUBE_CLIENT_FILE
+    # Keep explicit paths, including missing ones, so a broken override gets diagnosed.
+    yt["client_secrets_path"] = configured or (
+        str(local_client) if os.path.lexists(local_client) else None)
+    yt["token_path"] = yt.get("token_path") or str(h.resolve() / YOUTUBE_TOKEN_FILE)
     if os.environ.get("VP_JUDGE"):
         cfg["judge"] = os.environ["VP_JUDGE"]
     return cfg

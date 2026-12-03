@@ -10,12 +10,13 @@ Design: docs/channel-and-telemetry.md §2–3. Server contract v1:
 
 Locally, <VP_HOME>/telemetry/messages.json keeps: `since` (the highest id fetched), `seen` (ids
 shown), `pending` (fetched, not shown yet), `last_poll_at`. The network is asked at most every
-POLL_EVERY_S unless --force; otherwise `poll` answers from what was fetched before. Failures are
-silent: the answer is what is pending.
+POLL_EVERY_S unless --force; otherwise `poll` answers from what was fetched before. The result
+reports feed errors alongside any pending messages.
 
 A message is shown by the mod only while the engine is idle (`vp busy`), never during a render or an
 approval gate; after showing, `vp messages ack <id>` records it as seen and spools the telemetry
-event {"kind": "message_shown", "id": N} — the receiver's acknowledgement.
+event {"kind": "message_shown", "id": N} — the receiver's acknowledgement. Negative IDs are
+reserved for local knowledge-update notices: they use the same display and ack path, without telemetry.
 
 Before the terms are accepted the feed is not asked at all (nothing leaves the Mac). With telemetry
 off (`vp telemetry off` or AIMC_TELEMETRY=off) the feed is still asked, without the install id.
@@ -127,7 +128,7 @@ def text_in(msg: dict[str, Any], lang: str) -> str:
 
 
 def _valid(msg: Any) -> bool:
-    return isinstance(msg, dict) and isinstance(msg.get("id"), int) and not isinstance(msg.get("id"), bool)
+    return isinstance(msg, dict) and type(msg.get("id")) is int and msg["id"] > 0
 
 
 def fetch(since: int) -> tuple[list[dict[str, Any]], int | None, str | None]:
@@ -159,6 +160,8 @@ def fetch(since: int) -> tuple[list[dict[str, Any]], int | None, str | None]:
 
 def poll(lang: str = "en", force: bool = False, now: float | None = None) -> dict[str, Any]:
     """Unseen messages in `lang`, oldest first; asks the network at most every POLL_EVERY_S."""
+    from .kpack import pending_notice
+
     now = time.time() if now is None else now
     st = _read()
     polled, error = False, None
@@ -188,11 +191,21 @@ def poll(lang: str = "en", force: bool = False, now: float | None = None) -> dic
         if text:
             out.append({"id": m["id"], "kind": m.get("kind") or "info", "created": m.get("created"),
                         "text": text})
+    notice = pending_notice()
+    if notice is not None:
+        notice_id, version = notice
+        text = f"Знания обновлены до v{version}" if lang == "ru" else f"Knowledge updated to v{version}"
+        out.append({"id": notice_id, "kind": "info", "created": None, "text": text})
     return {"messages": out, "polled": polled, "error": error}
 
 
 def ack(msg_id: int) -> bool:
     """Record a message as shown: seen locally + a `message_shown` telemetry event."""
+    if msg_id < 0:
+        from .kpack import ack_notice
+
+        ack_notice(msg_id)
+        return True
     st = _read()
     if msg_id not in st["seen"]:
         st["seen"] = (st["seen"] + [msg_id])[-MAX_KEEP:]
@@ -236,14 +249,23 @@ def main(argv: list[str]) -> int:
         lang = a.lang if a.lang in LANGS else "en"
         res = poll(lang, force=a.force)
         res.update(local_signals())
+        error = res["error"]
+        failed = error is not None and error != "no consent"
         if a.json:
             print(json.dumps(res, ensure_ascii=False))
+            # The channel hook only reads JSON on success. Feed errors must not hide notices
+            # already fetched or notices generated locally.
+            return int(failed and not (res["messages"] or res["update"] or res["reminder"]))
         else:
             for m in res["messages"]:
                 print(f"{m['id']}\t{m['kind']}\t{m['text']}")
-            if not res["messages"]:
+            if failed:
+                print(f"messages feed unavailable ({error})")
+            elif error == "no consent":
+                print("messages feed not checked (no consent)")
+            elif not res["messages"]:
                 print("no new messages")
-        return 0
+            return int(failed)
     ack(a.id)
     print(f"ACKED {a.id}")
     return 0

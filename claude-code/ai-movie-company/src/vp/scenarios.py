@@ -14,11 +14,9 @@ connected. A planned capability is unavailable today; `--assume-built` (and the 
 view) treats it as available when its group is connected — what the services will unlock once the
 adapters land.
 
-Service presence is never read from secret values: only whether an env var is set, a token file
-exists, or the animation pack is ready. ElevenLabs is detected by its saved key (one key for
-recognition, voice and music). The claude.ai ElevenLabs connector, a fallback only, is invisible to
-the engine: the skill adds `elevenlabs` to `--services` when there is no key but the connector's
-tools are in the session.
+Service detection is local. ElevenLabs key presence (saved or in the environment) lets the
+plan estimate the route but does not verify permissions, subscription eligibility or runtime.
+The claude.ai connector is invisible to the engine and is not a substitute for a local music key.
 
 CLI:
   vp scenario list [--json]
@@ -43,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .core.errors import VPError, note_failure
+from .core.paths import ELSA_DIR, job_folder_for
 
 KNOWLEDGE = Path(__file__).resolve().parent / "knowledge"
 SCENARIOS_FILE = KNOWLEDGE / "scenarios.json"
@@ -176,7 +175,7 @@ def _has_key(service: str, home: Path | None) -> bool:
 def detect_groups(home: Path | None = None, env: dict[str, str] | None = None,
                   extras_ready: Callable[[Path | None], bool] | None = None,
                   config_file: Callable[[str, Path | None], bool] | None = None) -> dict[str, str]:
-    """{group: why it counts as connected}. Never reads a secret's value beyond 'set or not'."""
+    """Local planning hints, not online verification. Never exposes a secret's value."""
     env = os.environ if env is None else env
     extras_ready = extras_ready or _extras_ready
     config_file = config_file or _config_file_exists
@@ -185,6 +184,17 @@ def detect_groups(home: Path | None = None, env: dict[str, str] | None = None,
         det = d.get("detect") or {}
         if d.get("always"):
             found[g] = "always"
+            continue
+        if g == "elevenlabs":
+            from .keys import lookup
+
+            try:
+                _, source = lookup("elevenlabs", home, env)
+                if source:
+                    label = source.replace("env:", "env ") if source.startswith("env:") else "saved file"
+                    found[g] = f"key present ({label}); not verified"
+            except (OSError, UnicodeError):
+                pass
             continue
         for name in det.get("env") or ():
             if env.get(name):
@@ -228,6 +238,8 @@ def parse_services(spec: str | None, detect: Callable[[], dict[str, str]] | None
             raise VPError("data", f"unknown service {t!r} (known: auto, none, all, {', '.join(sorted(known))})")
         out.setdefault(t, "given")
     out.setdefault("claude", "always")
+    if out.get("elevenlabs") == "given":
+        out["elevenlabs"] = "assumed for planning; not verified"
     return out
 
 
@@ -297,9 +309,11 @@ def _view(step: dict[str, Any]) -> dict[str, Any]:
 def plan(sid: str, *, minutes: float = 1, source_hours: float | None = None, images: int | None = None,
          ai_video_seconds: float | None = None, present: Iterable[str] = (), assume_built: bool = False,
          kind: str | None = None) -> dict[str, Any]:
-    """Ordered steps with the path each takes given the connected groups, cost low/high, status."""
+    """Ordered steps and estimated cost under the supplied service assumptions."""
     s = scenario(sid)
     present = set(present) | {"claude"}
+    conditional = present & {"elevenlabs"}
+    caps = capabilities()
     q = {"minutes": minutes, "source_hours": source_hours, "images": images, "ai_video_seconds": ai_video_seconds}
     out_steps: list[dict[str, Any]] = []
     total_lo = total_hi = 0.0
@@ -314,10 +328,12 @@ def plan(sid: str, *, minutes: float = 1, source_hours: float | None = None, ima
         main_ok = not miss["not_built"] and not miss["services"]
         row: dict[str, Any] = {"id": st["id"], "title": st["title"], "executor": st["executor"],
                                "command": st.get("command"), "needs": needs, "optional": optional}
+        used_needs: list[str] = []
         if st.get("stage"):
             row["stage"] = st["stage"]
         if main_ok:
             row["path"] = "main"
+            used_needs = needs
             lo, hi = step_cost(st.get("cost"), s, q)
         else:
             row["missing"] = miss
@@ -335,6 +351,7 @@ def plan(sid: str, *, minutes: float = 1, source_hours: float | None = None, ima
             elif fb_ok:
                 row["path"] = "fallback"
                 row["fallback"] = _view(fb)
+                used_needs = fb.get("needs") or []
                 lo, hi = step_cost(fb.get("cost"), s, q)
                 if fb.get("level", "degraded") == "degraded" and status == "full":
                     status = "degraded"
@@ -344,6 +361,9 @@ def plan(sid: str, *, minutes: float = 1, source_hours: float | None = None, ima
                     row["blocked_note"] = st["blocked_note"]
                 status = "blocked"
                 lo = hi = 0.0
+        unverified = {caps[c]["group"] for c in used_needs} & conditional
+        if unverified:
+            row["unverified_services"] = sorted(unverified)
         row["cost"] = {"low": round(lo, 2), "high": round(hi, 2)}
         total_lo += lo
         total_hi += hi
@@ -359,6 +379,7 @@ def plan(sid: str, *, minutes: float = 1, source_hours: float | None = None, ima
         "connect": sorted(connect), "not_built": sorted(later), "record_demand": record_demand,
         "intake": checklist(kind),
     }
+    result["services_unverified"] = sorted(conditional)
     result["summary"] = {"ru": _summary(result, s, "ru"), "en": _summary(result, s, "en")}
     return result
 
@@ -411,6 +432,9 @@ def _summary(p: dict[str, Any], s: dict[str, Any], lang: str) -> str:
         names = ", ".join(groups()[g]["name"][lang] for g in p["connect"])
         parts.append((f"Если подключить {names}, путь станет полнее." if ru
                       else f"Connecting {names} makes the route fuller."))
+    if "elevenlabs" in p["services_unverified"]:
+        parts.append("Шаги ElevenLabs в плане условны: доступ и тариф не проверены." if ru else
+                     "ElevenLabs steps are conditional: access and plan are not verified.")
     t = p["total"]
     mins = p["quantities"].get("minutes", 1)
     mins_txt = f"{mins:g}"
@@ -449,17 +473,21 @@ def inventory(path: str | Path) -> dict[str, Any]:
         files = [root]
         base = root.parent
     else:
+        workspace = job_folder_for(root)
+        if workspace.name == ELSA_DIR and root.resolve() == workspace:
+            root = workspace.parent
         base = root
         for dirpath, dirnames, filenames in os.walk(root):
             depth = len(Path(dirpath).relative_to(root).parts)
-            dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS
-                                 and depth < MAX_DEPTH)
+            dirnames[:] = sorted(d for d in dirnames
+                                 if not d.startswith(".") and d not in SKIP_DIRS
+                                 and d.casefold() != ELSA_DIR.casefold() and depth < MAX_DEPTH)
             for f in sorted(filenames):
                 if not f.startswith(".") and f not in SKIP_FILES:
                     files.append(Path(dirpath) / f)
             if len(files) >= MAX_FILES:
                 break
-        req = root / "request.yaml"
+        req = workspace / "request.yaml"
         if req.is_file():
             from .core.io import read_yaml
             data = read_yaml(req, default={}) or {}
@@ -891,7 +919,7 @@ def main(argv: list[str]) -> int:
             p["services_detected"] = present
             if args.job:
                 from . import runsignal
-                p["scenario_stored"] = runsignal.set_scenario(args.job, p["scenario"])
+                p["scenario_stored"] = runsignal.set_scenario(job_folder_for(args.job), p["scenario"])
             _print(p, args.json, _plan_text)
             return 0
         if args.cmd == "matrix":

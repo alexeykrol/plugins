@@ -66,9 +66,10 @@ author at support@alexeykrol.com. Stuck anywhere — ask Elsa right in the chat,
    them there and answer in the chat: publish all, schedule, go one by one, or "not now" (they
    stay private). Nothing becomes public without your word.
 
-YouTube is connected once: you sign in to your Google account; the director offers it at the start. Not connected or just trying? Choose a rehearsal for that job: nothing is
-uploaded, you get local video files. The plugin's YouTube access gives about 10,000 API units a day, shared by all its users — roughly one job
-with a few videos (a video costs ~2,200 units); the plugin checks this before uploading.
+YouTube is connected once when you sign in to your Google account. The director offers it at the
+start. Not connected or just trying? Choose a rehearsal for that job. Nothing is uploaded, and you
+get local video files. YouTube's default quota is 100 video uploads per project per day, shared by
+everyone using Elsa's Google project. Other YouTube API actions have a separate quota.
 
 Stopped halfway? Open a new session and type `/ai-movie-company:run <the same folder>`: it continues
 where it stopped. `/ai-movie-company:status <folder>` shows where a job is.
@@ -250,13 +251,13 @@ the selector — which stay your choice.
 
 ## Connecting YouTube (once)
 
-Type `/ai-movie-company:connect` (or choose "Connect now" when the director asks). Two steps: pick
-the channel and sign in to your Google account. Nothing to download or set up: the program's
-access to Google ships inside the plugin.
+Type `/ai-movie-company:connect` (or choose "Connect now" when the director asks). Pick your channel
+and sign in to Google in your browser. Elsa's sign-in service handles the connection. There is
+no file to download and no Google Cloud setup.
 
-At sign-in Google shows "Google hasn't verified this app" — normal for a small program Google has
-not reviewed yet: "Advanced" → "Go to … (unsafe)", then tick the permissions and "Continue". The
-director shows these screens in advance and helps from a screenshot.
+If you see "Google hasn't verified this app", Google has not finished reviewing Elsa. If you
+want to continue, choose "Advanced" → "Go to … (unsafe)", then select the requested permissions
+and choose "Continue". The director shows these screens in advance and can help from a screenshot.
 
 **Start on a test channel.** The channel is whichever one you sign in to, any of yours. We advise
 not to start on a channel with a real audience: create a small separate channel (the director shows
@@ -264,11 +265,14 @@ how), do the first jobs there and switch when you like the result. Uploads are p
 anyway. **To switch channels**, ask the director to connect another one: the new login replaces
 the old.
 
-The plugin never sees or stores your password: Google gives it a separate access key to your
-channel, and that key stays only on your computer (`~/.ai_video_pipeline/`). Until YouTube is
-connected, `doctor` shows the `youtube` lines as FAIL — expected, and a rehearsal works without
-them. Advanced: your own Google client and other settings live in `~/.ai_video_pipeline/config.yaml`
-(keys `youtube:` and `brand:`).
+You enter your password only on Google's page. Elsa's service exchanges the sign-in code and
+handles token renewal, but does not store your tokens. The tokens are saved only on your computer
+(`~/.ai_video_pipeline/`), and files upload directly from your Mac to YouTube. Until YouTube is
+connected, `doctor` reports that YouTube is not ready, and a rehearsal still works.
+
+If you already have your own Google Desktop client, you can use it instead. It takes precedence
+over Elsa's service when configured under `youtube.client_secrets_path` in
+`~/.ai_video_pipeline/config.yaml`. Existing connections made with your own client keep working.
 
 ## What it writes to disk
 
@@ -330,12 +334,23 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
   local servers listen on 127.0.0.1 only.
 - **YouTube Data API** (Google), only with `publisher: youtube`: uploads private videos,
   captions, thumbnails, playlists; publishes what you approved.
+- **Elsa's YouTube sign-in service** (api.alexeykrol.com), for Google sign-in and token renewal
+  unless you use your own Desktop client. It does not store your tokens or receive any videos.
 - **Telegram Bot API**, only if you switch `notifier: telegram` on (off by default).
 - **The authors' receiver** (api.alexeykrol.com), during the test period: usage logs and errors
   (installer log, engine steps, errors, timings, dead-end notes; keys and tokens removed), kept in
   `~/.ai_video_pipeline/telemetry/` and sent in the background; the same address gives messages
   from the authors ("a new version is out"). `AIMC_TELEMETRY=off` turns the sending off.
-- Nothing else. Model judgment runs in your own Claude session.
+- **Services you connect with your own key**, only when a job needs them: ElevenLabs
+  (api.elevenlabs.io: speech recognition, voice, music), Gemini (generativelanguage.googleapis.com)
+  or OpenAI (api.openai.com) for pictures, Pexels and Pixabay for stock footage and images. Only the
+  text, audio or search words of that job go there; the key stays in `~/.ai_video_pipeline/keys/`.
+- **Knowledge data** (api.alexeykrol.com), only under terms that allow it and only as data: the
+  catalogue of cases and scenarios, hints, word lists. A pack is signed and checked against a closed
+  schema; it can never bring instructions, commands or new skills — those come only with a plugin
+  update. After an update you see «Knowledge updated to vN». Off today (no terms allow it yet).
+- Nothing else. Model judgment runs in your own Claude session. The full list of hosts is in
+  `network.hosts` of `.claude-plugin/plugin.json`.
 
 ## Support
 

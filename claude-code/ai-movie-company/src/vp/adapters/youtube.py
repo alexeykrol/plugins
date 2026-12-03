@@ -2,7 +2,7 @@
 
 Google client libraries are imported lazily (only when this adapter is used).
 
-Credentials: an authorized-user JSON token at config `youtube.token_path` (refreshed when
+Credentials: an Elsa sign-in or authorized-user JSON token at `youtube.token_path` (refreshed when
 expired; the refreshed token is written back atomically with mode 0600). Contents of token and
 client-secrets files are never logged, printed or put into errors. There is no interactive
 login at runtime: a missing/invalid token is an `auth` error. One-time setup (owner, terminal):
@@ -31,24 +31,20 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
-from datetime import timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from ..core import progress
 from ..core.io import atomic_write, parse_iso
+from . import youtube_signin as signin
 from .publisher import (API_COSTS, Publisher, PublisherError, UploadOutcomeUnknown,
                         SNIPPET_FIELDS)
 
-# The smallest set that does the job (2026-11-20): upload covers uploads; force-ssl covers the
-# channel, videos, captions, thumbnails and playlists. The broad `auth/youtube` scope is no longer
-# asked for (it adds nothing the plugin uses).
-SCOPES = [
-    "https://www.googleapis.com/auth/youtube.upload",
-    "https://www.googleapis.com/auth/youtube.force-ssl",
-]
+SCOPES = signin.SCOPES
 SNIPPET_WRITABLE = SNIPPET_FIELDS + ("defaultAudioLanguage",)
 STATUS_WRITABLE = ("privacyStatus", "embeddable", "license", "publicStatsViewable", "publishAt",
                    "selfDeclaredMadeForKids", "containsSyntheticMedia")
@@ -58,7 +54,7 @@ _AUTH_REASONS = {"authError", "insufficientPermissions", "forbidden", "youtubeSi
                  "channelNotFound" }
 UNIT = 256 * 1024
 # Google OAuth error codes the owner can fix by hand (explain_auth_problem)
-AUTH_PROBLEMS = ("invalid_grant", "access_denied")
+AUTH_PROBLEMS = ("invalid_grant", "access_denied", "missing_scope", "no_channel")
 
 
 class QuotaExceeded(PublisherError):
@@ -121,69 +117,82 @@ def classify_exception(e: BaseException, op: str) -> PublisherError:
             return PublisherError("auth", f"youtube {op}: token refresh failed"
                                   + (f" ({problem})" if problem else ""))
         if isinstance(e, gae.TransportError):
-            return PublisherError("transport", f"youtube {op}: {type(e).__name__}")
+            return PublisherError("transport", f"youtube {op}: the connection failed; check your network and retry")
     except ImportError:  # pragma: no cover
         pass
     try:
         import httplib2
         if isinstance(e, httplib2.HttpLib2Error):
-            return PublisherError("transport", f"youtube {op}: {type(e).__name__}")
+            return PublisherError("transport", f"youtube {op}: the connection failed; check your network and retry")
     except ImportError:  # pragma: no cover
         pass
     if isinstance(e, (OSError, TimeoutError, ConnectionError)):
-        return PublisherError("transport", f"youtube {op}: {type(e).__name__}")
-    return PublisherError("data", f"youtube {op}: {type(e).__name__}")
+        return PublisherError("transport", f"youtube {op}: the connection failed; check your network and retry")
+    return PublisherError("data", f"youtube {op}: an unexpected response; update Elsa or ask for help")
 
 
 # ---- credentials ----------------------------------------------------------------------------
 
-def load_credentials(token_path: str | None) -> Any:
-    """Authorized-user credentials from JSON; refreshed if expired. Raises PublisherError(auth)."""
+def read_token(token_path: str | Path | None):
+    """Validate the saved login offline, without reading a separate client file."""
     if not token_path:
-        raise PublisherError("auth", "youtube.token_path is not configured")
-    p = Path(token_path).expanduser()
-    if not p.exists():
-        raise PublisherError("auth", "youtube token file not found at the configured path; run "
-                                     "`python -m vp.adapters.youtube authorize`")
-    from google.oauth2.credentials import Credentials
+        raise PublisherError("auth", "No YouTube token path is configured. " + AUTHORIZE_HINT)
+    p = Path(str(token_path)).expanduser()
     try:
-        creds = Credentials.from_authorized_user_file(str(p), token_scopes(p))
-    except (ValueError, json.JSONDecodeError):
-        raise PublisherError("auth", "youtube token file is not a valid authorized-user JSON "
-                                     "(convert a Legacy pickle with `convert-token`)") from None
-    if creds.valid:
-        return creds
-    if creds.expired and creds.refresh_token:
-        from google.auth.transport.requests import Request
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise PublisherError("auth", "No saved YouTube login was found. " + AUTHORIZE_HINT) from None
+    except OSError:
+        raise PublisherError("auth", "The YouTube login file could not be read. "
+                             "Check its permissions or " + AUTHORIZE_HINT) from None
+    except ValueError:
+        data = None
+    required = ("token", "refresh_token", "expiry")
+    if isinstance(data, dict) and data.get("type") != signin.TOKEN_TYPE:
+        required += ("client_id", "client_secret")
+    if (not isinstance(data, dict)
+            or data.get("type") not in (None, signin.TOKEN_TYPE, "authorized_user")
+            or any(not isinstance(data.get(key), str) or not data[key].strip() for key in required)):
+        raise PublisherError("auth", "The saved YouTube login is malformed. " + AUTHORIZE_HINT)
+    try:
+        expiry = parse_iso(data["expiry"]).astimezone(timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        raise PublisherError("auth", "The saved YouTube login has an invalid expiration date. "
+                             + AUTHORIZE_HINT) from None
+    data["scopes"] = signin.require_scopes(data.get("scopes"))
+    return p, data, expiry
+
+
+def load_credentials(token_path: str | None) -> Any:
+    """Load either token kind and refresh when needed. Never promotes missing scopes."""
+    path, data, expiry = read_token(token_path)
+    if data.get("type") == signin.TOKEN_TYPE:
+        creds = signin.credentials(data, expiry, path)
+    else:
+        from google.oauth2.credentials import Credentials
+        data["expiry"] = expiry.isoformat() + "Z"
         try:
-            creds.refresh(Request())
+            creds = Credentials.from_authorized_user_info(data, data["scopes"])
+        except (ValueError, TypeError):
+            raise PublisherError("auth", "The saved YouTube login is malformed. " + AUTHORIZE_HINT) from None
+    if not creds.valid:
+        try:
+            if data.get("type") == signin.TOKEN_TYPE:
+                creds.refresh(None)
+            else:
+                from google.auth.transport.requests import Request
+                creds.refresh(Request())
+                granted = creds.granted_scopes
+                if granted is not None:
+                    signin.require_scopes(granted)
+                _write_token(path, creds.to_json())
         except Exception as e:
             raise classify_exception(e, "token refresh") from None
-        _write_token(p, creds.to_json())
-        return creds
-    raise PublisherError("auth", "youtube token is invalid and cannot be refreshed; re-authorize")
-
-
-def token_scopes(path: Path) -> list[str]:
-    """The scopes to load a saved token with. A token from an older login holds a larger set (it
-    also has `auth/youtube`): when the stored set covers SCOPES it is used as it is, so the token
-    refreshes exactly as before and nobody has to log in again. Otherwise SCOPES."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return list(SCOPES)
-    stored = data.get("scopes") if isinstance(data, dict) else None
-    if isinstance(stored, str):
-        stored = stored.split()
-    if isinstance(stored, list) and all(isinstance(s, str) for s in stored) \
-            and set(SCOPES) <= set(stored):
-        return list(stored)
-    return list(SCOPES)
+    return creds
 
 
 def _write_token(path: Path, text: str) -> None:
-    atomic_write(path, text)
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    atomic_write(path, text)  # The temporary file is created with mode 0600.
 
 
 # ---- the publisher --------------------------------------------------------------------------
@@ -192,12 +201,13 @@ class YouTubePublisher(Publisher):
     name = "youtube"
 
     def __init__(self, config: dict[str, Any] | None = None, costs: Any = None, *,
-                 service: Any = None, http: Any = None):
+                 service: Any = None, http: Any = None, credentials: Any = None):
         """config = the `youtube` config section. Tests pass `service` (built over an
         HttpMockSequence); `http` defaults to the service's authorized HTTP object."""
         self.cfg = dict(config or {})
         self.costs = costs
         self._service = service
+        self._credentials = credentials
         self._http_obj = http
         self._channel: str | None = None
         self._uploads_playlist: str | None = None
@@ -209,7 +219,7 @@ class YouTubePublisher(Publisher):
     def svc(self) -> Any:
         if self._service is None:
             from googleapiclient.discovery import build
-            creds = load_credentials(self.cfg.get("token_path"))
+            creds = self._credentials or load_credentials(self.cfg.get("token_path"))
             try:
                 self._service = build("youtube", "v3", credentials=creds, cache_discovery=False,
                                       static_discovery=True)
@@ -230,7 +240,7 @@ class YouTubePublisher(Publisher):
         self._quota(api)
         try:
             return make(self.svc()).execute(num_retries=0)
-        except PublisherError:
+        except (PublisherError, ImportError):
             raise
         except Exception as e:
             raise classify_exception(e, api) from None
@@ -250,7 +260,7 @@ class YouTubePublisher(Publisher):
                                                                               mine=True))
             items = data.get("items") or []
             if not items:
-                raise PublisherError("auth", "youtube: the token has no channel")
+                raise PublisherError("auth", "no_channel: " + explain_auth_problem("no_channel", self.cfg))
             self._channel = str(items[0]["id"])
             self._uploads_playlist = ((items[0].get("contentDetails") or {})
                                       .get("relatedPlaylists") or {}).get("uploads")
@@ -260,14 +270,20 @@ class YouTubePublisher(Publisher):
         """{"id", "title", "handle"} of the channel the token acts on (one channels.list, 1 unit)."""
         data = self._exec("channels.list", lambda s: s.channels().list(
             part="id,snippet,contentDetails", mine=True))
-        items = data.get("items") or []
-        if not items:
-            raise PublisherError("auth", "youtube: the token has no channel")
+        items = data.get("items", []) if isinstance(data, dict) else None
+        if items == []:
+            raise PublisherError("auth", "no_channel")
+        if (not isinstance(items, list) or not isinstance(items[0], dict)
+                or not isinstance(items[0].get("id"), str) or not items[0]["id"]):
+            raise PublisherError("data", "YouTube did not return a valid channel.")
         it = items[0]
         sn = it.get("snippet") or {}
-        self._channel = str(it["id"])
-        self._uploads_playlist = ((it.get("contentDetails") or {}).get("relatedPlaylists")
-                                  or {}).get("uploads")
+        details = it.get("contentDetails") or {}
+        playlists = details.get("relatedPlaylists", {}) if isinstance(details, dict) else {}
+        if not isinstance(sn, dict) or not isinstance(playlists, dict):
+            raise PublisherError("data", "YouTube did not return valid channel details.")
+        self._channel = it["id"]
+        self._uploads_playlist = playlists.get("uploads")
         return {"id": self._channel, "title": sn.get("title"), "handle": sn.get("customUrl")}
 
     def start_upload(self, video_path, snippet, privacy="private") -> str:
@@ -560,70 +576,50 @@ def _video_id(content: bytes) -> str | None:
 
 # ---- owner commands: authorize, convert-token, status -----------------------------------------
 
-AUTHORIZE_HINT = ("run `vp youtube authorize` (opens a browser to log in to the channel); "
-                  "youtube.client_secrets_path in <vp_home>/config.yaml must point to the Google "
-                  "OAuth client file (client_secret_*.json, type Desktop app)")
+AUTHORIZE_HINT = "Run `vp youtube authorize` to sign in in your browser."
 CONNECTION_FILE = "youtube_connection.json"   # <vp_home>: last known login problem, for doctor
-LOGIN_TIMEOUT_S = 600
+LOGIN_TIMEOUT_S = signin.LOGIN_TIMEOUT_S
 
 
 def auth_problem(text: Any) -> str | None:
-    """'access_denied' | 'invalid_grant' | None from an error text."""
     s = str(text or "")
     return next((p for p in AUTH_PROBLEMS if p in s), None)
 
 
-def client_project_id(secrets_path: Any) -> str | None:
-    """project_id from the Google OAuth client file (the only field read; nothing is printed)."""
-    if not secrets_path:
-        return None
-    try:
-        data = json.loads(Path(str(secrets_path)).expanduser().read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    for k in ("installed", "web"):
-        if isinstance(data.get(k), dict) and data[k].get("project_id"):
-            return str(data[k]["project_id"])
-    return None
-
-
 def explain_auth_problem(problem: str, yt: dict[str, Any]) -> str:
-    """Plain words: what happened and what to do. Never contains secrets."""
-    from ..core.config import BUNDLED_YOUTUBE_CLIENT
-    if str(yt.get("client_secrets_path") or "") == str(BUNDLED_YOUTUBE_CLIENT):
-        # the plugin's own Google client: the person only signs in; no Cloud words for them
-        if problem == "access_denied":
-            return ("Google did not give access (access_denied): the sign-in was cancelled, or "
-                    "\"Allow\" was not pressed, or Google blocked this account. Fix: run "
-                    "`vp youtube authorize` again and on the Google pages press Advanced -> Go to "
-                    "(unsafe), tick the permissions, Continue. If Google shows a block page, ask "
-                    "the person for a screenshot.")
-        if problem == "invalid_grant":
-            return ("The saved YouTube login has expired or was withdrawn (invalid_grant), e.g. "
-                    "after a password change or removing the app's access in the Google account. "
-                    "Fix: run `vp youtube authorize` again (browser login, two clicks).")
-        return f"YouTube login problem: {problem}; " + AUTHORIZE_HINT
-    pid = client_project_id(yt.get("client_secrets_path"))
-    project = f"Google Cloud project '{pid}'" if pid else \
-        "your Google Cloud project (its name is project_id in the client_secret_*.json file)"
-    if problem == "access_denied":
-        return ("Google refused the login (Error 403: access_denied, \"Access blocked\"). The OAuth "
-                f"app of {project} is in Testing mode and this Google account is not one of its test "
-                "users. Fix: in Google Cloud Console open that project -> Google Auth Platform -> "
-                "Audience -> Test users -> Add users, add the Google account that owns the YouTube "
-                "channel, then run `vp youtube authorize` again. Or press \"Publish app\" on the same "
-                "Audience page: Google then shows an \"unverified app\" warning, but any account can "
-                "log in and the login no longer expires after 7 days.")
-    if problem == "invalid_grant":
-        return ("The saved YouTube login has expired or was revoked (invalid_grant). While the OAuth "
-                f"app of {project} is in Testing mode, Google ends its logins after about 7 days; "
-                "a password change or removing the app's access in the Google account ends them too. "
-                "Fix: run `vp youtube authorize` again (browser login). To stop the weekly expiry, "
-                "publish the app: Google Cloud Console -> Google Auth Platform -> Audience -> "
-                "Publish app.")
-    return f"YouTube login problem: {problem}; " + AUTHORIZE_HINT
+    """Plain words plus a next step, without guessing the person's Google settings."""
+    if problem == "no_channel":
+        return ("This Google account has no YouTube channel. Create a channel on YouTube or "
+                "choose an account with a channel, then run `vp youtube authorize` again.")
+    if problem == "access_denied" and yt.get("client_secrets_path"):
+        return (signin.SignInError(problem).msg + " If your own Google OAuth app is in Testing "
+                "mode, also check that the account is on its test user list.")
+    if problem in AUTH_PROBLEMS:
+        return signin.SignInError(problem).msg
+    return AUTHORIZE_HINT
+
+
+def _connection_failure(e: PublisherError, yt: dict[str, Any]) -> tuple[str | None, str]:
+    if isinstance(e, signin.SignInError):
+        return (e.code if e.code in AUTH_PROBLEMS else None), e.msg
+    problem = auth_problem(e.msg) if e.kind == "auth" else None
+    if problem:
+        return problem, explain_auth_problem(problem, yt)
+    if e.kind == "auth":
+        if "youtubeSignupRequired" in e.msg or "channelNotFound" in e.msg:
+            return "no_channel", explain_auth_problem("no_channel", yt)
+        if "insufficientPermissions" in e.msg:
+            return "missing_scope", explain_auth_problem("missing_scope", yt)
+        if e.msg.startswith("youtube channels.list:"):
+            return "invalid_grant", explain_auth_problem("invalid_grant", yt)
+        return None, e.msg if "vp youtube authorize" in e.msg else AUTHORIZE_HINT
+    if isinstance(e, QuotaExceeded):
+        return None, "The YouTube quota was used up. Wait for the daily reset and check again."
+    if "HTTP 429" in e.msg or any(reason in e.msg for reason in _RATE_REASONS - {"backendError"}):
+        return None, "YouTube is limiting requests. Wait a little and check again."
+    if e.kind == "transport":
+        return None, "Could not reach YouTube. Check your network and try again."
+    return None, "YouTube sent an unexpected reply. Try again or ask for help if it persists."
 
 
 def _norm_handle(h: Any) -> str:
@@ -646,10 +642,12 @@ def record_connection(home: Any, ok: bool, problem: str | None) -> None:
     """Remember the last login result for doctor (no secrets: a flag, a code, a time)."""
     if not home:
         return
-    from ..core.io import now_iso, write_json
+    from ..core.io import write_json
     try:
-        write_json(Path(str(home)) / CONNECTION_FILE, {"ok": bool(ok), "problem": problem,
-                                                      "at": now_iso()})
+        # Doctor compares this to token mtime, so keep subsecond precision.
+        write_json(Path(str(home)) / CONNECTION_FILE, {
+            "ok": bool(ok), "problem": problem, "at": datetime.now(timezone.utc).isoformat(),
+        })
     except OSError:
         pass
 
@@ -658,36 +656,51 @@ def read_connection(home: Any) -> dict[str, Any] | None:
     if not home:
         return None
     from ..core.io import read_json
-    data = read_json(Path(str(home)) / CONNECTION_FILE, default=None)
+    try:
+        data = read_json(Path(str(home)) / CONNECTION_FILE, default=None)
+    except (OSError, ValueError):
+        return None
     return data if isinstance(data, dict) else None
 
 
 def status_detail(cfg: dict[str, Any], publisher: "YouTubePublisher | None" = None) -> dict[str, Any]:
-    """{ok, message, problem, info}. Never contains secret contents."""
+    """{ok, message, problem, info, login_expires}. Never contains secret contents."""
     yt = cfg.get("youtube") or {}
     token = yt.get("token_path")
     if not token:
-        return {"ok": False, "problem": None, "info": None,
+        return {"ok": False, "problem": None, "info": None, "login_expires": None,
                 "message": "not connected: youtube.token_path is not set in config.yaml; " + AUTHORIZE_HINT}
     if not Path(str(token)).expanduser().is_file():
-        return {"ok": False, "problem": None, "info": None,
+        return {"ok": False, "problem": None, "info": None, "login_expires": None,
                 "message": "not connected: no token file at youtube.token_path; " + AUTHORIZE_HINT}
-    pub = publisher or YouTubePublisher(yt)
+    detail = _channel_status(yt, publisher or YouTubePublisher(yt))
+    detail["login_expires"] = None
+    try:
+        # Read after the channel check, which may have refreshed and saved a new end date.
+        _, data, _ = read_token(token)
+    except PublisherError:
+        return detail
+    if end := signin.saved_login_expiry(data):
+        detail["login_expires"] = end.isoformat().replace("+00:00", "Z")
+        warning = signin.login_expiry_warning(end)
+        if warning:
+            detail["message"] += "; WARNING: " + warning
+        elif detail["ok"]:
+            detail["message"] += f"; YouTube login ends on {end.date()} (UTC)"
+    return detail
+
+
+def _channel_status(yt: dict[str, Any], pub: "YouTubePublisher") -> dict[str, Any]:
     try:
         info = pub.channel_info()
     except PublisherError as e:
-        problem = auth_problem(e.msg) if e.kind == "auth" else None
-        if problem:
-            return {"ok": False, "problem": problem, "info": None,
-                    "message": "not connected: " + explain_auth_problem(problem, yt)}
-        what = ("the token is rejected or expired" if e.kind == "auth" else
-                "YouTube is not reachable" if e.kind == "transport" else "unexpected answer")
-        return {"ok": False, "problem": None, "info": None,
-                "message": f"not connected: {what} ({e.msg}); " + (
-                    AUTHORIZE_HINT if e.kind == "auth" else "check the network and retry")}
+        problem, message = _connection_failure(e, yt)
+        return {"ok": False, "problem": problem, "info": None,
+                "message": "not connected: " + message}
     except ImportError:
         return {"ok": False, "problem": None, "info": None,
-                "message": "not connected: Google client libraries are not installed in the venv"}
+                "message": "not connected: Google client libraries are not installed. "
+                           "Run the Elsa installer again, then retry."}
     expected = yt.get("channel_id")
     note = ""
     if expected and str(expected) != info["id"]:
@@ -743,28 +756,52 @@ def fill_channel_handle(cfg: dict[str, Any], handle: Any, *,
 
 # ---- the Google client file, for people who never edited a settings file -----------------------
 # Code does the bookkeeping (find, check, copy, permissions); the model only talks to the person.
-# The file's secret is never printed: only its kind and the (public) project id are read.
+# The file's secret is never printed.
 
 CLIENT_SEARCH_DIRS = ("Downloads", "Desktop", "Documents")
 CLIENT_MAX_BYTES = 64 * 1024
 
 
-def client_kind(path: Any) -> str | None:
-    """'installed' (Desktop app — the right one), 'web' (wrong type), or None (not a client file)."""
+CLIENT_ID = re.compile(r"[0-9]+-[a-z0-9]{32}\.apps\.googleusercontent\.com")
+GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+
+
+def _read_client(path: Any) -> tuple[str | None, dict | None, str | None]:
+    p = Path(str(path)).expanduser()
+    fix = " Download a Desktop app client JSON from Google Cloud or remove the override to use Elsa sign-in."
     try:
-        p = Path(str(path)).expanduser()
-        if not p.is_file() or p.stat().st_size > CLIENT_MAX_BYTES:
-            return None
+        if not p.is_file():
+            return None, None, f"The YouTube client file is missing or is not a file: {p}." + fix
+        if p.stat().st_size > CLIENT_MAX_BYTES:
+            return None, None, "The YouTube client file is too large to be a Google client JSON." + fix
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
+    except OSError:
+        return None, None, "The YouTube client file could not be read. Check its permissions." + fix
+    except ValueError:
+        return None, None, "The YouTube client file is not valid JSON." + fix
     if not isinstance(data, dict):
-        return None
-    for kind in ("installed", "web"):
-        block = data.get(kind)
-        if isinstance(block, dict) and block.get("client_id") and block.get("client_secret"):
-            return kind
-    return None
+        return None, None, "The YouTube client file must contain a JSON object." + fix
+    if "installed" not in data and isinstance(data.get("web"), dict):
+        return "web", None, "This client is for a Web application, not a Desktop app." + fix
+    block = data.get("installed")
+    if not isinstance(block, dict):
+        return None, None, "The YouTube client file is missing its installed (Desktop app) section." + fix
+    checks = (
+        ("client_id", isinstance(block.get("client_id"), str) and CLIENT_ID.fullmatch(block["client_id"])),
+        ("client_secret", isinstance(block.get("client_secret"), str) and block["client_secret"].strip()),
+        ("auth_uri", block.get("auth_uri") in (GOOGLE_AUTH_URI, "https://accounts.google.com/o/oauth2/v2/auth")),
+        ("token_uri", block.get("token_uri") in (GOOGLE_TOKEN_URI, "https://accounts.google.com/o/oauth2/token")),
+    )
+    broken = [key for key, valid in checks if not valid]
+    if broken:
+        return None, None, "The YouTube client file is missing or has invalid " + ", ".join(broken) + "." + fix
+    return "installed", data, None
+
+
+def client_kind(path: Any) -> str | None:
+    """'installed' for a valid Google Desktop client, 'web' for the wrong type, or None."""
+    return _read_client(path)[0] if path else None
 
 
 def find_clients(home: Path | None = None) -> list[dict[str, Any]]:
@@ -788,31 +825,26 @@ def find_clients(home: Path | None = None) -> list[dict[str, Any]]:
 
 def install_client(cfg: dict[str, Any], src: Any, out: Callable[[str], None] = print) -> int:
     """Copy a Desktop-app client file to youtube.client_secrets_path (owner-only permissions)."""
+    from ..core.config import YOUTUBE_CLIENT_FILE
+    from ..core.paths import vp_home
     yt = cfg.get("youtube") or {}
-    dst_s = yt.get("client_secrets_path")
-    if not dst_s:
-        out("youtube.client_secrets_path is not set")
+    dst_s = yt.get("client_secrets_path") or Path(cfg.get("vp_home") or vp_home()) / YOUTUBE_CLIENT_FILE
+    kind, data, problem = _read_client(src)
+    if kind != "installed":
+        out(problem)
         return 2
-    kind = client_kind(src)
-    if kind is None:
-        out("not a Google OAuth client file (expected the JSON downloaded from Google Cloud: "
-            "Clients -> your client -> Download JSON)")
+    dst = Path(dst_s).expanduser()
+    try:
+        _, existing, _ = _read_client(dst)
+        if existing == data and not dst.is_symlink():
+            dst.chmod(stat.S_IRUSR | stat.S_IWUSR)
+            out("the client file is already in place")
+            return 0
+        _write_token(dst, json.dumps(data))
+    except OSError:
+        out("Could not save the YouTube client file. Check the configured folder and its permissions.")
         return 2
-    if kind == "web":
-        out("wrong client type: this is a 'Web application' client; YouTube login here needs a "
-            "'Desktop app' client (Google Cloud -> Google Auth Platform -> Clients -> Create client "
-            "-> Desktop app)")
-        return 2
-    srcp, dst = Path(str(src)).expanduser(), Path(str(dst_s)).expanduser()
-    data = srcp.read_bytes()
-    if dst.is_file() and dst.read_bytes() == data:
-        out("the client file is already in place")
-        return 0
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(dst, data)
-    os.chmod(dst, stat.S_IRUSR | stat.S_IWUSR)
-    pid = client_project_id(dst)
-    out("client file installed (contents not shown)" + (f"; Google Cloud project {pid}" if pid else ""))
+    out("client file installed (contents not shown)")
     return 0
 
 
@@ -821,12 +853,12 @@ def main(argv: list[str] | None = None) -> int:
     from ..core.config import load_config
     ap = argparse.ArgumentParser(prog="vp youtube")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("authorize", help="browser login; writes youtube.token_path and youtube.channel_id")
+    sub.add_parser("authorize", help="sign in with Elsa in the browser (or use your own Desktop client)")
     cv = sub.add_parser("convert-token", help="Legacy pickle token -> JSON at youtube.token_path")
     cv.add_argument("pickle_path")
-    sub.add_parser("status", help="is the channel connected? (1 quota unit)")
+    sub.add_parser("status", help="check the signed-in channel online (read-only, 1 quota unit)")
     sub.add_parser("disconnect", help="revoke the login at Google and delete the local token")
-    cf = sub.add_parser("client-find", help="is the Google client file in place? With --scan: list "
+    cf = sub.add_parser("client-find", help="is an optional own Desktop client in place? With --scan: list "
                                             "client files in Downloads/Desktop/Documents")
     cf.add_argument("--scan", action="store_true",
                     help="also look in Downloads/Desktop/Documents (macOS asks the person for "
@@ -837,21 +869,11 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config()
     if args.cmd == "client-find":
         here = (cfg.get("youtube") or {}).get("client_secrets_path")
-        if here and client_kind(here) == "installed":
-            print(f"in place: {here}")
-            if not args.scan:
-                # The plugin ships its client: no need to look into the person's folders. Each of
-                # Downloads/Desktop/Documents is privacy-protected on macOS, and a look there would
-                # pop a "Claude would like to access files in ..." prompt for nothing.
-                return 0
-        if not args.scan:
-            print("none")
-            return 0
-        found = find_clients()
-        for f in found:
-            print(f"{f['kind']}\t{f['path']}")
-        if not found and not (here and client_kind(here) == "installed"):
-            print("none")
+        installed = client_kind(here) == "installed"
+        print(f"in place: {here}" if installed else "not needed")
+        if args.scan:
+            for item in find_clients():
+                print(f"{item['kind']}\t{item['path']}")
         return 0
     if args.cmd == "client-install":
         return install_client(cfg, args.path)
@@ -861,7 +883,11 @@ def main(argv: list[str] | None = None) -> int:
         if d["ok"] or d["problem"]:
             record_connection(cfg.get("vp_home"), d["ok"], d["problem"])
         if d["ok"]:
-            fill_channel_id(cfg, d["info"]["id"], overwrite=False)
+            try:
+                fill_channel_id(cfg, d["info"]["id"], overwrite=False)
+            except OSError:
+                print("The channel was verified, but config.yaml could not be updated. "
+                      "Check its permissions and run `vp youtube status` again.")
         return 0 if d["ok"] else 2
     if args.cmd == "authorize":
         return authorize(cfg)
@@ -873,63 +899,86 @@ def main(argv: list[str] | None = None) -> int:
 def _login(secrets: str) -> Any:  # pragma: no cover - opens a browser
     from google_auth_oauthlib.flow import InstalledAppFlow
     flow = InstalledAppFlow.from_client_secrets_file(str(Path(secrets).expanduser()), SCOPES)
-    return flow.run_local_server(port=0, open_browser=True, timeout_seconds=LOGIN_TIMEOUT_S)
+    return flow.run_local_server(host="127.0.0.1", port=0, open_browser=True,
+                                 authorization_prompt_message="", timeout_seconds=LOGIN_TIMEOUT_S)
 
 
 def authorize(cfg: dict[str, Any], login: Callable[[str], Any] | None = None,
               publisher: "YouTubePublisher | None" = None, out: Callable[[str], None] = print) -> int:
     """Browser login -> token file; then the channel: id written to config, title and handle
-    printed, handle compared. Recognises access_denied (Testing mode, not a test user)."""
+    printed, handle compared. Save the new login only once the channel has been verified."""
     yt = cfg.get("youtube") or {}
     home = cfg.get("vp_home")
     token_path = yt.get("token_path")
     if not token_path:
-        out("set youtube.token_path in <vp_home>/config.yaml first")
+        out("Set youtube.token_path in config.yaml, then run `vp youtube authorize` again.")
         return 2
     secrets = yt.get("client_secrets_path")
-    if not secrets:
-        out("set youtube.client_secrets_path in <vp_home>/config.yaml first (the Google "
-            "OAuth client file)")
-        return 2
-    if client_kind(secrets) != "installed":
-        out("no Google client file in place yet: run `vp youtube client-find`, then "
-            "`vp youtube client-install <path>`")
-        return 2
-    out("A browser window opens: log in with the Google account that owns the YouTube channel and "
-        "allow access. If Google shows \"Access blocked ... Error 403: access_denied\", close it: "
-        "this command then explains what to do (it waits up to "
-        f"{LOGIN_TIMEOUT_S // 60} minutes).")
-    try:
-        creds = (login or _login)(str(secrets))
-    except Exception as e:  # noqa: BLE001 - classify, never print contents
-        problem = auth_problem(getattr(e, "error", None)) or auth_problem(e)
-        timed_out = type(e).__name__ == "WSGITimeoutError"
-        if problem or timed_out:
-            if timed_out:
-                out(f"no answer from the browser login within {LOGIN_TIMEOUT_S // 60} minutes. "
-                    f"The usual cause:")
-            out(explain_auth_problem("access_denied", yt))
-            record_connection(home, False, "access_denied")
+    if secrets:
+        kind, _, problem = _read_client(secrets)
+        if kind != "installed":
+            out(problem)
             return 2
-        out(f"login failed ({type(e).__name__}); run `vp youtube authorize` again")
-        return 2
-    _write_token(Path(token_path).expanduser(), creds.to_json())
-    out("token written (contents not shown)")
-    pub = publisher or YouTubePublisher(yt)
+
+    def announce():
+        out("A browser will open. Choose the Google account with your YouTube channel and "
+            f"allow both YouTube permissions. You have {LOGIN_TIMEOUT_S // 60} minutes.")
+
+    checked_channel = False
     try:
+        if secrets:
+            announce()
+            creds = (login or _login)(str(secrets))
+            granted = getattr(creds, "granted_scopes", None)
+            signin.require_scopes(granted if granted is not None else getattr(creds, "scopes", None))
+        else:
+            data = signin.authorize(announce)
+            expiry = parse_iso(data["expiry"]).replace(tzinfo=None)
+            creds = signin.credentials(data, expiry, None)
+        pub = publisher or YouTubePublisher(yt, credentials=creds)
         info = pub.channel_info()
+        checked_channel = True
+        _write_token(Path(token_path).expanduser(), creds.to_json())
     except PublisherError as e:
-        problem = auth_problem(e.msg) if e.kind == "auth" else None
-        out("the login worked, but the channel could not be read: "
-            + (explain_auth_problem(problem, yt) if problem else e.msg))
-        if problem:
+        problem, message = _connection_failure(e, yt)
+        out(message)
+        if not Path(token_path).expanduser().is_file() and problem:
             record_connection(home, False, problem)
         return 2
+    except (KeyboardInterrupt, EOFError):
+        out("YouTube sign-in was cancelled. " + AUTHORIZE_HINT)
+        return 2
+    except ImportError:
+        out("Google client libraries are missing. Run the Elsa installer again, then retry.")
+        return 2
+    except Exception as e:  # Do not echo OAuth or browser exception contents.
+        problem = auth_problem(getattr(e, "error", None)) or auth_problem(e)
+        if checked_channel:
+            out("Could not save the YouTube login. Check permissions on the token folder and retry.")
+        elif hasattr(e, "old_scope") and hasattr(e, "new_scope"):
+            out(explain_auth_problem("missing_scope", yt))
+        elif type(e).__name__ == "WSGITimeoutError" or isinstance(e, TimeoutError):
+            out(signin.SignInError("timeout").msg)
+        elif problem:
+            out(explain_auth_problem(problem, yt))
+            if not Path(token_path).expanduser().is_file():
+                record_connection(home, False, problem)
+        elif type(e).__name__ == "MismatchingStateError":
+            out(signin.SignInError("state_mismatch").msg)
+        else:
+            out("Could not finish signing in to Google. Check your network and " + AUTHORIZE_HINT)
+        return 2
+    out("token written (contents not shown)")
     record_connection(home, True, None)
     handle = f" {info['handle']}" if info.get("handle") else ""
     out(f"connected: {info.get('title') or '?'}{handle} (channel {info['id']})")
-    fill_channel_id(cfg, info["id"], overwrite=True, out=out)
-    fill_channel_handle(cfg, info.get("handle"), out=out)
+    try:
+        fill_channel_id(cfg, info["id"], overwrite=True, out=out)
+        fill_channel_handle(cfg, info.get("handle"), out=out)
+    except OSError:
+        out("The login was saved, but config.yaml could not be updated. Check its permissions and "
+            "run `vp youtube status` again.")
+        return 2
     return 0
 
 
@@ -946,13 +995,13 @@ def _revoke_at_google(token: str, timeout: float = 15.0) -> tuple[bool, str]:  #
         REVOKE_URL, data=urllib.parse.urlencode({"token": token}).encode("ascii"), method="POST",
         headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with signin._open(req, timeout=timeout) as r:
             return (200 <= r.status < 300), f"http {r.status}"
     except urllib.error.HTTPError as e:
         # 400 invalid_token: Google no longer knows it (already revoked or expired) — access is gone
         return e.code == 400, f"http {e.code}"
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        return False, type(e).__name__
+    except (urllib.error.URLError, OSError, ValueError):
+        return False, "network connection failed"
 
 
 def disconnect(cfg: dict[str, Any], revoke: Callable[[str], tuple[bool, str]] | None = None,
@@ -975,29 +1024,32 @@ def disconnect(cfg: dict[str, Any], revoke: Callable[[str], tuple[bool, str]] | 
     if secret:
         try:
             revoked, why = (revoke or _revoke_at_google)(str(secret))
-        except Exception as e:  # noqa: BLE001 - never let a revoke error stop the local cleanup
-            revoked, why = False, type(e).__name__
+        except Exception:  # Never let a revoke error stop the local cleanup.
+            revoked, why = False, "the revocation request failed"
     secret = None
     removed = []
+    could_not_delete = False
     for p in ([token_path] if token_path else []) + ([Path(str(home)) / CONNECTION_FILE] if home else []):
         try:
             if p.is_file():
                 p.unlink()
                 removed.append(p.name)
         except OSError:
-            pass
+            could_not_delete = True
     if revoked:
         out("revoked: Google no longer accepts this plugin's access to your YouTube channel")
     elif why == "no saved login":
         out("no saved YouTube login was found on this Mac")
     else:
-        out(f"could not reach Google to revoke the access ({why}). Remove it by hand: open "
+        out(f"Could not revoke the login at Google. Remove it by hand: open "
             f"{PERMISSIONS_URL}, find AI Movie Company and choose «Remove access».")
     out("deleted on this Mac: " + (", ".join(removed) if removed else "nothing (no files were there)")
         + ". Captions and videos in your project folders are yours and were not touched; the plugin "
           "keeps no other YouTube data.")
+    if could_not_delete:
+        out("Could not delete all local login files. Check permissions and run `vp youtube disconnect` again.")
     out("to connect again: `vp youtube authorize`")
-    return 0 if (revoked or why == "no saved login") else 2
+    return 0 if not could_not_delete and (revoked or why == "no saved login") else 2
 
 
 def _convert(args: Any, yt: dict[str, Any]) -> int:  # pragma: no cover - owner's Legacy file

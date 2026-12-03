@@ -767,14 +767,15 @@ def write_version(builds: list[TimelineBuild], *, job_root: Path, job_id: str, t
     Existing timelines are never touched; nothing is written while CapCut runs or has the project
     open (`.locked`). Small project files are backed up first; on any failure everything this call
     added is removed and the backed-up files are restored."""
-    from .capcut import MADE_MARKER, MADE_TOOL, STAGING_PREFIX, build_root_entry, load_audio_template, \
-        load_template, register, safe_name, unique_folder
+    from .capcut import MADE_MARKER, MADE_TOOL, STAGING_PREFIX, _read_registry, build_root_entry, \
+        load_audio_template, load_template, register, safe_name, unique_folder
     if running():
         raise VPError("data", "CapCut is running. Quit CapCut (Cmd+Q) and run the export again: "
                               "CapCut rewrites its project files on exit and would drop the new timeline.")
     if not root.is_dir():
         raise VPError("data", f"CapCut drafts folder not found: {root}. Is CapCut desktop installed "
                               "and opened at least once? (or set VP_CAPCUT_DRAFTS)")
+    _read_registry(root)
     tpl, atpl = load_template(), load_audio_template()
     backup_dir = backup_dir or vp_home() / "capcut" / "backups"
     now_us = int(time.time() * 1_000_000)
@@ -957,7 +958,7 @@ def text_version(job_root: Path, version: str, vdir: Path, *, video: Path | None
     """The layered timeline of one version of a text job + what went in (no project writes)."""
     from .. import text as textjob
     from . import media as mediamod
-    from .capcut import load_audio_template, load_template
+    from .capcut import load_audio_template, load_export_template
     probe = probe or mediamod.probe
     make_still = make_still or _make_still
     tl_json = textjob.load_timeline(job_root)
@@ -1002,7 +1003,7 @@ def text_version(job_root: Path, version: str, vdir: Path, *, video: Path | None
         media.append((Path(c.path), Path(c.path).name))
     vidx = [n for n, it in enumerate(plan.items) if it.kind == "video"]
     kind = "reel" if plan.canvas_h > plan.canvas_w else "long"
-    tpl, atpl = load_template(), load_audio_template()
+    tpl, atpl = load_export_template(), load_audio_template()
     name = version + (f" — {label or plan.name}" if (label or plan.name) else "")
 
     def build(final: Path, rels: list[Path]) -> dict[str, Any]:

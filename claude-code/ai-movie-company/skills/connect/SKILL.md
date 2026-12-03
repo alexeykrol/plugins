@@ -25,13 +25,13 @@ Boundaries stand: never open, read, print or copy the client file's contents you
 
 ## 0. Where are we — silently
 
-Run `vp youtube status` and `vp youtube client-find` (one Bash call). The plugin carries its own
-access to Google, so `client-find` normally prints `in place:`. Then:
+Run `vp youtube status`. The default sign-in uses Elsa's service, so no Google client file is
+needed or shipped with the plugin. Then:
 
-- status OK → the channel is connected: say which one; if they want another channel → step 3
+- status OK → the channel is connected: say which one; if they want another channel → step 2
   (a new login replaces the old channel). Otherwise done.
-- not connected → step 1 (only if no channel was chosen yet), then step 3.
-- `client-find` prints `none` → step 2.
+- not connected → step 1 (only if no channel was chosen yet), then step 2.
+- If they explicitly want to use their own Google Desktop client, see "Optional own client" below.
 
 Say the whole road once, in one line, before the first step: «Два шага: выбрать канал и войти в
 Google. Минуты три.» (Drop the step that is already done.)
@@ -60,44 +60,31 @@ surprises").
 
 Done → «Есть тестовый канал. При входе Google спросит, какой канал выбрать, — выберете его.»
 
-## 2. Only if the plugin's own Google access is missing
-
-This should not happen: the plugin carries it. It means the install is broken or very old. Say so
-plainly, without blame: «Похоже, плагин установился не до конца — сейчас обновлю его», and update
-the plugin (`claude plugin marketplace update krol` and `claude plugin update ai-movie-company@krol`,
-then the Claude restart — Elsa does it, not the person: form **«Перезапустить Claude»** /
-**«Позже»**; «Перезапустить» → first one line («Окно Claude закроется на несколько секунд и
-откроется само — разговор вернётся.»), then `vp app restart-claude --reason plugin-update`; never
-mention ⌘Q / Cmd+Q). Never send the person to Google Cloud and never ask anyone
-for a file. If the person says they are the developer and have their own Google client file:
-`vp youtube client-find --scan` → `vp youtube client-install "<path>"`. `--scan` looks into
-Downloads, Desktop and Documents, and macOS asks once for each of these folders — say so before
-running it (the contract, "Permissions"). Without `--scan` it never looks there.
-
-## 3. Before the login — what they will see
+## 2. Before the login — what they will see
 
 One message before running the login, so nothing on the Google pages is a surprise:
 
-«Сейчас откроется браузер. Там будет три экрана:
+«Сейчас откроется браузер со входом в Google через сервис Эльзы. Возможны три экрана:
 1. выбор аккаунта — нажмите свой (а если канал отдельный — выберите его название);
-2. «Приложение не проверено Google» (Google hasn't verified this app) — это нормально: это ваше
-   собственное приложение в тестовом режиме. Нажмите «Дополнительно» (Advanced) → «Перейти на
-   страницу … (небезопасно)» (Go to … (unsafe));
+2. если появится «Приложение не проверено Google» (Google hasn't verified this app), это значит,
+   что Google ещё не завершил проверку Эльзы. Если хотите продолжить, нажмите «Дополнительно»
+   (Advanced) → «Перейти на страницу … (небезопасно)» (Go to … (unsafe));
 3. разрешения — поставьте все галочки, если они есть, → «Продолжить» (Continue).
-Потом появится страница «The authentication flow has completed» — закройте её и вернитесь сюда.»
+После завершения входа закройте вкладку и вернитесь сюда.»
 Then the form: **«Готова, открывай»** / **«Сначала вопрос»**.
 
 This is the one place where three items in a message are right: they are on screen within
-seconds of each other. Then step 4.
+seconds of each other. Then step 3. If they are using their own Google Desktop client, explain
+that the warning, if shown, refers to their own Google app rather than Elsa.
 
-## 4. The login
+## 3. The login
 
-Run `vp youtube authorize` (it waits for the browser up to a few minutes). Then `vp youtube status`.
+Run `vp youtube authorize` (it waits for the browser up to ten minutes). Then `vp youtube status`.
 
 - Connected → celebrate with the channel's name: «Есть! Канал «<name>» подключён. Это была самая
   бюрократическая часть — дальше только кино.» If they switched channels, name both. Then back to
   what they came for (the guided start continues with the recording).
-- `access_denied` / «Access blocked» → ask for a screenshot of the browser page and say plainly
+- Google did not grant access / «Access blocked» → ask for a screenshot of the browser page and say plainly
   what it shows; try what the screenshot suggests (another Google account, the test channel). If
   Google still refuses this account, it is not the person's fault: say so, record a dead end
   (`vp journal note - --kind deadend --text "..."`, with what the page said), offer the report
@@ -107,7 +94,19 @@ Run `vp youtube authorize` (it waits for the browser up to a few minutes). Then 
   guide from what you see; when they are past it, the form «Готово» / «Не получается» /
   «Пришлю снимок экрана», then `vp youtube status` again (run `vp youtube authorize` again only
   if the login window was closed).
-- Exit 2 with "no Google client file in place yet" → step 2.
+- Elsa's sign-in service is unavailable → say what is unavailable. Do not diagnose a missing
+  client file, a broken install or an expired token from a service error. Offer to try later or
+  continue with a rehearsal now. Do not ask for a Google client file.
+
+## Optional own client (advanced)
+
+An existing Google Desktop client configured by the person takes precedence over Elsa's service.
+Only if the person explicitly wants to use their own client, offer
+`vp youtube client-install "<path>"` for their existing file, then return to step 2. If they ask
+for help locating that file, `vp youtube client-find --scan` looks in Downloads, Desktop and
+Documents, and macOS may ask for access to each of those folders. Explain that before running it
+(the contract, "Permissions"). Without `--scan` it never looks there. Do not send ordinary users
+to Google Cloud or ask them to download, share or paste credentials.
 
 ## ElevenLabs key — one key for speech recognition, voice and music
 
@@ -147,19 +146,24 @@ Every step ends with the form **«Готово»** / **«Не получаетс
    я возьму его из буфера обмена сама.» Form: **«Скопировала ключ»** / **«Не получается»** /
    **«Пришлю снимок экрана»**.
 4. On «Скопировала» run `vp keys set elevenlabs --from-clipboard` (the older `vp transcribe key
-   set --from-clipboard` does the same). `saved:` → run `vp keys check elevenlabs` (one free
-   request): `ok` → «Ключ на месте, хранится только на этом компьютере; подходит и для голоса, и
-   для музыки.» and back to where you came from. `NOT SAVED: ... does not look like` → the
-   clipboard held something else: repeat step 3 once, then a screenshot. `bad_key` → the key was
-   refused or a permission is off (the detail names it): back to step 2 for that key's access
-   settings, or a new key.
+   set --from-clipboard` does the same). `saved:` → run `vp keys check elevenlabs --json`.
+   It uses three free, read-only requests: voice list, account subscription and model list.
+   Say which reads succeeded, which were denied or could not be checked, and name the
+   reported tier only if the subscription read returned one. `ok` means those reads worked,
+   not that the key can synthesize speech, recognize speech or generate music, or that the
+   tier is eligible for music via API. Those actions are not tested or charged here.
+   `partial` / `not_verified` → look at each result. A denied read may just mean its scope
+   is off, not that the key is invalid. Fix a missing permission only if it is needed, or go
+   back to the task with what is known. `NOT SAVED: ... does not look like` → the clipboard
+   held something else: repeat step 3 once, then a screenshot.
 
 **A permission is off later** — an engine line `BAD_KEY:elevenlabs (no permission: <name>)`
 (the name ElevenLabs gives, e.g. `text_to_speech`, `speech_to_text`, `voices_read`, or one with
 `music` in it): the key works, one access is off. «В настройках ключа ElevenLabs выключен доступ к <голосу / распознаванию / музыке / списку
 голосов>. Откройте «API Keys», нажмите на ключ «AI Movie Company» и включите этот пункт — или
-создайте новый ключ без ограничений.» Then step 3–4 if it is a new key, else `vp keys check
-elevenlabs`.
+создайте новый ключ с нужным доступом.» Then steps 3–4 if it is a new key. If the same key was
+edited, a repeat check only verifies its read endpoints, not the permission for the failed
+operation. Paid work still needs the person's approval.
 
 ## Later: Google asks to sign in again
 

@@ -436,6 +436,7 @@ class Runner:
                 return self._exit(any_failed=True)
             self.out(f"{inst.key}: fresh, nothing to do (use --force)")
             return EXIT_OK
+        ctx.force = force
         outcome = self._run_instance(inst, spec, ctx, fr, items)
         if self.consent_refused:
             return EXIT_CONSENT_REQUIRED

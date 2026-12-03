@@ -4,7 +4,7 @@ how they are looked up, how they get there without passing through the chat.
   vp keys status [--json]                         which services have a key (never the key itself)
   vp keys set <service> --from-clipboard|--stdin  store a key the person copied; the clipboard is
                                                   cleared afterwards (--keep-clipboard to skip)
-  vp keys check <service> [--json]                one free request: does the service accept the key?
+  vp keys check <service> [--json]                free read-only endpoint checks, no generation
   vp keys forget <service>                        delete the stored key file
 
 Services: elevenlabs (speech recognition, voice and music — one key for all three), pexels,
@@ -185,22 +185,25 @@ def status(home: str | os.PathLike | None = None,
     return out
 
 
-# ---- check: one free request per service ---------------------------------------------------
+# ---- check: free read-only requests --------------------------------------------------------
 
 # Free, read-only endpoints (no generation, no charge):
-#   elevenlabs GET https://api.elevenlabs.io/v2/voices?page_size=1 (voice list; needs the key's
-#              "Voices: read" permission, which voice selection needs anyway)
 #   pexels  GET https://api.pexels.com/v1/curated?per_page=1   (counts 1 of 200 requests/hour)
 #   pixabay GET https://pixabay.com/api/?key=…&per_page=3
 #   gemini  GET https://generativelanguage.googleapis.com/v1beta/models  (model list)
 #   openai  GET https://api.openai.com/v1/models                         (model list)
 CHECK_URLS = {
-    "elevenlabs": "https://api.elevenlabs.io/v2/voices?page_size=1&include_total_count=false",
     "pexels": "https://api.pexels.com/v1/curated?per_page=1",
     "pixabay": "https://pixabay.com/api/?per_page=3",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
     "openai": "https://api.openai.com/v1/models",
 }
+ELEVENLABS_READ_CHECKS = {
+    "voices": "https://api.elevenlabs.io/v2/voices?page_size=1&include_total_count=false",
+    "subscription": "https://api.elevenlabs.io/v1/user/subscription",
+    "models": "https://api.elevenlabs.io/v1/models",
+}
+ELEVENLABS_NOT_CHECKED = ("text_to_speech", "speech_to_text", "music", "music_api_plan_eligibility")
 
 
 def auth_request(service: str, url: str, key: str) -> tuple[str, dict[str, str]]:
@@ -220,13 +223,51 @@ def auth_request(service: str, url: str, key: str) -> tuple[str, dict[str, str]]
     raise VPError("internal", f"no auth scheme for {service}")
 
 
+def _check_elevenlabs(key: str, opener: Callable | None) -> dict[str, Any]:
+    from .adapters import webapi
+
+    checks: dict[str, dict[str, Any]] = {}
+    for name, endpoint in ELEVENLABS_READ_CHECKS.items():
+        url, headers = auth_request("elevenlabs", endpoint, key)
+        row: dict[str, Any] = {"endpoint": "GET " + endpoint, "result": "ok"}
+        checks[name] = row
+        try:
+            # "Denied" here is endpoint-scoped: a restricted key need not be invalid.
+            data = webapi.request_json(
+                "GET", url, headers=headers, secrets=(key,), opener=opener, service="elevenlabs",
+                classify=lambda code, hint, where: VPError(
+                    "auth", f"HTTP {code}" + (f" — {hint}" if hint else "")
+                ) if code in (401, 403) else None,
+            )
+        except VPError as e:
+            row.update(result={"auth": "denied", "transport": "network"}.get(e.kind, "unexpected"),
+                       detail=e.msg)
+            continue
+        if name == "voices" and isinstance(data, dict) and isinstance(data.get("voices"), list):
+            row["detail"] = "voice list readable"
+        elif name == "models" and isinstance(data, list):
+            row["detail"] = "model list readable"
+        elif (name == "subscription" and isinstance(data, dict)
+              and isinstance(data.get("tier"), str) and data["tier"].strip()):
+            row["tier"] = webapi.scrub(data["tier"], (key,))[:80]
+            row["detail"] = f"subscription readable (reported tier: {row['tier']})"
+        else:
+            row.update(result="unexpected", detail="unexpected response shape")
+    count = sum(row["result"] == "ok" for row in checks.values())
+    result = "ok" if count == len(checks) else "partial" if count else "not_verified"
+    return {"service": "elevenlabs", "result": result, "checks": checks,
+            "not_checked": list(ELEVENLABS_NOT_CHECKED)}
+
+
 def check(service: str, home: str | os.PathLike | None = None, opener: Callable | None = None,
           environ: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """{"service", "result": ok|bad_key|no_key|network|unexpected, "detail"}."""
+    """Check only the named service's free read endpoints."""
     from .adapters import webapi
     key = get_key(service, home, environ)
     if not key:
         return {"service": service, "result": "no_key", "code": f"NEED_KEY:{service}"}
+    if service == "elevenlabs":
+        return _check_elevenlabs(key, opener)
     url, headers = auth_request(service, CHECK_URLS[service], key)
     try:
         webapi.request_json("GET", url, headers=headers, opener=opener, secrets=(key,),
@@ -275,7 +316,7 @@ def main(argv: list[str] | None = None, *, opener: Callable | None = None,
     src.add_argument("--from-clipboard", action="store_true")
     src.add_argument("--stdin", action="store_true")
     se.add_argument("--keep-clipboard", action="store_true")
-    ch = sub.add_parser("check", help="one free request: is the key accepted?")
+    ch = sub.add_parser("check", help="free read-only checks; no generation")
     ch.add_argument("service", choices=list(SERVICES))
     ch.add_argument("--json", action="store_true")
     fo = sub.add_parser("forget", help="delete the stored key file")
@@ -314,6 +355,11 @@ def main(argv: list[str] | None = None, *, opener: Callable | None = None,
             print(json.dumps(res, ensure_ascii=False))
         else:
             print(f"{a.service}: {res['result']}" + (f" — {res['detail']}" if res.get("detail") else ""))
+            for row in res.get("checks", {}).values():
+                print(f"  {row['endpoint']}: {row['result']} — {row['detail']}")
+            if res.get("not_checked"):
+                print("  not checked: text-to-speech, speech-to-text or music permissions/runtime, "
+                      "or plan eligibility for the Music API")
         return 0 if res["result"] == "ok" else 2
     if a.cmd == "forget":
         print(f"{a.service}: " + ("key file deleted" if forget_key(a.service) else "no key file"))

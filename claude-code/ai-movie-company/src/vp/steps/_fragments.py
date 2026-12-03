@@ -488,15 +488,16 @@ def overlapping_pairs(frags: list[dict[str, Any]], limit: float = OVERLAP_MAX) -
 
 
 def expected_count(kind: str, recording_ms: int, profile: dict[str, Any]) -> int:
-    """Expected number of strong fragments of a type for a recording length (profile
-    `selection_expected_per_hour`, defaults reel 8 / long 2); at least 1."""
-    per_hour = {"reel": 8.0, "long": 2.0}
+    """Expected number for capped selection, at least 1 (default long: 2 per hour)."""
+    per_hour = {"long": 2.0}
     per_hour.update(profile.get("selection_expected_per_hour") or {})
     return max(1, int(round(float(per_hour.get(kind, 1.0)) * recording_ms / 3_600_000)))
 
 
-def proposal_cap(kind: str, recording_ms: int, profile: dict[str, Any]) -> int:
-    """Upper bound on proposals = ceil(expected × selection_margin) (SPEC S3a, margin default 1.5)."""
+def proposal_cap(kind: str, recording_ms: int, profile: dict[str, Any]) -> int | None:
+    """Reels are uncapped. For long fragments retain ceil(expected × selection_margin)."""
+    if kind == "reel":
+        return None
     margin = float(profile.get("selection_margin", 1.5))
     return max(1, math.ceil(expected_count(kind, recording_ms, profile) * margin))
 

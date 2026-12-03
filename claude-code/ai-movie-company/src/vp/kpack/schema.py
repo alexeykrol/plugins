@@ -184,7 +184,7 @@ def _scenario(value, baseline, where):
     return sid
 
 
-def validate(payload):
+def validate(payload, *, remote=True):
     """Validate a decoded payload. Raise PackError on the first violation."""
     object_fields(payload, {"format", "version", "created", "min_plugin", "content"}, "payload")
     _require(type(payload["format"]) is int and payload["format"] == 1, "payload.format")
@@ -204,6 +204,10 @@ def validate(payload):
 
     content = payload["content"]
     object_fields(content, {"cases", "scenarios", "rules", "hints"}, "content")
+    rules = content["rules"]
+    _require(isinstance(rules, list), "rules")
+    if remote and rules:
+        raise PackError("instructions", "remote content.rules must be empty")
     baseline = _raw()[0]
     scenario_ids = set()
     for i, entry in enumerate(_list(content["scenarios"], "scenarios", maximum=32)):
@@ -237,7 +241,7 @@ def validate(payload):
 
     seen.clear()
     targets = scenario_ids | baseline["lib"].keys() | {"*"}
-    for i, rule in enumerate(_list(content["rules"], "rules", maximum=128)):
+    for i, rule in enumerate(_list(rules, "rules", maximum=128)):
         field = f"rules[{i}]"
         object_fields(rule, {"id", "applies_to", "text"}, field)
         rid = _identifier(rule["id"], r"[A-Za-z0-9][A-Za-z0-9_.-]*", f"{field}.id")

@@ -65,13 +65,35 @@ The pages do not cover it, or something is broken on the person's computer. In t
 2. **Fix what you can.** A missing or broken program → run the plugin's installer yourself (the
    command in `/ai-movie-company:doctor`; no password; it skips what is there), or `vp extras
    install` for the extras pack — say the benefit and the time first, in the background, one
-   status line. The person never types a command or a path. The installer's last line:
-   `STATUS: NEED_DEVTOOLS` → Apple is still installing its tools: say it goes fine and run the
-   same command again at once, without asking (up to 5 runs, about half an hour); `STATUS: FAILED
-   devtools` → Apple's window was closed: ask with the form **«Открыть окно ещё раз»** / **«Не
-   получается»** / **«Пришлю снимок экрана»** and rerun on the first; `STATUS: FAILED macos|disk`
-   → say its one sentence in plain words. Before any run, the announcement of the contract's
-   "Permissions" section (`tool`; `devtools` if the tools may be missing).
+   status line. The person never types a command or a path. Before any run, follow the contract's
+   "Permissions" announcement (`tool`; `devtools` if the tools may be missing). When the
+   installer starts without the developer tools, the plugin itself shows the following action
+   card. Do not duplicate it with another card or a question in chat:
+   - `title`: `Нажмите «Установить» в окне Apple`
+   - `how`: `В окне Apple с предложением установить инструменты разработчика нажмите «Установить». Потом Apple покажет лицензию — нажмите «Agree» («Принимаю»).`
+   - `not_this`: `Не нажимайте «Не сейчас» / Cancel`
+   - `after`: `Дальше установщик ждёт Apple (до 30 минут) и продолжит сам — я напишу, когда закончит.`
+   - `kind`: `step`, `buttons`: [`Нажал(а) «Установить»`] → keep waiting for the installer.
+
+   The installer's last line (once it succeeds or fails, clear the Apple card if it is still shown):
+   - `STATUS: NEED_DEVTOOLS` → say the installer is still waiting for Apple and run the same
+     command again at once, without asking (up to 5 runs, about half an hour).
+   - `STATUS: FAILED disk` → say plainly that the Mac lacks free space and give both numbers
+     from the reason. For the Apple tools step, explain that Apple needs about 20 GB free. For
+     the base installation, use its own requirement instead. Never offer installer test settings
+     (`AIMC_*`) or edit the threshold. Measure free space only with `df -k ~`. Never walk the home
+     folder or `~/Library` with `du`, `find`, or `ls -R`: Desktop, Documents, Downloads, Music,
+     Movies, Pictures, and Library can trigger macOS privacy prompts. To show what takes space,
+     open `open "x-apple.systempreferences:com.apple.settings.Storage"` yourself and show one
+     `show_action` card with `title` «Освободите место на диске», `how` «Посмотрите, что занимает
+     место, в окне „Системные настройки“ → „Основные“ → „Хранилище“», `not_this` «Не удаляйте запись, которую
+     хотите смонтировать», `kind` `step` and `buttons` [«Освободил(а) место»]. Rerun the
+     installer only after this button is pressed.
+   - `STATUS: FAILED devtools` → Apple's window closed before the tools were installed. Do not
+     assume the person pressed «Не сейчас». Ask what Apple showed and offer **«Открыть окно ещё
+     раз»** / **«Не получается»** / **«Пришлю снимок экрана»**. Rerun on the first. The plugin
+     handles the Install card.
+   - `STATUS: FAILED macos` → say its one sentence in plain words.
 3. **Say honestly what you do not know** («этого я не знаю») — nothing invented. A clearly marked
    guess only if they ask for one.
 4. **Cannot solve it** → say so in the first sentence, what you tried, what still works meanwhile

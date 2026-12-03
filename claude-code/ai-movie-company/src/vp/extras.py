@@ -289,15 +289,13 @@ def _config(home) -> dict[str, Any]:
 def design_ready(home=None, config: dict[str, Any] | None = None) -> bool:
     """The design look can run here — from the add-ons or from the owner's own Node and Chrome."""
     from .adapters.render_remotion import missing_tools
-    return not missing_tools(config if config is not None else _config(home))
+    cfg = config if config is not None else _config(home)
+    return _workspace_ready(cfg) and not missing_tools(cfg)
 
 
 def _workspace_ready(cfg: dict[str, Any]) -> bool:
-    from .adapters.render_remotion import RemotionWorkspace
-    try:
-        return bool(RemotionWorkspace(cfg).ready())
-    except Exception:  # noqa: BLE001 — status never crashes
-        return False
+    from .adapters.render_remotion import workspace_ready
+    return workspace_ready(cfg)
 
 
 def status(home=None, config: dict[str, Any] | None = None, run: Runner = subprocess.run,
@@ -340,8 +338,9 @@ def status_lines(s: dict[str, Any]) -> list[str]:
     if not s["platform_supported"]:
         lines.append(str(s["platform_note"]))
     lines.append("add-ons: all in place" if s["all_installed"] else
-                 f"add-ons: missing {', '.join(s['missing'])} — the videos keep the plain look until "
-                 f"then; {FIX_EN} / {FIX_RU}")
+                 f"add-ons: missing {', '.join(s['missing'])}"
+                 + ("" if s["design_ready"] else " — the videos keep the plain look for now")
+                 + f"; {FIX_EN} / {FIX_RU}")
     return lines
 
 
@@ -366,6 +365,8 @@ def check(event: str, home=None, now: float | None = None,
         out = {"remind": event == "feature", "why": "unsupported_platform", "note": why}
     elif event == "feature":
         out = {"remind": True, "why": "feature_needs_pack"}
+    elif (st.get("last_install") or {}).get("errors") and st.get("decision") != "later":
+        out = {"remind": True, "why": "incomplete_install"}
     elif not st.get("decision"):
         out = {"remind": True, "why": "first_offer"}
     else:
@@ -577,8 +578,10 @@ def install(home=None, fetch: Fetch = http_fetch, log: Callable[[str], None] = p
     if failed:
         log("Not everything installed (" + ", ".join(failed) + "). The videos still work in the plain "
             f"look; to retry later — {FIX_EN} / {FIX_RU}.")
-    else:
+    elif out["design_ready"]:
         log("The add-ons are ready: animated captions, drawn cards and the cover are available.")
+    else:
+        log("The requested steps finished, but the Remotion design tools are not ready.")
     return out
 
 

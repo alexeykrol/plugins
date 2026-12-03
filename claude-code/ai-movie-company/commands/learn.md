@@ -5,7 +5,8 @@ allowed-tools: Bash, Read, Write
 ---
 
 Run `VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/scripts/vp" learn $ARGUMENTS`
-and report the result.
+and report the result. For `snapshot`, first resolve the supplied source or job path with
+`vp job-folder <path> --json`. Use the returned absolute `job_folder` if its request exists.
 
 | Subcommand | What it does |
 |---|---|

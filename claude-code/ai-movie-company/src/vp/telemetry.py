@@ -724,6 +724,20 @@ def _post(lines: list[str], batch: str, iid: str) -> _Result:
         return _Result(None, error=f"{type(e).__name__}: {e}"[:300])
 
 
+def _receipt(body: str, batch: str, line_count: int) -> tuple[int, bool] | None:
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.get("batch") != batch:
+        return None
+    stored, duplicate = data.get("stored"), data.get("duplicate")
+    # The receiver can intentionally drop invalid timestamps or disabled insights, even all lines.
+    if type(stored) is not int or not 0 <= stored <= line_count or type(duplicate) is not bool:
+        return None
+    return stored, duplicate
+
+
 def _why(body: str) -> str:
     try:
         data = json.loads(body)
@@ -767,7 +781,7 @@ def _flush_lock() -> Iterator[bool]:
 
 def flush(max_batches: int = MAX_BATCHES_PER_FLUSH, now: float | None = None) -> dict[str, Any]:
     """Send waiting batches. Never raises. Returns a summary."""
-    out: dict[str, Any] = {"sent": 0, "duplicates": 0, "split": 0, "quarantined": 0,
+    out: dict[str, Any] = {"sent": 0, "stored": 0, "duplicates": 0, "split": 0, "quarantined": 0,
                            "left": 0, "stopped": None}
     if is_off():
         out["stopped"] = "off"
@@ -842,13 +856,16 @@ def _flush_locked(out: dict[str, Any], max_batches: int, now: float | None) -> d
             break
         res = _post(lines, batch, iid)
         if res.code == 200:
+            receipt = _receipt(res.body, batch, len(lines))
+            if receipt is None:
+                _update_state(retry_after=now + OFFLINE_BACKOFF_S)
+                out["stopped"] = "invalid telemetry receipt (http 200)"
+                break
+            stored, duplicate = receipt
             p.unlink(missing_ok=True)
             out["sent"] += 1
-            try:
-                if json.loads(res.body).get("duplicate"):
-                    out["duplicates"] += 1
-            except (ValueError, AttributeError):
-                pass
+            out["stored"] += stored
+            out["duplicates"] += int(duplicate)
             continue
         if res.code == 413:
             if len(lines) > 1:
@@ -871,7 +888,7 @@ def _flush_locked(out: dict[str, Any], max_batches: int, now: float | None) -> d
         if res.code == 429 or (res.code == 503 and res.retry_after is not None):
             wait = res.retry_after if res.retry_after is not None else DEFAULT_RETRY_AFTER_S
             _update_state(retry_after=now + wait)
-            out["stopped"] = f"429 retry after {int(wait)} s"
+            out["stopped"] = f"{res.code} retry after {int(wait)} s"
             break
         # 5xx, other codes, timeout, no network: keep it, try later
         _update_state(retry_after=now + OFFLINE_BACKOFF_S)
@@ -1011,7 +1028,8 @@ def main(argv: list[str]) -> int:
         res = flush()
         print(json.dumps(res, ensure_ascii=False) if a.json
               else " ".join(f"{k}={v}" for k, v in res.items()))
-        return 0
+        skipped = res["stopped"] in (None, "off", "no consent", "another flush is running", "consent changed")
+        return int(not skipped or res["quarantined"] > 0)
     if a.cmd == "show-id":
         print(install_id(create=False) or "(none yet)")
         return 0
