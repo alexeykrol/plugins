@@ -123,6 +123,10 @@ import {
   SWITCHED_OFF_NOTE,
   SWITCHED_OFF_TEXT,
   THINKING_LIVE,
+  UPDATE_INSTALL,
+  UPDATE_LATER,
+  updateInstallError,
+  updateOfferText,
   updateReadyText,
   VERSION,
   warmHue,
@@ -209,7 +213,7 @@ const PRESENCE_MIN_COLUMNS = 48
 const CHANNEL_DELAY_MS = 1500
 /** How often a waiting notice is looked at again (each look may ask `vp busy`). */
 const RECHECK_MS = 30_000
-/** How often the mod asks for news; the engine itself asks the network at most every 6 hours. */
+/** How often the mod asks for news; the engine independently limits each network source. */
 const REPOLL_MS = 30 * 60_000
 /** `$.store` key: the version whose "restart Claude" notice was shown (once per version). */
 const STORE_RESTART_SHOWN = 'restart-shown'
@@ -2056,11 +2060,34 @@ async function noteTypedChoice($: EngineInterface, text: string): Promise<void> 
 
 // ---- The channel to the person ----
 
-/** Notices found by the last poll and not shown yet, the most important first. */
-let pendingNotices: ChannelNotice[] = []
-let lastPollAt = Number.NEGATIVE_INFINITY
-let lastCheckAt = Number.NEGATIVE_INFINITY
-let isPolling = false
+type Channel = {
+  session: string
+  pending: ChannelNotice[]
+  lastPollAt: number
+  lastRefreshAt: number
+  lastCheckAt: number
+  polling: boolean
+  showing: boolean
+  installing: boolean
+  firstTimer?: Timer
+  timer?: Timer
+}
+const channels = new Map<string, Channel>()
+const RELEASE_VERSION = /^(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}$/
+
+async function channelOf($: EngineInterface): Promise<Channel> {
+  const session = await $.session.id()
+  const saved = channels.get(session)
+  if (saved !== undefined) return saved
+
+  const channel = {
+    session, pending: [], lastPollAt: Number.NEGATIVE_INFINITY, lastRefreshAt: Number.NEGATIVE_INFINITY,
+    lastCheckAt: Number.NEGATIVE_INFINITY,
+    polling: false, showing: false, installing: false,
+  }
+  channels.set(session, channel)
+  return channel
+}
 
 function vpArgv($: EngineInterface, ...args: string[]): string[] {
   return [`${$.plugin.root}/scripts/vp`, ...args]
@@ -2092,7 +2119,15 @@ function noticesOf(answer: unknown, words: DirectorLang, restartShown: unknown):
   const out: ChannelNotice[] = []
   const update = rec.update as Record<string, unknown> | null | undefined
 
-  if (update && update.restart_needed === true && typeof update.installed_newest === 'string' &&
+  if (update?.published_checked === true && update.update_available === true && update.offer_deferred !== true &&
+      typeof update.published_newest === 'string' && RELEASE_VERSION.test(update.published_newest)) {
+    const info = buildInfoOf(update.published_newest_build)
+    const stage = asRecord(update.published_newest_build).stage
+    const line = releaseLabel(words, update.published_newest, {
+      ...info, stage: stage === 'alpha' || stage === 'beta' ? stage : 'release',
+    })
+    out.push({ source: 'install', id: 0, kind: update.published_newest, text: updateOfferText(words, line), lang: words })
+  } else if (update && update.restart_needed === true && typeof update.installed_newest === 'string' &&
       update.installed_newest !== restartShown) {
     // The new release's whole line: its build.json was read by the engine (`vp update check`).
     const line = releaseLabel(words, update.installed_newest, buildInfoOf(update.installed_newest_build))
@@ -2116,40 +2151,52 @@ function noticesOf(answer: unknown, words: DirectorLang, restartShown: unknown):
   return out
 }
 
-/** Sends the telemetry in the background and asks for news; failures are silent. */
-async function pollChannel($: EngineInterface): Promise<void> {
-  if (isPolling) {
+/** Sends telemetry on the normal cadence and asks for news. A visible offer is revalidated more often. */
+async function pollChannel($: EngineInterface, channel: Channel, refresh = false): Promise<void> {
+  if (channel.polling || channel.installing) {
     return
   }
-  isPolling = true
+  channel.polling = true
 
   try {
     if (!(await isChannelReady($))) {
       return
     }
-    lastPollAt = await $.clock.now()
-    void $.process.run(vpArgv($, 'kpack', 'sync'), { timeoutMs: 10_000 }).catch(() => undefined)
-
-    try {
-      await $.process.run(vpArgv($, 'telemetry', 'flush', '--detach'), { timeoutMs: 15_000 })
-    } catch {
-      // Sent next time.
+    channel.lastRefreshAt = await $.clock.now()
+    if (!refresh) {
+      channel.lastPollAt = await $.clock.now()
+      void $.process.run(vpArgv($, 'kpack', 'sync'), { timeoutMs: 10_000 }).catch(() => undefined)
+      try {
+        await $.process.run(vpArgv($, 'telemetry', 'flush', '--detach'), { timeoutMs: 15_000 })
+      } catch {
+        // Sent next time.
+      }
     }
     const words = await read($, lang)
-    const asked = await $.process.run(vpArgv($, 'messages', 'poll', '--json', '--lang', words), { timeoutMs: 20_000 })
+    const asked = await $.process.run(vpArgv($, 'messages', 'poll', '--json', '--lang', words), { timeoutMs: 25_000 })
 
-    if (asked.exitCode === 0) {
-      pendingNotices = noticesOf(JSON.parse(asked.stdout), words, await $.store.get(STORE_RESTART_SHOWN))
+    if (!channel.installing && (asked.exitCode === 0 || asked.exitCode === 1)) {
+      const answer = JSON.parse(asked.stdout)
+      const release = asRecord(asRecord(answer).update)
+      channel.pending = noticesOf(answer, words, await $.store.get(STORE_RESTART_SHOWN))
+      const shown = await read($, notice)
+
+      if (shown?.source === 'install' && (release.published_checked === true || release.restart_needed === true)) {
+        const offered = channel.pending.find(one => one.source === 'install')
+        if (offered?.kind !== shown.kind) {
+          await update($, notice, current => current?.source === 'install' && current.kind === shown.kind ? null : current)
+        }
+      }
     }
   } catch {
     // No engine, no network: nothing to show.
   } finally {
-    isPolling = false
+    channel.polling = false
   }
 }
 
-/** True while nothing runs: no turn, no document or question waiting, the engine idle. */
-async function isQuiet($: EngineInterface): Promise<boolean> {
+/** The dialogue half of the idle rule, also used to hide a card when a turn or gate starts. */
+async function dialogueIsQuiet($: EngineInterface): Promise<boolean> {
   if ((await read($, work)).isRunning || (await read($, mood)) === 'waiting' ||
       asBandProgress(await read($, progress))?.live === true) {
     return false
@@ -2162,62 +2209,76 @@ async function isQuiet($: EngineInterface): Promise<boolean> {
   // A hand step or the welcome back waiting for the person: one thing at a time above the prompt.
   const step = await read($, action)
 
-  if ((step !== null && step.sent === null) || (await read($, welcome)) !== null) {
-    return false
-  }
+  return !(step !== null && step.sent === null) && (await read($, welcome)) === null
+}
 
+/** True while nothing runs: no turn, no document or question waiting, the engine idle. */
+async function isQuiet($: EngineInterface): Promise<boolean> {
   try {
+    if (!(await dialogueIsQuiet($))) return false
+
     const asked = await $.process.run(vpArgv($, 'busy', '--json'), { timeoutMs: 15_000 })
 
-    return asked.exitCode === 0 && (JSON.parse(asked.stdout) as { busy?: unknown }).busy === false
+    return asked.exitCode === 0 && asRecord(JSON.parse(asked.stdout)).busy === false && await dialogueIsQuiet($)
   } catch {
     return false
   }
 }
 
 /** Shows the first waiting notice if the moment is quiet, and records it as shown. */
-async function showNotice($: EngineInterface, isForced = false): Promise<void> {
-  if (pendingNotices.length === 0 || (await read($, notice)) !== null) {
+async function showNotice($: EngineInterface, channel: Channel, isForced = false): Promise<void> {
+  if (channel.showing || channel.polling || channel.installing ||
+      channel.pending.length === 0 || (await read($, notice)) !== null) {
     return
   }
   const now = await $.clock.now()
 
-  if (!isForced && now - lastCheckAt < RECHECK_MS) {
+  if (channel.showing || (!isForced && now - channel.lastCheckAt < RECHECK_MS)) {
     return
   }
-  lastCheckAt = now
-
-  if (!(await isQuiet($))) {
-    return
-  }
-  const next = pendingNotices.shift()
-
-  if (next === undefined) {
-    return
-  }
-  await update($, notice, () => next)
-  $.ui.toast(next.text)
-
+  channel.lastCheckAt = now
+  channel.showing = true
   try {
+    if (!(await isQuiet($))) return
+
+    const next = channel.pending.shift()
+    if (next === undefined) return
+    if (next.source === 'install') {
+      const claim = await $.process.run(vpArgv($, 'update', 'offer', 'claim', next.kind,
+        '--session', channel.session, '--json'), { timeoutMs: 15_000 })
+      if (claim.exitCode !== 0 || asRecord(JSON.parse(claim.stdout)).ok !== true) return
+      // Keep the card in the atom even if a turn began during the claim. Its row stays hidden until quiet.
+    }
+    await update($, notice, () => next)
+    if (next.source !== 'install' || await dialogueIsQuiet($)) $.ui.toast(next.text)
+
     if (next.source === 'message') {
       await $.process.run(vpArgv($, 'messages', 'ack', String(next.id)), { timeoutMs: 15_000 })
     } else if (next.source === 'restart') {
       await $.store.set(STORE_RESTART_SHOWN, next.kind)
-    } else {
+    } else if (next.source === 'reminder') {
       await $.process.run(vpArgv($, 'update', 'reminder', 'shown'), { timeoutMs: 15_000 })
     }
   } catch {
     // Shown; at worst it is shown once more later.
+  } finally {
+    channel.showing = false
   }
 }
 
 /** A session starts: news once it settles. */
-function startChannel($: EngineInterface): void {
+async function startChannel($: EngineInterface): Promise<void> {
   try {
-    $.clock.after(CHANNEL_DELAY_MS, () => {
-      pollChannel($)
-        .then(() => showNotice($, true))
-        .catch(() => undefined)
+    const channel = await channelOf($)
+    channel.firstTimer = $.clock.after(CHANNEL_DELAY_MS, () => {
+      void (async () => {
+        await pollChannel($, channel)
+        await showNotice($, channel, true)
+        if (channels.get(channel.session) !== channel) return
+        channel.timer ??= $.clock.every(RECHECK_MS, () => {
+          void channelTick($, channel).catch(() => undefined)
+        })
+      })().catch(() => undefined)
     })
   } catch {
     // No clock: the first turn's end asks.
@@ -2226,13 +2287,65 @@ function startChannel($: EngineInterface): void {
 
 /** A turn ended: a waiting notice gets its chance; news are asked again now and then. */
 async function channelAfterTurn($: EngineInterface): Promise<void> {
-  if ((await $.clock.now()) - lastPollAt >= REPOLL_MS) {
-    await pollChannel($)
-    await showNotice($, true)
+  await channelTick($, await channelOf($))
+}
 
-    return
+async function channelTick($: EngineInterface, channel: Channel): Promise<void> {
+  const normal = (await $.clock.now()) - channel.lastPollAt >= REPOLL_MS
+  const refresh = !normal && (channel.pending.some(one => one.source === 'install') ||
+    (await read($, notice))?.source === 'install') && await dialogueIsQuiet($) &&
+    (await $.clock.now()) - channel.lastRefreshAt >= RECHECK_MS
+  if (normal || refresh) {
+    await pollChannel($, channel, refresh)
   }
-  await showNotice($)
+  await showNotice($, channel, normal || refresh)
+}
+
+async function installAnswer($: EngineInterface, shown: ChannelNotice, install: boolean): Promise<void> {
+  const channel = await channelOf($)
+  const active = await read($, notice)
+  if (channel.installing || active?.source !== 'install' || active.kind !== shown.kind) return
+
+  channel.installing = true
+  try {
+    if (!install) {
+      const later = await $.process.run(vpArgv($, 'update', 'offer', 'later', shown.kind, '--json'), { timeoutMs: 15_000 })
+      if (later.exitCode !== 0) throw new Error('choice not saved')
+      channel.pending = channel.pending.filter(one => one.source !== 'install' || one.kind !== shown.kind)
+      await update($, notice, () => null)
+      return
+    }
+    if (!(await isQuiet($))) {
+      $.ui.toast(updateInstallError(shown.lang, 'busy'))
+      return
+    }
+    await update($, notice, () => null)
+    channel.pending = channel.pending.filter(one => one.source !== 'install')
+    const result = await $.process.run(vpArgv($, 'update', 'install', '--json', '--version', shown.kind), { timeoutMs: 190_000 })
+    let answer: Record<string, unknown>
+    try {
+      answer = asRecord(JSON.parse(result.stdout))
+    } catch {
+      answer = { reason: /pretooluse|blocked by|denied by|guard/i.test(result.stderr) ? 'blocked' : 'failed' }
+    }
+    if (result.exitCode !== 0 || answer.ok !== true) {
+      $.ui.toast(updateInstallError(shown.lang, typeof answer.reason === 'string' ? answer.reason : 'failed'))
+      return
+    }
+    if (answer.restart_needed === true && typeof answer.installed_newest === 'string' &&
+        RELEASE_VERSION.test(answer.installed_newest)) {
+      const line = releaseLabel(shown.lang, answer.installed_newest, buildInfoOf(answer.installed_newest_build))
+      channel.pending = [{ source: 'restart', id: 0, kind: answer.installed_newest,
+        text: updateReadyText(shown.lang, line), lang: shown.lang }, ...channel.pending.filter(one => one.source !== 'restart')]
+    }
+  } catch (error) {
+    const reason = /pretooluse|blocked by|denied by|guard/i.test(String(error)) ? 'blocked' : 'failed'
+    $.ui.toast(install ? updateInstallError(shown.lang, reason)
+      : shown.lang === 'ru' ? 'Не удалось отложить обновление.' : 'Could not defer the update.')
+  } finally {
+    channel.installing = false
+  }
+  await showNotice($, channel, true)
 }
 
 /** The reminder's yes goes to the chat as the person's own words; Elsa switches it on. */
@@ -2760,7 +2873,7 @@ export const register: Register = on => {
       argumentHint: '[folder-or-video-path]',
     })
     await registerDocTool($)
-    startChannel($)
+    await startChannel($)
     await registerActionTools($)
     const storedLang = await $.store.get(STORE_LANG)
 
@@ -2804,6 +2917,10 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
+    const channel = channels.get(e.sessionId)
+    channel?.firstTimer?.cancel()
+    channel?.timer?.cancel()
+    channels.delete(e.sessionId)
     await leave($, true).catch(() => undefined)
     return next(e)
   })
@@ -3177,7 +3294,9 @@ export const register: Register = on => {
       }
       return next(e)
     }
-    const shown = await read($, notice)
+    const heldNotice = await read($, notice)
+    const shown = heldNotice?.source === 'install' && (e.props.isWorking || !(await dialogueIsQuiet($)))
+      ? null : heldNotice
     const noticeRow = (() => {
       if (shown === null) {
         return null
@@ -3188,6 +3307,13 @@ export const register: Register = on => {
           <Box flexDirection="row" gap={1}>
             <Button key="notice-on" label={REMINDER_ON[shown.lang]} variant="primary" onPress={() => noticeAnswer($, REMINDER_ON[shown.lang])} />
             <Button key="notice-later" label={REMINDER_LATER[shown.lang]} variant="secondary" onPress={() => noticeAnswer($, null)} />
+          </Box>
+        ) : shown.source === 'install' ? (
+          <Box flexDirection="row" gap={1}>
+            <Button key="notice-install" label={UPDATE_INSTALL[shown.lang]} variant="primary"
+              onPress={() => installAnswer($, shown, true)} />
+            <Button key="notice-not-now" label={UPDATE_LATER[shown.lang]} variant="secondary"
+              onPress={() => installAnswer($, shown, false)} />
           </Box>
         ) : shown.source === 'restart' ? (
           <Box flexDirection="row" gap={1}>

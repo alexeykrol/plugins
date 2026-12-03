@@ -82,7 +82,7 @@ export const ACCENT = '#b4532a'
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.11.0'
+export const VERSION = '0.11.1'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -659,6 +659,35 @@ export const DOC_GLANCE: Record<DirectorLang, string> = {
 export const NOTICE_DISMISS: Record<DirectorLang, string> = {
   ru: 'Понятно',
   en: 'Got it',
+}
+
+export function updateOfferText(words: DirectorLang, version: string): string {
+  return words === 'ru' ? `Доступна версия ${version}` : `Version ${version} is available`
+}
+
+export const UPDATE_INSTALL: Record<DirectorLang, string> = { ru: 'Установить', en: 'Install' }
+export const UPDATE_LATER: Record<DirectorLang, string> = { ru: 'Не сейчас', en: 'Not now' }
+
+export function updateInstallError(words: DirectorLang, reason: string): string {
+  switch (reason) {
+    case 'busy':
+      return words === 'ru' ? 'Обновление подождёт, пока закончится работа.' : 'The update can wait until work finishes.'
+    case 'blocked':
+      return words === 'ru' ? 'Claude заблокировал обновление.' : 'Claude blocked the update.'
+    case 'claude':
+      return words === 'ru' ? 'Не удалось найти Claude Code.' : 'Claude Code was not found.'
+    case 'git':
+      return words === 'ru' ? 'Не удалось найти Git.' : 'Git is not available.'
+    case 'offline':
+      return words === 'ru' ? 'Не удалось связаться с магазином плагинов.' : 'The plugin store could not be reached.'
+    case 'timeout':
+      return words === 'ru' ? 'Магазин или Claude не ответили вовремя.' : 'The plugin update timed out.'
+    case 'unverified':
+      return words === 'ru' ? 'Не удалось подтвердить, что новая версия установлена.'
+        : 'Claude did not leave a verified new plugin version on disk.'
+    default:
+      return words === 'ru' ? 'Не удалось установить обновление.' : 'The plugin update could not be completed.'
+  }
 }
 
 /**

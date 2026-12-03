@@ -21,8 +21,8 @@ reserved for local knowledge-update notices: they use the same display and ack p
 Before the terms are accepted the feed is not asked at all (nothing leaves the Mac). With telemetry
 off (`vp telemetry off` or AIMC_TELEMETRY=off) the feed is still asked, without the install id.
 
-`poll --json` also carries `update` (a newer version installed on disk: restart needed) and
-`reminder` (an auto-update reminder due by the schedule), see vp.update.
+`poll --json` also carries `update` (installed and published releases) and `reminder` (an
+auto-update reminder due by the schedule), see vp.update.
 
 CLI:  vp messages poll [--json] [--lang ru|en] [--force]
       vp messages ack <id>
@@ -217,16 +217,14 @@ def ack(msg_id: int) -> bool:
 
 
 def local_signals() -> dict[str, Any]:
-    """What the mod shows beside the feed, found on this machine (vp.update): a newer version
-    downloaded by an update (restart needed), and whether an auto-update reminder is due by the
-    schedule (the idle rule is the mod's: it asks `vp busy` before showing anything)."""
+    """Release check and reminders, independently of the feed (and its failures)."""
     from . import update
     out: dict[str, Any] = {"update": None, "reminder": None}
     try:
-        chk = update.check()
-        out["update"] = chk if chk["restart_needed"] else None
-    except Exception:  # noqa: BLE001 - silent, like the feed
-        pass
+        out["update"] = update.check()
+    except (OSError, ValueError):
+        out["update"] = {"published_newest": None, "published_checked": False,
+                         "update_available": None, "published_error": "release check unavailable"}
     try:
         due = update.reminder_due(check_busy=False)
         out["reminder"] = due if due["due"] else None
@@ -255,7 +253,9 @@ def main(argv: list[str]) -> int:
             print(json.dumps(res, ensure_ascii=False))
             # The channel hook only reads JSON on success. Feed errors must not hide notices
             # already fetched or notices generated locally.
-            return int(failed and not (res["messages"] or res["update"] or res["reminder"]))
+            up = res.get("update") or {}
+            return int(failed and not (res["messages"] or up.get("restart_needed")
+                                       or up.get("update_available") or res.get("reminder")))
         else:
             for m in res["messages"]:
                 print(f"{m['id']}\t{m['kind']}\t{m['text']}")

@@ -23,17 +23,26 @@ never two within MIN_GAP. State: <VP_HOME>/update.json.
 CLI:  vp update auto status|on|off [--json] [--marketplace M]
       vp update decline                     the person said «Не сейчас» to the offer
       vp update reminder due|shown [--json]  due = time has come AND the engine is idle
-      vp update check [--json]              running version vs the newest installed on disk; both
-                                            with their release line (vp.buildinfo: stage, build,
-                                            release time)
+      vp update check [--json]              running, installed and (after consent) published release
+      vp update install [--json]            update this plugin in Claude's user scope and verify it
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
+import hashlib
+import http.client
 import json
 import os
+import re
 import shutil
+import subprocess
+import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -43,6 +52,14 @@ OUR_MARKETPLACES = ("krol", "alexeykrol-private")
 DEFAULT_SOURCES = {"krol": {"source": "github", "repo": "alexeykrol/plugins"}}
 REMINDER_DAYS = (2, 4, 6, 9, 14)
 MIN_GAP = timedelta(hours=20)
+PUBLISHED_ROOT = "https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/"
+PUBLISHED_INTERVAL = 24 * 3600  # owner, 2026-12-02: once a day, a new session does not ask again
+PUBLISHED_RETRY = 3600  # after a check that failed
+PUBLISHED_TIMEOUT = 3
+PUBLISHED_MAX_BYTES = 32 * 1024
+INSTALL_TIMEOUT = 90
+OFFER_DELAY = 24 * 3600
+_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 
 
 class SettingsError(Exception):
@@ -259,6 +276,179 @@ def reminder_shown(now: datetime | None = None) -> int:
     return len(st["reminders"])
 
 
+# ---- published releases and offer state ----------------------------------------------------------
+
+def _strict_version(value: Any) -> tuple[int, ...] | None:
+    return tuple(map(int, value.split("."))) if isinstance(value, str) and _VERSION.fullmatch(value) else None
+
+
+@contextmanager
+def _locked(name: str, *, wait: bool = True):
+    """Separate locks so recording a decision never waits for GitHub."""
+    root = _state_path().parent
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / f"{name}.json"
+    fd = os.open(root / f"{name}.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(fd, "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield None, {}
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        yield path, data if isinstance(data, dict) else {}
+
+
+def _store(path: Path, record: dict) -> None:
+    fd, name = tempfile.mkstemp(prefix=f".{path.stem}-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(record, out)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _session_key(session: str | None) -> str | None:
+    if not session or len(session) > 200 or session.startswith("$"):
+        return None
+    return hashlib.sha256(session.encode()).hexdigest()
+
+
+def _recent(at: Any, now: float, span: float) -> bool:
+    return type(at) in (int, float) and 0 <= now - at < span
+
+
+def _object(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _published_json(file: str) -> dict:
+    # Only the two constant paths are used, with no proxy credentials or identifying headers.
+    opener = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(PUBLISHED_ROOT + file, headers={
+        "Accept": "application/json", "User-Agent": "ai-movie-company"})
+    with opener.open(req, timeout=PUBLISHED_TIMEOUT) as response:
+        if response.status != 200:
+            raise ValueError("unexpected response status")
+        body = bytearray()
+        end = time.monotonic() + PUBLISHED_TIMEOUT
+        while len(body) <= PUBLISHED_MAX_BYTES:
+            chunk = response.read1(PUBLISHED_MAX_BYTES + 1 - len(body))
+            if time.monotonic() > end:
+                raise TimeoutError
+            if not chunk:
+                break
+            body.extend(chunk)
+        if len(body) > PUBLISHED_MAX_BYTES:
+            raise ValueError("response too large")
+    data = json.loads(body.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("expected an object")
+    return data
+
+
+def _public_build(data: dict) -> dict:
+    from . import buildinfo
+
+    stage, build = data.get("stage"), data.get("build")
+    released = data.get("released")
+    at = buildinfo.parse_released(released) if isinstance(released, str) and len(released) == 20 else None
+    return {"stage": stage if stage in buildinfo.STAGES else None,
+            "build": build if type(build) is int and 0 < build <= 2**53 - 1 else None,
+            "released": buildinfo.format_released(at) if at and at.year >= 1000 else None}
+
+
+def _fetch_published() -> dict:
+    manifest = _published_json(".claude-plugin/plugin.json")
+    version = manifest.get("version")
+    if manifest.get("name") != PLUGIN or _strict_version(version) is None:
+        raise ValueError("invalid plugin manifest")
+    try:
+        build = _public_build(_published_json("build.json"))
+    except urllib.error.HTTPError as e:
+        e.close()
+        if e.code != 404:
+            raise
+        build = None  # An older release can have a valid manifest and no build file.
+    return {"version": version, "build": build}
+
+
+def _published(mkt: str, now: float | None) -> tuple[dict | None, str | None]:
+    from .telemetry import consent_accepted_at
+
+    if mkt != "krol":
+        return None, ("private marketplace has no anonymous version check" if mkt == "alexeykrol-private"
+                      else "marketplace is not supported")
+    if consent_accepted_at() is None:
+        return None, "terms not accepted"
+    try:
+        with _locked("published-update") as (path, cached):
+            now = time.time() if now is None else now
+            span = PUBLISHED_RETRY if cached.get("error") else PUBLISHED_INTERVAL
+            if _recent(cached.get("at"), now, span):
+                return cached.get("release"), cached.get("error")
+            # Reserve the attempt before opening a socket. An interrupted check is still cached as
+            # unknown, rather than retried on every turn or confused with a successful old answer.
+            current = {"at": now, "release": None, "error": "marketplace check unavailable"}
+            _store(path, current)
+            try:
+                current.update(release=_fetch_published(), error=None)
+            except (OSError, ValueError, RecursionError, http.client.HTTPException):
+                pass
+            _store(path, current)
+            return current["release"], current["error"]
+    except (OSError, ValueError):
+        return None, "marketplace check unavailable"
+
+
+def release_offer(action: str, version: str, session: str | None = None,
+                  now: float | None = None) -> bool:
+    """Atomically give one surface the offer, or record a version-specific 24-hour refusal."""
+    if action not in ("claim", "later") or _strict_version(version) is None:
+        return False
+    now = time.time() if now is None else now
+    key = _session_key(session)
+    try:
+        with _locked("update-offer") as (path, data):
+            declines = {v: t for v, t in _object(data.get("declines")).items() if _recent(t, now, OFFER_DELAY)}
+            claims = {v: t for v, t in _object(data.get("claims")).items() if _recent(t, now, OFFER_DELAY)}
+            if action == "later":
+                declines[version] = now
+                claims = {v: t for v, t in claims.items() if not v.startswith(version + ":")}
+            else:
+                if version in declines:
+                    return False
+                claim = f"{version}:{key or 'unknown'}"
+                if (claim in claims or f"{version}:unknown" in claims or
+                        (key is None and any(v.startswith(version + ":") for v in claims))):
+                    return False
+                claims[claim] = now
+            _store(path, {"declines": declines, "claims": dict(list(claims.items())[-128:])})
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def _offer_deferred(version: str | None, now: float | None) -> bool:
+    if not version:
+        return False
+    try:
+        data = _object(json.loads((_state_path().parent / "update-offer.json").read_text(encoding="utf-8")))
+        at = _object(data.get("declines")).get(version)
+        return _recent(at, time.time() if now is None else now, OFFER_DELAY)
+    except (OSError, ValueError):
+        return False
+
+
 # ---- a newer version on disk ---------------------------------------------------------------------
 
 def _vkey(v: str) -> tuple[int, ...] | None:
@@ -285,7 +475,21 @@ def _has_plugin_runtime(root: Path) -> bool:
         return False
 
 
-def check(plugin_root: Path | None = None, running: str | None = None) -> dict[str, Any]:
+def _recorded_version(plugin_root: Path) -> str | None:
+    """The version Claude loads next time (its own record), or None when the record says nothing.
+
+    A newer folder alone is not enough: Claude can leave one on disk while its record still names
+    the old version, and then a restart changes nothing (seen live, 2026-12-03)."""
+    try:
+        data = json.loads((plugin_root.parents[2] / "installed_plugins.json").read_text(encoding="utf-8"))
+        entries = data["plugins"][f"{PLUGIN}@{plugin_root.parent.name}"]
+        versions = [e["version"] for e in entries if e.get("scope") == "user"]
+        return versions[0] if versions and _vkey(versions[0]) is not None else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None
+
+
+def _installed(plugin_root: Path | None, running: str | None = None) -> dict[str, Any]:
     """The running version against the newest folder of the plugin in Claude's cache. A newer one
     there = downloaded by an update, loads on the next start of Claude.
 
@@ -299,12 +503,13 @@ def check(plugin_root: Path | None = None, running: str | None = None) -> dict[s
     from .telemetry import plugin_version
     mine = buildinfo.read()
     running = running or plugin_version()
-    if plugin_root is None:
-        _, plugin_root = _running_from()
     newest = None
     if plugin_root is not None and plugin_root.is_dir():
         versions = [(k, d.name) for d in plugin_root.iterdir()
                     if d.is_dir() and (k := _vkey(d.name)) is not None and _has_plugin_runtime(d)]
+        recorded = _recorded_version(plugin_root)
+        if recorded is not None:
+            versions = [v for v in versions if v[0] <= _vkey(recorded)]
         if versions:
             newest = max(versions)[1]
     rk, nk = _vkey(running), _vkey(newest) if newest else None
@@ -317,6 +522,135 @@ def check(plugin_root: Path | None = None, running: str | None = None) -> dict[s
             "installed_newest_label": buildinfo.label(theirs) if theirs else None,
             "installed_newest_build": {"stage": theirs.stage, "build": theirs.build,
                                        "released": theirs.released} if theirs else None}
+
+
+def check(plugin_root: Path | None = None, running: str | None = None,
+          now: float | None = None) -> dict[str, Any]:
+    """Compare the public store to the newest usable copy, independently of the restart check."""
+    from . import buildinfo
+
+    if plugin_root is None:
+        _, plugin_root = _running_from()
+    installed_error = None
+    try:
+        local = _installed(plugin_root, running)
+    except OSError:
+        local = _installed(None, running)
+        installed_error = "installed versions could not be read"
+    release, error = _published(marketplace(), now)
+    version = release["version"] if release else None
+    build = release["build"] if release else None
+    published = _strict_version(version)
+    installed = max((key for v in (local["running"], local["installed_newest"])
+                     if v and (key := _vkey(v)) is not None), default=None)
+    label = None
+    if published:
+        parts = build or {}
+        label = buildinfo.label(buildinfo.BuildInfo(version, parts.get("stage") or buildinfo.QUIET_STAGE,
+                                                    parts.get("build"), parts.get("released")))
+    return {**local, "installed_error": installed_error,
+            "published_newest": version, "published_checked": published is not None,
+            "update_available": published > installed if published and installed and not installed_error else None,
+            "published_newest_label": label, "published_newest_build": build, "published_error": error,
+            "offer_deferred": _offer_deferred(version, now)}
+
+
+# ---- installing the plugin ----------------------------------------------------------------------
+
+def _own_source(mkt: str) -> bool:
+    repo = {"krol": "alexeykrol/plugins", "alexeykrol-private": "alexeykrol/ai_moviecompany_plugin"}.get(mkt)
+    if repo is None:
+        return False
+    entry = known_marketplaces().get(mkt)
+    source = entry.get("source") if isinstance(entry, dict) else None
+    if not isinstance(source, dict):
+        return False
+    if source.get("source") == "github":
+        return str(source.get("repo", "")).lower() == repo
+    url = str(source.get("url", "")).lower()
+    return source.get("source") == "git" and url in (f"https://github.com/{repo}", f"https://github.com/{repo}.git")
+
+
+def _git_available() -> bool:
+    git = shutil.which("git")
+    if not git:
+        return False
+    if sys.platform == "darwin" and git == "/usr/bin/git":
+        # Do not execute Apple's git stub, which can open an installer.
+        return subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, timeout=3).returncode == 0
+    return True
+
+
+def _install_error(output: str, phase: str) -> tuple[str, str]:
+    detail = output.lower().replace("`", "")
+    if any(s in detail for s in ("denied by", "blocked by", "pretooluse", "guard")):
+        return "Claude blocked the update.", "blocked"
+    if any(s in detail for s in ("git not found", "git is not installed", "git is required",
+                                 "spawn git enoent", "git: command not found")):
+        return "Git is not available.", "git"
+    if any(s in detail for s in ("could not resolve", "failed to connect", "network is unreachable",
+                                 "connection refused", "connection timed out", "offline")):
+        return "The plugin store could not be reached.", "offline"
+    return f"Claude could not {phase}.", "failed"
+
+
+def install(expected: str | None = None) -> dict[str, Any]:
+    """Run Claude's updater once, then prove the expected or a newer runtime is on disk."""
+    from . import busy, telemetry
+
+    def fail(error: str, reason: str = "failed") -> dict[str, Any]:
+        return {"ok": False, "error": error, "reason": reason}
+
+    target = _strict_version(expected)
+    if expected is not None and target is None:
+        return fail("The requested version is invalid.")
+    if busy.state()["busy"]:
+        return fail("The plugin cannot be updated while work is running.", "busy")
+    if telemetry.consent_accepted_at() is None:
+        return fail("Accept the terms before updating the plugin.")
+    mkt = marketplace()
+    if not _own_source(mkt):
+        return fail("The official plugin store is not registered in Claude.")
+    _, root = _running_from()
+    root = root or claude_dir() / "plugins" / "cache" / mkt / PLUGIN
+    try:
+        with _locked("update-install", wait=False) as (lock, _):
+            if lock is None:
+                return fail("A plugin update is already running.")
+            before = _installed(root)
+            newest = _strict_version(before["installed_newest"])
+            running = _strict_version(before["running"])
+            if target and newest and newest >= target:
+                return {"ok": True, **before}  # Claude's auto-update got there first.
+            claude = shutil.which("claude")
+            if not claude:
+                return fail("Claude Code was not found.", "claude")
+            if not _git_available():
+                return fail("Git is not available.", "git")
+            if busy.state()["busy"]:
+                return fail("The plugin cannot be updated while work is running.", "busy")
+            with busy.marker("update install"):
+                for args, phase in (
+                    (["marketplace", "update", mkt], "refresh the plugin store"),
+                    (["update", f"{PLUGIN}@{mkt}", "--scope", "user"], "update the plugin"),
+                ):
+                    result = subprocess.run([claude, "plugin", *args], capture_output=True,
+                                            stdin=subprocess.DEVNULL, text=True, errors="replace",
+                                            shell=False, timeout=INSTALL_TIMEOUT)
+                    if result.returncode:
+                        return fail(*_install_error(result.stdout + result.stderr, phase))
+                after = _installed(root, running=before["running"])
+                installed = _strict_version(after["installed_newest"])
+                baseline = max((key for key in (running, newest) if key), default=None)
+                if (not installed or (baseline and installed <= baseline) or (target and installed < target)):
+                    return fail("Claude did not leave a verified new plugin version on disk.", "unverified")
+                return {"ok": True, **after}
+    except subprocess.TimeoutExpired:
+        return fail("The plugin update timed out.", "timeout")
+    except FileNotFoundError:
+        return fail("Claude Code or Git was not found.")
+    except OSError:
+        return fail("The plugin update could not be completed.")
 
 
 # ---- CLI ------------------------------------------------------------------------------------------
@@ -334,6 +668,14 @@ def main(argv: list[str]) -> int:
     r.add_argument("--json", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("--json", action="store_true")
+    i = sub.add_parser("install")
+    i.add_argument("--json", action="store_true")
+    i.add_argument("--version", metavar="X.Y.Z", help="verify at least the offered version")
+    o = sub.add_parser("offer")
+    o.add_argument("action", choices=("claim", "later"))
+    o.add_argument("version")
+    o.add_argument("--session", metavar="LOCAL_SESSION", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    o.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.cmd == "auto":
         try:
@@ -362,8 +704,25 @@ def main(argv: list[str]) -> int:
         res = reminder_due()
         print(json.dumps(res) if a.json else ("due" if res["due"] else f"not due: {res['reason']}"))
         return 0
+    if a.cmd == "offer":
+        ok = release_offer(a.action, a.version, a.session)
+        print(json.dumps({"ok": ok}) if a.json else ("recorded" if ok else "not recorded"))
+        return 0 if ok else 2
+    if a.cmd == "install":
+        res = install(a.version)
+        print(json.dumps(res) if a.json else
+              (f"Verified on disk: {res['installed_newest_label']}." if res["ok"] else res["error"]))
+        return 0 if res["ok"] else 2
     res = check()
-    print(json.dumps(res) if a.json else
-          (f"restart needed: {res['running_label']} -> {res['installed_newest_label']}"
-           if res["restart_needed"] else f"running {res['running_label']}, nothing newer installed"))
+    if a.json:
+        print(json.dumps(res))
+    else:
+        print(f"restart needed: {res['running_label']} -> {res['installed_newest_label']}"
+              if res["restart_needed"] else
+              f"running {res['running_label']}, {res['installed_error'] or 'nothing newer installed'}")
+        if res["published_checked"]:
+            print(f"Published: {res['published_newest_label']}"
+                  + (" (update available)" if res["update_available"] else ""))
+        else:
+            print(f"Published version unknown ({res['published_error']}).")
     return 0

@@ -73,12 +73,11 @@ export type DocPane = {
 
 /**
  * A notice above the prompt, shown only while the engine is idle: a message from the plugin's
- * authors (`vp messages poll`), a newer version downloaded by an update (restart Claude), or the
+ * authors, an offer to install a published version, a restart for a downloaded version, or the
  * reminder to turn auto-update on.
  */
 export type ChannelNotice = {
-  /** `message` (from the feed, acknowledged by id), `restart`, or `reminder`. */
-  source: 'message' | 'restart' | 'reminder'
+  source: 'message' | 'install' | 'restart' | 'reminder'
   /** The feed's id for a message; 0 otherwise. */
   id: number
   /** `update` or `info` for a message; the source otherwise. */

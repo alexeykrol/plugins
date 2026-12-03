@@ -9,6 +9,12 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.11.1 alpha — build 46 — 2026-12-03 01:12 UTC
+
+- Elsa checks the public store for new releases after you accept the terms. When work is idle,
+  she offers Install or Not now. If the new version is already on disk, she only offers to restart
+  Claude. A failed or skipped check never says you are on the latest version.
+
 ## 0.11.0 alpha — build 45 — 2026-12-02 23:53 UTC
 
 - YouTube sign-in now goes through Elsa's own sign-in service. The invented Google client file that

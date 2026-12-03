@@ -191,8 +191,9 @@ Run `/ai-movie-company:doctor` after installing: it shows what is missing.
 How to install is at the top of this page ("How to install"). No Terminal, no passwords, no GitHub or
 Google Cloud accounts.
 
-**Update** — the same text again (or tell Elsa "update the plugin"): the installer skips what is
-done and updates the plugin.
+**Update** — Elsa offers **Install** when she finds a newer release in the public store and work is
+idle. If Claude has already downloaded it, she offers **Restart Claude** instead. You can still
+rerun the installer to repair an installation.
 
 What gets installed (no password, every download checked against a checksum): into `~/.local/bin` —
 the Claude command line, Python 3.13 (via uv), ffmpeg 9.0.2; the plugin itself from the
@@ -340,7 +341,11 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
 - **The authors' receiver** (api.alexeykrol.com), during the test period: usage logs and errors
   (installer log, engine steps, errors, timings, dead-end notes; keys and tokens removed), kept in
   `~/.ai_video_pipeline/telemetry/` and sent in the background; the same address gives messages
-  from the authors ("a new version is out"). `AIMC_TELEMETRY=off` turns the sending off.
+  from the authors. `AIMC_TELEMETRY=off` turns the sending off.
+- **Published version check** for the public `krol` store, after you accept the terms: reads fixed
+  manifest and build paths on `raw.githubusercontent.com`. The check sends no install ID or
+  personal data and works with telemetry off. It is skipped for the private store. Pressing
+  **Install** asks Claude Code to refresh the plugin's store and download the update.
 - **Services you connect with your own key**, only when a job needs them: ElevenLabs
   (api.elevenlabs.io: speech recognition, voice, music), Gemini (generativelanguage.googleapis.com)
   or OpenAI (api.openai.com) for pictures, Pexels and Pixabay for stock footage and images. Only the

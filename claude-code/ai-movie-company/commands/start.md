@@ -63,6 +63,9 @@ Before the first message, without a word to the user, find out what there is:
   failure: put `; true` after it). `first_project` of the summary (true while no project of theirs
   holds a finished video) is a fact you read here, never something you remember: it decides the
   rehearsal advice, the "ask me" line and the offer of how we work (2b);
+- read `vp update check --json` at startup (the engine asks the store at most once a day).
+  If consent is accepted during this start, read it again after acceptance. A failed or skipped
+  published check means the published version is unknown, not that the installed version is current;
 - if `$ARGUMENTS` is given, check that the path exists and resolve it with `vp job-folder <path>
   --json` before choosing a route. An existing job takes precedence over creating one; use
   the resolved request to distinguish recording, text and montage jobs as in 2a. For new work:
@@ -123,7 +126,11 @@ contract's sections "The terms" and "Fewer questions" give the words.
    recommendation of auto-update (the contract's "Updates" gives the words), the line «## Нажмите
    одну из кнопок ниже» and the form «Включить автообновление (рекомендуем)» / «Не сейчас». Yes →
    `vp update auto on`; no → `vp update decline`.
-4. Then the project form above (without repeating the greeting).
+4. Before project work, use the contract's published-update offer if `update_available: true`
+   and `offer_deferred` is not true. Claim it for this session first: if the mod already offered
+   it, do not repeat it in chat. «Не сейчас» returns straight to the project form above. The
+   update is optional and never a prerequisite for work. Keep the greeting and project form
+   unchanged (without repeating the greeting).
 
 Already accepted and nothing to offer → straight to the project form.
 

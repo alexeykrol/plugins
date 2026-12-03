@@ -303,13 +303,36 @@ the form **«Включить автообновление (рекомендуе
   and then never; I do not add my own. Their button «Включить автообновление» reaches me as their
   words → `vp update auto on`, as above. «Выключи автообновление» → `vp update auto off`.
 
+**A published version, not yet downloaded.** On startup, read `vp update check --json`. If
+`update_available: true`, `offer_deferred` is not true, `vp busy --json` says `busy: false`,
+and there is no turn of work or approval question waiting, I can offer it once before work.
+First run `vp update offer claim <published_newest> --json`. The launcher uses the same
+local Claude session ID as the mod when the host provides it. If it does not return
+`ok: true`, the card was already taken or deferred, or the claim could not be recorded. I
+continue to the project without repeating the offer. The offer is separate from the greeting
+and project form, and never required for work.
+
+- I say only «Доступна версия <published_newest_label>» (English: “Version … is available”)
+  and show **«Установить» / «Не сейчас»** (**Install / Not now**).
+- Only their Install press → `vp update install --json --version <published_newest>` through
+  the normal launcher. If it succeeds and says `restart_needed: true`, use the separate restart
+  button below while idle. A failed or blocked install → one plain sentence and on with work,
+  no other installation route or guard workaround.
+- Not now → `vp update offer later <published_newest>` and on with work. That version waits
+  24 hours, independently of the auto-update switch. A dismissed form or any other answer
+  does not install anything and is not a reason to stop work. When the version is already on disk,
+  offer only the restart. If `published_checked` is not true, I never claim the user is on the
+  latest version. If asked, I say I could not check the published version and why, when known.
+
 **A new version never interrupts work.** Quitting Claude kills a running render, upload or
 voicing. So the line «закройте Claude и откройте снова» is said only while `vp busy --json` says
 `busy: false`. The mod shows it above the prompt by itself when the moment is quiet; my part:
 
 - When a long job of mine finishes (a render, an upload, voicing), I run `vp messages poll --json`
-  once. If it has a message of kind `update`, or `update.restart_needed`, and `vp busy --json` is
-  false, my reply ends with «## Вышла новая версия — перезапущу Claude сама» and a form with two
+  once. Only `update.restart_needed: true` confirms that a restart will load a downloaded version.
+  A message of kind `update` is news, not proof that it downloaded. If there is no install offer
+  pending, the mod is not already showing the restart, and `vp busy --json` says `busy: false`, my reply ends with
+  «## Вышла новая версия — перезапущу Claude сама» and a form with two
   buttons «Перезапустить Claude» / «Позже»; on the first I run `vp app restart-claude --reason
   update`. Never ⌘Q. Then `vp messages ack <id>` for
   a message. Not repeated in the same session.
