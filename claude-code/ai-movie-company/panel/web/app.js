@@ -28,6 +28,7 @@
       projectsOffline: 'The panel lost its connection to the chat. What you see may be out of date.',
       recording: 'Recording', text: 'Text', s_work: 'in work', s_waiting: 'waiting for you', s_failed: 'stopped by an error',
       s_done: 'done', s_missing: 'folder not found', s_unknown: 'no steps recorded', untitledProject: 'Untitled project',
+      projectsCount: n => `Projects: ${n}`, projectsMore: n => `${n} more below ↓`,
       missingNote: 'The folder is not there. It was moved or deleted, or its disk is not connected.',
       unknownNote: 'Elsa does not record steps for this project. Ask her in the chat.',
       stopped: 'Now: ', waitsYou: 'Waiting for you: ', steps: (done, total) => `Done: ${done} of ${total}`,
@@ -48,6 +49,7 @@
       projectsOffline: 'Панель потеряла связь с чатом. Данные могли устареть.',
       recording: 'Запись', text: 'Текст', s_work: 'в работе', s_waiting: 'ждёт вас', s_failed: 'остановлен ошибкой',
       s_done: 'готов', s_missing: 'папка не найдена', s_unknown: 'шаги не записаны', untitledProject: 'Проект без названия',
+      projectsCount: n => `Проектов: ${n}`, projectsMore: n => `Ещё ${n} ниже ↓`,
       missingNote: 'Папки нет на месте. Её перенесли или удалили, или диск не подключён.',
       unknownNote: 'Для этого проекта Эльза не записывает шаги. Спросите её в чате.',
       stopped: 'Сейчас: ', waitsYou: 'Ждём от вас: ', steps: (done, total) => `Готово: ${done} из ${total}`,
@@ -237,8 +239,16 @@
 
   function renderRows(rows, selected) {
     const rowList = byId('projects-list');
+    if (!rowList.dataset.watched) {
+      rowList.dataset.watched = '1';
+      rowList.addEventListener('scroll', showMore, {passive: true});
+      // Also fires when the tab is shown: a hidden list has no size to measure.
+      new ResizeObserver(showMore).observe(rowList);
+      byId('projects-more').addEventListener('click', () =>
+        rowList.scrollBy({top: rowList.clientHeight * 0.8, behavior: 'smooth'}));
+    }
     const key = JSON.stringify([language, rows, selected]);
-    if (rowList.dataset.key === key) return;
+    if (rowList.dataset.key === key) return showMore();
     const focused = projectId(document.activeElement?.dataset?.project);
     rowList.replaceChildren(...rows.map(row => {
       const item = document.createElement('li');
@@ -261,6 +271,19 @@
     }));
     rowList.dataset.key = key;
     if (focused) rowList.querySelector(`[data-project="${focused}"]`)?.focus({preventScroll: true});
+    showText(byId('projects-count'), t('projectsCount')(rows.length));
+    showMore();
+  }
+
+  // Owner, 2026-12-04: a short list must not hide that more projects are below it.
+  function showMore() {
+    const rowList = byId('projects-list');
+    const more = byId('projects-more');
+    const bottom = rowList.getBoundingClientRect().bottom;
+    const below = [...rowList.children].filter(item => item.getBoundingClientRect().bottom > bottom + 1).length;
+    rowList.dataset.more = below ? 'below' : '';
+    more.hidden = !below;
+    if (below) more.textContent = t('projectsMore')(below);
   }
 
   function renderDetail(detail) {

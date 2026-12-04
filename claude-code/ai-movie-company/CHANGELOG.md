@@ -9,6 +9,16 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.4 alpha — build 53 — 2026-12-04 04:49 UTC
+
+- Elsa's Telegram bot now shows the projects you worked on before you linked Telegram, up to the last
+  ten, dated by your last work on them. The bot sends no notice about them. Later work on them is
+  reported as usual.
+- Elsa understands an invite code in an ordinary phrase, such as "Мой код приглашения ABCD2345" or
+  "my invite code ABCD2345". Before, only the bare code or "код приглашения:" worked.
+- The panel's project list shows how many projects there are. Its scroll bar stays visible, and
+  "N more below" appears when more projects are hidden below.
+
 ## 0.12.3 alpha — build 52 — 2026-12-04 03:49 UTC
 
 - The panel has a Projects tab. For each project it shows what is done, where work stopped, what Elsa

@@ -60,8 +60,12 @@ SECRET_PATTERNS = (
     r"(?ai)(?<![a-z0-9])(?:[a-hjkmnp-z2-9][\s-]*){7}[a-hjkmnp-z2-9](?![a-z0-9])",
 )
 _COMPILED = [re.compile(p) for p in SECRET_PATTERNS]
+# The longest phrase must win: "мой код приглашения X" once captured "приглашения X" and lost the code.
 _INVITE_LINE = re.compile(
-    r"(?:(?:эльза|elsa)[,\s]+)?(?:код приглашения|мой код|invite code|my code)(?:\s*:\s*|\s+)(.*)", re.I)
+    r"(?:(?:эльза|elsa)[,\s]+)?"
+    r"(?:(?:вот\s+)?(?:мой\s+)?код(?:\s+(?:из\s+)?приглашения)?"
+    r"|(?:(?:my|here\s+is\s+my)\s+)?(?:invite|invitation)?\s*code)"
+    r"(?:\s*[:—–-]\s*|\s+)(.*?)[.!]?", re.I)
 _INVITE_CODE = re.compile(r"[A-HJKMNP-Z2-9]{8}")
 
 

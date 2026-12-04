@@ -41,6 +41,9 @@ MAX_PROJECTS = 200      # local numbers kept per link
 REPORT_LIMIT = 10       # the most recent projects looked at per report
 RETRY_S = 120           # an unconfirmed state is not sent again sooner
 QUIET_HOURS = (22, 9)   # local time: the bot delivers without sound
+# Projects last worked on before the link go to the bot as "known": shown in /plan, never announced.
+# The bot accepts "known" since b278b9e (live 2026-12-04 04:45Z); an older bot answers 422.
+SEND_KNOWN = True
 TIMEOUT = 5.0  # callers are detached workers, or the person is waiting for this answer
 QUIET_REVOKE_TIMEOUT = 1.0
 BACKOFF = (0.15, 0.35)
@@ -445,9 +448,11 @@ def _report_one(folder: Path, active_at: float) -> None:
     if not _is_key(key) or not _accepted():
         return
     ident = hashlib.sha256(os.fsencode(folder.resolve())).hexdigest()
-    known = doc.get("projects", {}).get(ident)
-    # Projects finished with before the link stay unknown to the bot.
-    if known is None and (not linked or active_at < parse_iso(linked).timestamp()):
+    seen = doc.get("projects", {}).get(ident)
+    # A project last worked on before the link: the bot gets it once as known (owner, 2026-12-04:
+    # /plan must show what the panel shows), with the time of that work, and never announces it.
+    old = seen is None and (not linked or active_at < parse_iso(linked).timestamp())
+    if old and (not linked or not SEND_KNOWN):
         return
     snap = _snapshot(folder)
     if snap is None:
@@ -469,8 +474,11 @@ def _report_one(folder: Path, active_at: float) -> None:
         rows[ident] = {**row, "tried": digest, "at": time.time()}
         doc["seq"] = seq + 1
         _save(doc)
-    body = {"kind": STATE_KIND, "project": row["n"], **snap, "seq": seq + 1, "at": _utc(now_iso()),
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(active_at)) if old else _utc(now_iso())
+    body = {"kind": STATE_KIND, "project": row["n"], **snap, "seq": seq + 1, "at": at,
             "silent": _quiet_now()}
+    if old:
+        body["known"] = True
     status = _deliver(body, _generation(key))
     # A refused state is not repeated either: the next change sends a new one.
     if status in (200, 400, 422):
@@ -492,7 +500,12 @@ def _report() -> None:
             with _lock(REPORT_LOCK, blocking=False):
                 wanted.unlink(missing_ok=True)
                 from . import projects
-                for folder, at in projects.recent(REPORT_LIMIT):
+                found = projects.recent(REPORT_LIMIT)
+                linked = _read().get("linked_at")
+                cut = parse_iso(linked).timestamp() if linked else float("inf")
+                # Work before the link goes first and oldest first, so seq follows time
+                # and the bot's newest-seq limit never drops a current project for an old one.
+                for folder, at in sorted(found, key=lambda one: (one[1] >= cut, one[1] if one[1] < cut else 0)):
                     _report_one(folder, at)
     except Exception:
         pass  # Another reporter is working, or local state could not be read.
