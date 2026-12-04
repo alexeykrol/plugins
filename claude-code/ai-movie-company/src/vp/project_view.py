@@ -16,6 +16,11 @@ _PERSON = {
     "brief_approval": ("Утвердите бриф", "Approve the brief"),
     "sketch_approval": ("Утвердите раскадровку", "Approve the storyboard"),
     "music_choice": ("Выберите музыку или вариант без неё", "Choose music, or go without it"),
+    "voice_choice": ("Выберите, как делаем голос", "Choose how the voice is made"),
+    # set by Elsa with `vp wait <job> --for <code>` (vp.waiting.CODES)
+    "service_connect": ("Подключите сервис, о котором спросила Эльза",
+                        "Connect the service Elsa asked about"),
+    "person_choice": ("Ответьте на вопрос Эльзы в диалоге", "Answer Elsa's question in the chat"),
     "missing_transcript": ("Решите, как получить расшифровку речи",
                            "Decide how to get the speech transcript"),
 }

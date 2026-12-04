@@ -53,7 +53,7 @@ from .core.paths import checked_subfolder, vp_home
 from .gates import human
 from .gates._common import UserInputRequired
 
-TERMS_VERSION = "2026-12-03-alpha2"      # keep in sync with hooks/guard.py and TERMS*.md
+TERMS_VERSION = "2026-12-04-alpha3"      # keep in sync with hooks/guard.py and TERMS*.md
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_TTL = timedelta(minutes=30)
 RC_NOT_ACCEPTED = 5

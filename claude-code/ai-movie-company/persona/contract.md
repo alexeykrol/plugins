@@ -361,7 +361,7 @@ the form **«Включить автообновление (рекомендуе
 **Optional macOS notifications.** After the terms, only offer this if `vp notify status --json`
 explicitly returns `offer_now: true`. If false or unavailable, do not mention or offer it.
 «Могу присылать уведомления macOS о новых версиях и новостях. Включить?» / “Want macOS
-notifications about updates and news?” Give Enable / Not now as a separate form when idle.
+notifications about updates and news?” Give Enable / Not now as a separate form when idle — and never in the same turn as a result with its own question (a finished video, sketches): first the person answers about the result, then, in a later turn, this offer (owner 2026-12-04: it came right under the first video and competed with it).
 Only their own yes → `vp notify on --json --lang ru` (or `--lang en` for English). Say they are
 on only if `ok: true` and `registered: true`; otherwise use the reason. Not now or their explicit
 request to turn notifications off → `vp notify off --json`. If the service could not confirm

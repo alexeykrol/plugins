@@ -32,6 +32,11 @@ CODE_RE = re.compile(r"[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}")
 # The last base64url character of exactly 32 bytes has two zero padding bits.
 KEY_RE = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
 KINDS = frozenset({"project_started", "video_ready"})
+# A service connected to Elsa: only its name from this list (terms 2026-12-04-alpha3).
+SERVICE_KIND = "service_connected"
+SERVICE_NAMES = frozenset({"elevenlabs", "youtube", "pexels", "pixabay", "gemini", "openai"})
+# The bot accepts service_connected since 0b570b1 (live 2026-12-04 05:55Z).
+SEND_SERVICES = True
 ROUTES = frozenset({"recording", "text"})
 # The state of one project, sent whole every time: the latest one replaces the earlier ones.
 STATE_KIND = "project_state"
@@ -205,6 +210,8 @@ def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
         if (confirmed or reason in ("used", "unknown")) and _install_code() == code:
             _invite_path().unlink(missing_ok=True)
     if confirmed:
+        from .connections import remember
+        remember("telegram", "link")   # Elsa's registry of connections; never fails this
         return 0, LINKED_LINE
     if isinstance(reason, str) and reason in REDEEM_REASONS:
         return 2, REDEEM_REASONS[reason]
@@ -233,7 +240,8 @@ def _redeem_pending() -> None:
                 if _is_key(key := doc.get("link_key")):
                     generation = _generation(key)
                     for body in doc.get("deferred_events", {}).values():
-                        _deliver(body, generation)
+                        if _is_event(body):
+                            _deliver(body, generation)
     except Exception:
         pass  # Another attempt is in progress, or local state could not be read or saved.
 
@@ -317,6 +325,8 @@ def _off() -> tuple[int, str]:
                 _save(off)
         if not keys:
             return 0, "Telegram is not linked on this Mac."
+        from .connections import forget
+        forget("telegram", "link")   # history kept, marked removed
         if _retry_revokes():  # Leaving never needs accepted terms.
             return 0, "Telegram is unlinked on this Mac and the bot confirmed it."
     return 0, "Telegram is unlinked on this Mac. The bot has not confirmed it yet. Will retry."
@@ -408,6 +418,54 @@ def emit(kind: str, route: str, job_path: str | Path) -> bool:
         return True
     except Exception:
         return False  # Never fail an engine command or expose link state.
+
+
+def emit_service(service: str) -> bool:
+    """Tell the bot once that a service works with Elsa. Again only after it was removed."""
+    try:
+        if not SEND_SERVICES or service not in SERVICE_NAMES or not _is_key(_read().get("link_key")):
+            return False
+        if not _accepted():
+            return False
+        with _lock():
+            doc = _read()
+            key, seq = doc.get("link_key"), doc.get("seq")
+            sent = doc.setdefault("services_sent", {})
+            if not _is_key(key) or type(seq) is not int or seq < 0 or service in sent:
+                return False
+            at = _utc(now_iso())
+            body = {"kind": SERVICE_KIND, "service": service, "seq": seq + 1, "at": at}
+            doc["seq"] = seq + 1
+            sent[service] = at
+            _save(doc)
+        _spawn(body, _generation(key))
+        return True
+    except Exception:
+        return False  # Never fail the command that connected the service.
+
+
+def forget_service(service: str) -> None:
+    """A removed service is told again when it is connected again."""
+    try:
+        with _lock():
+            doc = _read()
+            if service in doc.get("services_sent", {}):
+                doc["services_sent"].pop(service)
+                _save(doc)
+    except Exception:
+        pass
+
+
+def _is_event(body: Any) -> bool:
+    """A closed milestone or service event, the only shapes the worker may send."""
+    if not isinstance(body, dict) or type(body.get("seq")) is not int or body["seq"] < 1:
+        return False
+    if not _is_utc(body.get("at")):
+        return False
+    if body.get("kind") == SERVICE_KIND:
+        return set(body) == {"kind", "service", "seq", "at"} and body["service"] in SERVICE_NAMES
+    return (set(body) == {"kind", "route", "seq", "at"}
+            and body["kind"] in KINDS and body["route"] in ROUTES)
 
 
 def spawn_report() -> None:
@@ -571,10 +629,7 @@ def _worker() -> None:
     try:
         packet = json.loads(sys.stdin.buffer.read(1024))
         body, generation = packet["body"], packet["generation"]
-        if (set(body) != {"kind", "route", "seq", "at"}
-                or body["kind"] not in KINDS or body["route"] not in ROUTES
-                or type(body["seq"]) is not int or body["seq"] < 1
-                or not _is_utc(body["at"])):
+        if not _is_event(body):
             return
         _deliver(body, generation)
     except Exception:

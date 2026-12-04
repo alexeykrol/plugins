@@ -278,6 +278,15 @@ main { padding: 14px 12px 24px; }
 #looks:enabled .look-option, .look-option input:enabled { cursor: pointer; }
 #looks:disabled .look-option { opacity: 0.65; }
 
+/* Owner: always contrasting text. Every line here uses the main text colour, never a faded one. */
+.setting { margin-top: 18px; padding: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.switch-row { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 700; font-size: 1rem; }
+.switch-row input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.switch-row input:enabled, .switch-row:has(input:enabled) { cursor: pointer; }
+.setting-hint { margin-top: 4px; padding-left: 26px; color: var(--text); font-size: 0.9rem; }
+.setting-note { margin-top: 6px; padding-left: 26px; color: var(--text); font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.setting-note[data-tone="problem"] { font-weight: 700; }
+
 .chat-controls {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

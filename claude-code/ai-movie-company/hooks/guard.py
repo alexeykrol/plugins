@@ -67,7 +67,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-TERMS_VERSION = "2026-12-03-alpha2"      # keep in sync with vp.consent.TERMS_VERSION (a test checks)
+TERMS_VERSION = "2026-12-04-alpha3"      # keep in sync with vp.consent.TERMS_VERSION (a test checks)
 INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")

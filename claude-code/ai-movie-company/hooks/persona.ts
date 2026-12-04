@@ -79,7 +79,7 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.12.4'
+export const VERSION = '0.12.5'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -187,6 +187,26 @@ export const AVATAR =
 /** The picture's stand-in where a surface draws no SVG (the terminal). */
 export const AVATAR_TEXT = '👩'
 
+/**
+ * Text colours of the mod. The band is a light pastel in both light and dark mode, so text on it
+ * always takes the look's own dark band colours (`band.ink`, `band.soft`, `BAND_DANGER`) and never
+ * the theme's default or a dimmed colour (white or pale grey there in dark mode). Anywhere else
+ * text takes the theme's own text keys, which make-colors keeps readable in both modes.
+ * Every pair is at least 4.5:1 (WCAG AA); the mod tests check it for every look and band hue.
+ */
+export type Ink = { text: string; soft: string; danger: string }
+
+/** The theme's light-mode danger text: at least 4.9:1 on every band pastel. */
+export const BAND_DANGER = '#a32849'
+
+export const THEME_INK: Ink = { text: 'text-primary', soft: 'text-secondary', danger: 'text-danger' }
+
+export function bandInk(look: LookId): Ink {
+  const band = LOOKS[look].band
+
+  return { text: band.ink, soft: band.soft, danger: BAND_DANGER }
+}
+
 /** The band's light pastel drifts there and back through the chosen look's range. */
 export const BAND_CYCLE_S = 180
 
@@ -230,6 +250,9 @@ export const POSITION_WORDS: Record<DirectorLang, Readonly<Record<string, string
     brief_approval: 'Жду, когда вы утвердите бриф',
     sketch_approval: 'Жду, когда вы утвердите раскадровку',
     music_choice: 'Жду вашего решения о музыке',
+    voice_choice: 'Жду вашего решения о голосе',
+    service_connect: 'Жду, когда вы подключите сервис',
+    person_choice: 'Жду вашего ответа',
     youtube_quota: 'Жду обновления лимита YouTube',
     missing_transcript: 'Жду расшифровки речи',
     route_disabled: 'Этот способ обработки отключён',
@@ -277,6 +300,9 @@ export const POSITION_WORDS: Record<DirectorLang, Readonly<Record<string, string
     brief_approval: 'Waiting for you to approve the brief',
     sketch_approval: 'Waiting for you to approve the storyboard',
     music_choice: 'Waiting for your choice of music',
+    voice_choice: 'Waiting for your choice of voice',
+    service_connect: 'Waiting for you to connect the service',
+    person_choice: 'Waiting for your answer',
     youtube_quota: 'Waiting for the YouTube quota to reset',
     missing_transcript: 'Waiting for a transcript',
     route_disabled: 'This workflow is disabled',

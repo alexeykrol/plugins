@@ -26,7 +26,7 @@ from .update import _store, _strict_version
 
 # Only terms versions whose text names the notifications.
 TERMS_ALLOWING_PUSH: frozenset[str] = frozenset({"2026-12-02-alpha1", "2026-12-03-alpha1",
-                                                  "2026-12-03-alpha2"})
+                                                  "2026-12-03-alpha2", "2026-12-04-alpha3"})
 BASE_URL = "https://api.alexeykrol.com/elsa/push"
 BUNDLE_ID = "com.alexeykrol.ai-movie-company.panel"
 TEAM = "2G56XLDUYS"
@@ -45,6 +45,44 @@ _APP_ERRORS = {
     "authorization_failed": "macOS could not ask for notification permission.",
     "timeout": "macOS did not finish notification registration in time.",
 }
+# A short code for every reason, so the panel shows its own words in the person's language and
+# never engine text. tests/unit/test_notify.py checks that every reason in this file is here.
+REASON_CODES: dict[str, str] = {
+    "Notifications are on.": "on",
+    "Notifications were checked within the last day.": "on",
+    "Notifications are off.": "off",
+    "Notification registration has not been confirmed.": "unconfirmed",
+    "Notifications are off locally, but removal from the service is not confirmed.": "off_unconfirmed",
+    "Notifications are not available under the current terms.": "terms",
+    "The accepted terms do not allow notifications.": "terms",
+    "Notification consent could not be verified.": "consent",
+    "Elsa notifications require macOS.": "macos",
+    _APP_ERRORS["denied"]: "denied",
+    _APP_ERRORS["authorization_failed"]: "permission",
+    _APP_ERRORS["timeout"]: "timeout",
+    "The Elsa app did not finish in time.": "timeout",
+    "macOS could not register Elsa for notifications.": "register",
+    "Elsa's notification service did not confirm the request.": "service",
+    "Elsa's notification service could not be reached.": "service",
+    "The Elsa app's identity or version could not be verified.": "app",
+    "This Mac cannot atomically install Elsa.app.": "app",
+    "The existing Elsa.app is not signed by Elsa's team and was not replaced.": "app",
+    "The plugin's version could not be verified.": "app",
+    "The existing Elsa.app does not support notifications and was not replaced.": "app",
+    "The signed Elsa app is missing from this plugin.": "app",
+    "This plugin does not contain a verified Elsa app for notifications.": "app",
+    "The Elsa app could not be copied.": "app",
+    "The copied Elsa app could not be verified.": "app",
+    "The Applications folder is a symlink and was not changed.": "app",
+    "Elsa's notification data is not private.": "data",
+    "Elsa's notification data is invalid.": "data",
+    "Elsa's saved notification data is invalid.": "data",
+    "Elsa's notification lock is not private.": "data",
+    "AIMC_PUSH_URL may only point to a loopback test service.": "failed",
+    "Elsa could not complete notification setup on this Mac.": "failed",
+}
+# While one of these holds, turning notifications on cannot work at all.
+BLOCKING_CODES = frozenset({"terms", "consent", "macos"})
 
 
 class NotifyError(Exception):
@@ -254,7 +292,9 @@ def _status(state: dict, *, ok: bool = True, reason: str | None = None, allow_of
             reason = "Notifications are off locally, but removal from the service is not confirmed."
         else:
             reason = "Notifications are off."
-    return {"ok": ok, "enabled": enabled, "registered": registered, "offer_now": offer, "reason": reason}
+    code = REASON_CODES.get(reason, "failed")
+    return {"ok": ok, "enabled": enabled, "registered": registered, "offer_now": offer, "reason": reason,
+            "code": code, "available": code not in BLOCKING_CODES}
 
 
 def _change(action: str, home: Path, path: Path, state: dict, lang: str | None) -> dict:

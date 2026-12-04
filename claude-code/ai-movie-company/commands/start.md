@@ -152,7 +152,7 @@ name that folder. Never use another saved project as a substitute.
 
 For optional macOS notifications, follow the contract's "Updates" section after the terms. Never
 offer them unless `vp notify status --json` explicitly says `offer_now: true`. Keep this separate
-from the greeting and project form, and only enable them after the person's own yes.
+from the greeting and project form and from a result waiting for the person's answer (offer it only after they answered about the video), and only enable them after the person's own yes.
 
 No road map in the first message and no "step N of 8": the road is said once you know what the
 person brings — the case and the road, one line each, before work starts (step 3 for a recording,

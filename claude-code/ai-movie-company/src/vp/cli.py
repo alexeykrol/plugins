@@ -46,6 +46,8 @@
   resolve export <job> [item ...]            FCPXML rough cut + .srt (DaVinci Resolve, Final Cut Pro):
                                              vp.adapters.fcpxml:main (alias: fcpxml)
   asks add|set|list <job|-> ...              ledger of the person's requests: vp.asks:main
+  wait <job> --for CODE | --clear            Elsa asked the person in the dialog and waits for the
+                                             answer (service_connect, person_choice): vp.waiting:main
   consent status|show|accept|later|withdraw  the plugin's terms: vp.safety:consent_main
   guard status|approve|off|on                the install guard's stops and one-time approvals:
                                              vp.safety:guard_main (enforced by hooks/guard.py)
@@ -61,6 +63,9 @@
                                              image generation (Gemini / OpenAI) -> <job>/library/generated:
                                              vp.adapters.images:main
   keys status|set|check|forget               the person's own API keys (never printed): vp.keys:main
+  connections status|note                    Elsa's registry of services she connected and how
+                                             (key, connector, oauth, link; never a secret):
+                                             vp.connections:main
   voice list|estimate|say|scenes ...         voice-over with the person's ElevenLabs key -> <job>/voice
                                              (+ word timings): vp.adapters.elevenlabs:voice_main
   music estimate|make ...                    music with the person's ElevenLabs key (paid plans) ->
@@ -138,6 +143,7 @@ SUBCOMMAND_MAINS = {
     "resolve": "vp.adapters.fcpxml:main",
     "fcpxml": "vp.adapters.fcpxml:main",
     "asks": "vp.asks:main",
+    "wait": "vp.waiting:main",
     "design": "vp.design:main",
     "extras": "vp.extras:main",
     "ffmpeg": "vp.ffmpeg:main",
@@ -180,6 +186,7 @@ MEDIA_COMMANDS = {
     "stock": "vp.adapters.stock:main",
     "images": "vp.adapters.images:main",
     "keys": "vp.keys:main",
+    "connections": "vp.connections:main",
     "voice": "vp.adapters.elevenlabs:voice_main",
     "music": "vp.adapters.elevenlabs:music_main",
 }

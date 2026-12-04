@@ -692,25 +692,37 @@ def master(folder: str | Path, version: str | None = None,
     picture is copied, nothing re-rendered), the picture-only file <v>-picture.mp4 for CapCut when
     missing, and the chat copy <v>-chat.mp4 when <v>.mp4 is bigger than the chat takes.
     Returns the measured loudness and the file to send into the chat (`chat`).
-    Run signal (vp.runsignal): step `master`, then `video_ready` — the finished video exists."""
+    Run signal (vp.runsignal): step `master`, then `video_ready` — the finished video exists.
+    The Telegram notice «видео готово» is NOT sent here: Elsa may still fail her self-check and
+    re-render; it goes out with `shown()`, when she sends the video into the chat."""
     from . import runsignal
     from .asks import VERSION_REMINDER
     folder = _text_folder(folder)
-    first_ready = False
     with runsignal.step(folder, "master"):
         res = _master(folder, version, chat_max_bytes)
         done = res.get("version") or version
         if done:                      # first successful master of this version = its finish time
             stamp = folder / "renders" / f"{done}.timing.json"
             if not stamp.exists():
-                with contextlib.suppress(OSError):
-                    first_ready = not any(re.fullmatch(r"v\d+\.timing\.json", p.name)
-                                          for p in stamp.parent.glob("*.timing.json"))
                 write_json(stamp, {"finished_at": now_iso()})
-    if first_ready:
-        runsignal.link_milestone("video_ready", runsignal.ROUTE_TEXT, folder)
     runsignal.video_ready(folder)
     return {**res, "asks_reminder": VERSION_REMINDER}
+
+
+def shown(folder: str | Path, version: str | None = None) -> dict[str, Any]:
+    """Elsa is sending the finished, self-checked video into the chat: the moment the person has
+    it. Tells the Telegram link «video ready» (once per job; the link dedups). Needs a mastered
+    render (renders/<v>.timing.json), so a sketch or an unchecked file never counts."""
+    from . import runsignal
+    folder = _text_folder(folder)
+    have = render_versions(folder)
+    version = version or (have[-1] if have else None)
+    if not version or not re.fullmatch(r"v\d+", version):
+        raise VPError("data", f"no finished render to show in {folder / 'renders'}")
+    if not (folder / "renders" / f"{version}.timing.json").is_file():
+        raise VPError("data", f"renders/{version}.mp4 is not mastered: run `vp text master` first")
+    runsignal.link_milestone("video_ready", runsignal.ROUTE_TEXT, folder)
+    return {"version": version, "shown": True}
 
 
 def _master(folder: Path, version: str | None, chat_max_bytes: int) -> dict[str, Any]:
@@ -873,6 +885,11 @@ def main(argv: list[str]) -> int:
     m.add_argument("job")
     m.add_argument("--version", help="vN (default: the newest render)")
     m.add_argument("--json", action="store_true")
+    sh = sub.add_parser("shown", help="the self-checked video is being sent into the chat now "
+                                       "(tells the Telegram link «video ready»)")
+    sh.add_argument("job")
+    sh.add_argument("--version", help="vN (default: the newest render)")
+    sh.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     a.job = job_folder_for(a.job)
     if a.cmd == "timing":
@@ -915,6 +932,10 @@ def _main(a: argparse.Namespace) -> int:
                   + ("" if res["fits_chat"] else ", STILL TOO BIG for the chat: open it instead")
                   + ")")
             print(res["asks_reminder"])
+        return 0
+    if a.cmd == "shown":
+        res = shown(a.job, a.version)
+        print(json.dumps(res, ensure_ascii=False) if a.json else f"SHOWN {res['version']}")
         return 0
     if a.cmd == "approve":
         with runsignal.step(a.job, "approve_sketches") if a.what == "sketches" \

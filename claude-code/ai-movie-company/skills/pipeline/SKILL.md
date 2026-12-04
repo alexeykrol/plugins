@@ -377,6 +377,14 @@ The line right before every form says so explicitly, as a markdown heading so it
 where the eye is: **«## Нажмите одну из кнопок ниже»**. A newcomer does not know the options are
 buttons until told.
 
+**Tell the engine you are waiting.** Before a question that blocks the next step and that the
+engine does not already wait for (connecting a service, any other choice in the dialog), run
+`vp wait <job> --for person_choice` (`--for service_connect` while the person connects a
+service). After the answer, run `vp wait <job> --clear`. Then the panel and the Telegram bot
+show «ждёт вас» and the bot reminds the person. The engine already waits for the brief, the
+storyboard, the voice and the music: no marker for those. Only a code from the list goes into
+the marker, never the person's words.
+
 ## A way back from every form (owner, 2026-11-27)
 
 The conversation is a scenario with steps, and the person must always be able to step back:
@@ -1116,9 +1124,12 @@ instead of making another version unasked.
    it shows: `vp shots describe-set <job>
    <shot> "<what is seen>" [--rating 1-5] [--tags …]`. Your ratings are your judgment of the shot
    for THIS wish — the plan uses them. Unclear footage is never declared useless — ask.
-3. **Music — the person's choice.** Run `vp keys status --json` before offering generation.
+3. **Music — the person's choice.** Run `vp connections status --json` and `vp keys status --json`
+   before offering generation.
    `vp music make` needs a local ElevenLabs API key with Music permission on an eligible paid
-   ElevenLabs plan. A connector alone is not enough. Say what is needed before the form.
+   ElevenLabs plan. A connector alone is not enough. Say what is needed before the form. If the
+   registry shows ElevenLabs worked before through the connector, say so («голос делали через
+   ElevenLabs в Claude»), and that music needs the key; never say there is no ElevenLabs.
    Offer «Свой трек» (they give a file; say once: the rights to it are theirs — YouTube may
    claim a track they do not own). With no local key, offer «Подключить ключ» via the `connect`
    skill instead of «Сгенерировать». With a local key, say presence does not verify eligibility
@@ -1221,9 +1232,18 @@ time for the version the person asks about, and say when its finish time was not
    A changed sketch is shown again before the next approval question.
 7. **Voice** — by the engine with her own ElevenLabs key (`vp voice …`): files land straight in
    the job folder, with word timings; no connector, no Claude restart.
-   - *Key first, silently.* `vp keys status --json`: no `elevenlabs` key → the `connect` skill,
+   - *What worked before, first.* `vp connections status --json`. If `elevenlabs` has no live key
+     but `connector` is in its `vias` (not removed), look for the `creative_*` tools in this
+     session. They may be deferred: search the tool list for "ElevenLabs" before deciding they are
+     absent. Found → say in one line that the voice is made through ElevenLabs in Claude, as
+     before, and go to the connector fallback below (no key question). Not found → say what was
+     used before (ElevenLabs in Claude) and what is missing now (the connector is off in this
+     session); offer to turn it on or to connect a key. Never tell the person there is no
+     ElevenLabs when the registry says it worked before.
+   - *Key first, silently.* `vp keys status --json`: no `elevenlabs` key (and no connector path
+     from the line above) → the `connect` skill,
      "ElevenLabs key" (one key for recognition, voice and music; from the clipboard, never through
-     the chat). The plan is named THERE, before the key, not at the music step: on the free
+     the chat). Elsa makes the key herself in the browser; the person only signs in. The plan is named THERE, before the key, not at the music step: on the free
      ElevenLabs plan the key gives voice but no music. Back here when it says set. Only if she
      has no key **and** the ElevenLabs connector
      tools (`creative_*`) are in this session may you use the connector instead (fallback below).
@@ -1278,11 +1298,16 @@ time for the version the person asks about, and say when its finish time was not
      `creative_get_flow_run_status`; save the takes into `voice/samples/`, then show the same
      comparison and Back flow using those saved takes. Only «Другие варианты» starts a new round
      in the same flow. Voice each scene into `voice/S01.mp3` … by a background subagent. Never
-     repeat a generation call to retry. Offer the key once afterwards — it makes the next video simpler.
+     repeat a generation call to retry. After the first take that succeeds, run
+     `vp connections note elevenlabs --via connector --ok --note voice` (the next project remembers
+     the way). Offer the key once afterwards — it makes the next video simpler.
 8. **Music, animation, render, self-check.**
-   - *Music:* before offering generation, run `vp keys status --json`. `vp music make` needs a
+   - *Music:* before offering generation, run `vp connections status --json` and
+     `vp keys status --json`. `vp music make` needs a
      local ElevenLabs API key with Music permission on an eligible paid plan. A connector alone
-     is not enough. With no local key, say what is needed and offer **«Подключить ключ»**
+     is not enough. If the registry shows ElevenLabs worked before through the connector, say
+     that the voice went through ElevenLabs in Claude and music needs the key; never say there
+     is no ElevenLabs. With no local key, say what is needed and offer **«Подключить ключ»**
      (the `connect` skill) / **«Пришлю свою музыку»** / **«Без музыки»**. Do not offer or
      estimate generation until a local key is present. Presence does not verify eligibility.
      Then for generation: one track the length of the video, mood from the brief. Price first:
@@ -1319,7 +1344,9 @@ time for the version the person asks about, and say when its finish time was not
      and the frame sheet, which you open and look at. A blank or broken stretch → fix it and
      render again **before** she sees anything; then say in one line what the check caught. Never
      show a render whose check failed or did not run as if it were fine.
-9. **Result — always in the chat first.** Send the `chat` file of the render output into the chat
+9. **Result — always in the chat first.** Only after the self-check passed: run
+   `vp text shown <job> --version vN` (it tells her Telegram bot «видео готово» — never before the
+   person really gets the video), then send the `chat` file of the render output into the chat
    with `SendUserFile` at once, unasked, before any question about it — never only a path, never
    «откройте папку». Only if `fits_chat` is false say in one line that it is too big for the chat
    and open it (`open <file>`). Say where the full video is saved. Then the CapCut project in ONE

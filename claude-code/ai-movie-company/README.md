@@ -275,6 +275,22 @@ the chat or give Elsa the exact file path. Elsa does not look for it in other fo
 over Elsa's service when configured under `youtube.client_secrets_path` in
 `~/.ai_video_pipeline/config.yaml`. Existing connections made with your own client keep working.
 
+## Connections Elsa remembers
+
+Elsa keeps a list of the services she has worked with and how each one was connected: your own
+key, a Claude connector (for example ElevenLabs inside Claude), a Google login or the Telegram
+link. The list is `~/.ai_video_pipeline/connections.json`. It keeps only the service, the way it
+was connected and the dates. It never holds a key, a token, an account name, an e-mail or a link.
+It stays in place when the plugin updates. Before Elsa says a service is missing, she checks this
+list and tells you how it worked before.
+
+- `vp connections status` shows each service: connected or not, how, since when, and when it last
+  worked. "Remembered only" means it worked before, but nothing on this Mac proves it now (a
+  connector lives inside Claude, not on the Mac).
+- Keys, the YouTube login and the Telegram link are recorded by themselves. Elsa records a
+  connector after it works with `vp connections note <service> --via connector --ok`.
+- Removing a key, the YouTube login or the Telegram link marks that way as removed; the dates stay.
+
 ## What it writes to disk
 
 - **`~/Applications/Elsa.app`**, only if you turn notifications on.
@@ -299,7 +315,8 @@ over Elsa's service when configured under `youtube.client_secrets_path` in
 - **`~/.ai_video_pipeline/`** (or `VP_HOME`): `config.yaml`, the selection knowledge (versions,
   your verdicts), cost and notification journals; the animation add-ons in `extras/` and `remotion/` (the
   design tools, ~500 MB) and, in the job folder, `design.yaml`, `previews/design/` and
-  `clips/<id>/layers/`.
+  `clips/<id>/layers/`; `connections.json`, the list of services Elsa has connected and how (no
+  keys or accounts in it).
 - **The feedback report**, only when you ask for it: one Markdown file in
   `<project folder>/Elsa/feedback/`. If there is no current project, Elsa asks which folder to use.
   A Finder window opens with the file selected.

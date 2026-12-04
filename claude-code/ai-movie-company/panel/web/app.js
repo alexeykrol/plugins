@@ -38,6 +38,23 @@
       notSent: 'Could not send it. Copy this text into the chat:',
       unsure: 'No answer yet. If the message is not in the chat, copy this text there:',
       user: 'You', assistant: 'Elsa', system: 'System', error: 'Error', message: 'Message',
+      n_checking: 'Checking…', n_turningOn: 'Turning on… If macOS asks, allow notifications for Elsa.',
+      n_turningOff: 'Turning off…', n_offline: 'The panel lost its connection to the chat.',
+      n_unconfirmed: 'Not confirmed yet. Elsa will try again later.',
+      n_off_unconfirmed: 'Off on this Mac. Elsa could not tell her server yet.',
+      n_terms: 'Not available: the terms you accepted do not include notifications.',
+      n_consent: 'Not available: Elsa could not check which terms you accepted.',
+      n_macos: 'Works only on a Mac.',
+      n_denied: 'macOS does not let Elsa show notifications. Allow them in System Settings → Notifications → Elsa.',
+      n_permission: 'macOS could not ask for permission. Try again.',
+      n_timeout: 'macOS did not answer in time. Try again.',
+      n_register: 'macOS could not turn on notifications for Elsa. Try again.',
+      n_service: 'Elsa’s server did not answer. Try again later.',
+      n_app: 'This copy of the Elsa app cannot show notifications.',
+      n_data: 'Elsa’s notification settings file is damaged.',
+      n_failed: 'Could not change notifications. Try again.',
+      n_engine: 'Will be available once Elsa is set up on this Mac.',
+      n_unreadable: 'Could not check notifications.',
     },
     ru: {
       loadingHistory: 'Загружаем историю…', waiting: 'Ждём ответ…', loadingChat: 'Загружаем чат…',
@@ -59,6 +76,23 @@
       notSent: 'Не удалось отправить. Скопируйте этот текст в чат:',
       unsure: 'Ответа пока нет. Если сообщения нет в чате, скопируйте туда этот текст:',
       user: 'Вы', assistant: 'Эльза', system: 'Система', error: 'Ошибка', message: 'Сообщение',
+      n_checking: 'Проверяем…', n_turningOn: 'Включаем… Если macOS спросит, разрешите уведомления для Эльзы.',
+      n_turningOff: 'Выключаем…', n_offline: 'Панель потеряла связь с чатом.',
+      n_unconfirmed: 'Пока не подтверждено. Эльза попробует ещё раз позже.',
+      n_off_unconfirmed: 'Выключено на этом Mac. Эльза пока не смогла сообщить об этом своему серверу.',
+      n_terms: 'Недоступно: принятые вами условия не включают уведомления.',
+      n_consent: 'Недоступно: Эльза не смогла проверить, какие условия вы приняли.',
+      n_macos: 'Работает только на Mac.',
+      n_denied: 'macOS не разрешает Эльзе показывать уведомления. Разрешите их: Системные настройки → Уведомления → Elsa.',
+      n_permission: 'macOS не смогла спросить разрешение. Попробуйте ещё раз.',
+      n_timeout: 'macOS не ответила вовремя. Попробуйте ещё раз.',
+      n_register: 'macOS не смогла включить уведомления для Эльзы. Попробуйте ещё раз.',
+      n_service: 'Сервер Эльзы не ответил. Попробуйте позже.',
+      n_app: 'Эта копия приложения Эльзы не может показывать уведомления.',
+      n_data: 'Файл настроек уведомлений повреждён.',
+      n_failed: 'Не удалось изменить уведомления. Попробуйте ещё раз.',
+      n_engine: 'Станет доступно, когда Эльза будет установлена на этом Mac.',
+      n_unreadable: 'Не удалось проверить уведомления.',
     },
   };
   // The existing native bridge sends display strings rather than error codes.
@@ -160,7 +194,65 @@
     renderChatError();
     syncSideControls();
     renderProjects();
+    renderNotify();
   }
+
+  // ---- Settings: macOS notifications. The mod answers with a fixed code; the words are ours.
+  const notifyBox = byId('notify');
+  const notifyNote = byId('notify-note');
+  const NOTIFY_WAIT_MS = 25_000;
+  // Turning on may wait for the person to answer the macOS permission question.
+  const NOTIFY_ON_WAIT_MS = 200_000;
+  const notifyCodes = ['on', 'off', 'unconfirmed', 'off_unconfirmed', 'terms', 'consent', 'macos', 'denied',
+    'permission', 'timeout', 'register', 'service', 'app', 'data', 'failed', 'engine', 'unreadable'];
+  let notify = null;          // the last answer: {enabled, available, code}
+  let notifyPending = '';     // '' | checking | turningOn | turningOff
+  let notifyOffline = false;
+  let notifyTimer = 0;
+
+  function renderNotify() {
+    const pending = notifyPending;
+    notifyBox.checked = pending === 'turningOn' || (pending !== 'turningOff' && notify?.enabled === true);
+    notifyBox.disabled = Boolean(pending) || notifyOffline || notify?.available !== true;
+    const code = pending || (notifyOffline ? 'offline' : notify?.code ?? 'checking');
+    // Normal on/off needs no words: the box says it.
+    showText(notifyNote, code === 'on' || code === 'off' ? '' : t('n_' + code));
+    notifyNote.dataset.tone = pending ? 'busy' : code === 'on' || code === 'off' ? '' : 'problem';
+  }
+
+  function askNotify(on) {
+    if (notifyPending) return;
+    if (!post({op: 'notify', ...(on === undefined ? {} : {on})})) {
+      notify = {...(notify ?? {enabled: false, available: false}), code: on === undefined ? 'unreadable' : 'failed'};
+      renderNotify();
+      return;
+    }
+    notifyPending = on === undefined ? 'checking' : on ? 'turningOn' : 'turningOff';
+    clearTimeout(notifyTimer);
+    notifyTimer = setTimeout(() => {
+      // No answer: the box shows the last known state again (a late answer still corrects it).
+      notifyPending = '';
+      notify = {...(notify ?? {enabled: false, available: false}), code: on === undefined ? 'unreadable' : 'failed'};
+      renderNotify();
+    }, on === true ? NOTIFY_ON_WAIT_MS : NOTIFY_WAIT_MS);
+    renderNotify();
+  }
+
+  function receiveNotify(message) {
+    if (typeof message.enabled !== 'boolean' || typeof message.available !== 'boolean') return;
+    notify = {enabled: message.enabled, available: message.available,
+      code: notifyCodes.includes(message.code) ? message.code : 'failed'};
+    notifyPending = '';
+    clearTimeout(notifyTimer);
+    renderNotify();
+  }
+
+  notifyBox.addEventListener('change', () => {
+    const wanted = notifyBox.checked;
+    if (notifyPending || notifyOffline || notify?.available !== true) { renderNotify(); return; }
+    askNotify(wanted);
+  });
+  renderNotify();
 
   // ---- Projects: the engine's state, read only. Every text goes in through textContent.
   const PROJECT_WAIT_MS = 25_000;
@@ -385,6 +477,7 @@
     document.body.classList.toggle('side-open', tab.id === 'tab-side');
     if (focus) tab.focus();
     syncProjectsWatch();
+    if (tab.id === 'tab-settings') askNotify();
     if (tab.id === 'tab-side') {
       fitComposer();
       if (scrollOnShow) {
@@ -566,6 +659,11 @@
     if (message.op === 'state') {
       setLanguage(message.lang);
       setLook(message.look, message.lookControls === true);
+      if (notifyOffline) {
+        notifyOffline = false;
+        renderNotify();
+        if (!byId('settings').hidden) askNotify();
+      }
       if (projectsOffline) {
         projectsOffline = false;
         watching = false;
@@ -574,9 +672,12 @@
       }
     } else if (message.op === 'disconnected') {
       setLook();
+      notifyOffline = true;
+      renderNotify();
       projectsOffline = true;
       renderProjects();
     } else if (message.op === 'projects') receiveProjects(message);
+    else if (message.op === 'notify') receiveNotify(message);
     else if (message.op === 'preferences' && typeof message.alwaysOnTop === 'boolean') setPinned(message.alwaysOnTop);
     else if (message.op === 'side') renderSide(message);
   };

@@ -73,6 +73,8 @@ import {
   AVATAR,
   AVATAR_TEXT,
   BACK_NOTE,
+  bandInk,
+  THEME_INK,
   BACK_OPTION,
   bandColor,
   bandHue,
@@ -131,7 +133,7 @@ import {
   VERSION,
   WELCOME_BACK,
 } from './persona'
-import type { BuildInfo, LookId } from './persona'
+import type { BuildInfo, Ink, LookId } from './persona'
 import { panelOpen, panelPrepare, panelRefresh } from './panel'
 import type { PanelCard, ProjectView } from './panel'
 import { splashAlt, splashSvg, SPLASH_HEIGHT, SPLASH_WIDTH } from './splash'
@@ -612,7 +614,28 @@ function openPanel($: EngineInterface, explicit = false): void {
     read: args => readProjects($, args),
     say: text => sayFromPanel($, text),
     lang: () => read($, lang),
+  }, {
+    run: (args, timeoutMs) => runNotify($, args, timeoutMs),
+    lang: () => read($, lang),
   }, explicit)
+}
+
+/** `vp notify …` for the panel's switch, with the existing interpreter (no first-run install mid-session).
+ * A refusal exits 2 and still answers in JSON. */
+async function runNotify($: EngineInterface, args: readonly string[], timeoutMs: number): Promise<unknown> {
+  const python = await statusPython($).catch(() => undefined)
+
+  if (python === undefined) {
+    return undefined
+  }
+  const asked = await $.process.run(['/usr/bin/env', `PYTHONPATH=${$.plugin.root}/src`, python, '-B', '-m', 'vp', ...args],
+    { timeoutMs })
+
+  if ((asked.exitCode !== 0 && asked.exitCode !== 2) || asked.isStdoutTruncated) {
+    throw new Error('Notifications could not be read')
+  }
+
+  return JSON.parse(asked.stdout)
 }
 
 /** The projects of the panel's tab, read the quiet way the position is read. */
@@ -1625,6 +1648,8 @@ const MAX_BACKGROUND_SESSIONS = 20
 const ENDED_STATUSES = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled', 'canceled', 'error'])
 /** Width of the moving bar the terminal draws while she thinks or works in the background. */
 const SWEEP_WIDTH = 18
+/** Cells of a band bar with a known end (desktop). */
+const BAR_WIDTH = 24
 const SWEEP_SPAN = 4
 const SWEEP_CYCLE = 2 * (SWEEP_WIDTH - SWEEP_SPAN)
 
@@ -2705,27 +2730,29 @@ function actionCardTree(
   ui: ReturnType<EngineInterface['ui']['resolve']>,
   card: ActionCard,
   accent: string,
+  ink: Ink,
 ): JSX.Element {
   const { Box, Button, Text } = ui
   const words = card.lang
 
+  // Every line takes a colour of `ink` (owner, 2026-12-04: «надо всегда делать что-то контрастное»).
   return (
     <Box key="action-card" flexDirection="column" gap={1} borderStyle="bold" borderColor={accent} paddingX={1}>
       <Text bold size="title" color="#ffffff" backgroundColor={accent}>
         {` ${ACTION_MARK[words]} `}
       </Text>
-      <Text bold size="heading">
+      <Text bold size="heading" color={ink.text}>
         {card.title}
       </Text>
-      <Text>{card.how}</Text>
+      <Text color={ink.text}>{card.how}</Text>
       {card.notThis === null ? null : (
-        <Text bold color="text-danger">
+        <Text bold color={ink.danger}>
           {`${ACTION_NOT_MARK} ${card.notThis}`}
         </Text>
       )}
-      {card.after === null ? null : <Text dimColor>{card.after}</Text>}
-      {card.kind === 'restart' ? <Text dimColor>{ACTION_RESTART_NOTE[words]}</Text> : null}
-      <Text bold>{ACTION_CHECK[words]}</Text>
+      {card.after === null ? null : <Text color={ink.soft}>{card.after}</Text>}
+      {card.kind === 'restart' ? <Text color={ink.soft}>{ACTION_RESTART_NOTE[words]}</Text> : null}
+      <Text bold color={ink.text}>{ACTION_CHECK[words]}</Text>
       <Box flexDirection="row" gap={1}>
         {card.buttons.map((label, i) => (
           <Button
@@ -2746,16 +2773,17 @@ function welcomeCardTree(
   ui: ReturnType<EngineInterface['ui']['resolve']>,
   card: WelcomeCard,
   accent: string,
+  ink: Ink,
 ): JSX.Element {
   const { Box, Button, Text } = ui
   const words = card.lang
 
   return (
     <Box key="welcome-card" flexDirection="column" gap={1} borderStyle="bold" borderColor={accent} paddingX={1}>
-      <Text bold size="heading">
+      <Text bold size="heading" color={ink.text}>
         {`${WELCOME_BACK[words]} «${card.title}»`}
       </Text>
-      {card.after === null ? null : <Text dimColor>{card.after}</Text>}
+      {card.after === null ? null : <Text color={ink.soft}>{card.after}</Text>}
       <Box flexDirection="row" gap={1}>
         <Button key="welcome-continue" label={CONTINUE[words]} variant="primary" onPress={() => sendContinue($)} />
       </Box>
@@ -2763,17 +2791,27 @@ function welcomeCardTree(
   )
 }
 
-/** The card that waits for the person now, drawn; null when none does. */
-async function cardNow($: EngineInterface, ui: ReturnType<EngineInterface['ui']['resolve']>): Promise<JSX.Element | null> {
+/**
+ * The card that waits for the person now, drawn; null when none does. `onBand`: it sits on the
+ * band's pastel (the director on stage), so its text takes the band's dark colours; elsewhere the
+ * theme's text colours.
+ */
+async function cardNow(
+  $: EngineInterface,
+  ui: ReturnType<EngineInterface['ui']['resolve']>,
+  onBand = false,
+): Promise<JSX.Element | null> {
   const held = await read($, action)
-  const { accent } = LOOKS[lookOf(await read($, tint))]
+  const look = lookOf(await read($, tint))
+  const { accent } = LOOKS[look]
+  const ink = onBand ? bandInk(look) : THEME_INK
 
   if (held !== null && held.sent === null) {
-    return actionCardTree($, ui, held, accent)
+    return actionCardTree($, ui, held, accent, ink)
   }
   const back = await read($, welcome)
 
-  return back === null ? null : welcomeCardTree($, ui, back, accent)
+  return back === null ? null : welcomeCardTree($, ui, back, accent, ink)
 }
 
 function isFinished(tasks: readonly WorkTask[]): boolean {
@@ -3324,11 +3362,13 @@ export const register: Register = on => {
       ? null : heldNotice
     const color = await read($, tint)
     const band = LOOKS[lookOf(color)].band
+    // On stage everything sits on the band's light pastel: its text takes the band's dark colours.
+    const isOn = await read($, onStage)
     const noticeRow = (() => {
       if (shown === null) {
         return null
       }
-      const { Box, Button, Markdown } = $.ui.resolve(e)
+      const { Box, Button, Markdown, Text } = $.ui.resolve(e)
       const buttons =
         shown.source === 'reminder' ? (
           <Box flexDirection="row" gap={1}>
@@ -3358,15 +3398,17 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="column" borderStyle="round" borderColor={band.edge} paddingX={1}>
-          <Markdown text={`## ${shown.text}`} />
+          {isOn
+            ? <Text bold size="heading" color={band.ink}>{shown.text}</Text>
+            : <Markdown text={`## ${shown.text}`} />}
           {buttons}
         </Box>
       )
     })()
 
-    const card = await cardNow($, $.ui.resolve(e))
+    const card = await cardNow($, $.ui.resolve(e), isOn)
 
-    if (!(await read($, onStage))) {
+    if (!isOn) {
       if (e.surface === 'terminal') {
         stopSweepClock()
       }
@@ -3393,31 +3435,46 @@ export const register: Register = on => {
     // The engine's bar leads; a turn's bar next; work left running after the turn only when neither shows.
     const behind = running === null && turn === null ? backgroundBar(words, await read($, background), clockNow) : null
     const release = `· v${releaseLabel(words, VERSION, await buildOf($))}`
-    const { Progress, Text: LiveText } = $.ui.resolve(e)
+    const { Box: BarBox, Text: LiveText } = $.ui.resolve(e)
     const positionLine = tracked === null ? null : bandPositionText(words, tracked)
     // A slim band (owner, 2026-11-27): one line at rest, where the project stands sits in that line;
     // a bar shows only while work runs.
     const restingPosition = running === null && positionLine !== null
       ? <LiveText color={band.soft}>{`· ${positionLine}`}</LiveText>
       : null
+    // A bar on the band: the host's Progress draws its words in the theme's default and dimmed
+    // colours (white and pale grey in dark mode, unreadable on the pastel), so the band draws its own.
+    const bandBar = (label: string, valueText: string, fraction: number | null) => {
+      const filled = fraction === null ? 0 : Math.round(Math.min(1, Math.max(0, fraction)) * BAR_WIDTH)
+
+      return (
+        <BarBox flexDirection="column">
+          <LiveText color={band.ink}>
+            {label} <LiveText color={band.ink}>{valueText}</LiveText>
+          </LiveText>
+          {fraction === null ? null : (
+            <LiveText color={band.soft}>
+              <LiveText color={band.edge}>{'█'.repeat(filled)}</LiveText>
+              {'━'.repeat(BAR_WIDTH - filled)}
+            </LiveText>
+          )}
+        </BarBox>
+      )
+    }
     const engineBar =
-      running === null ? null : (
-        <Progress
-          label={positionLine ?? POSITION_WORDS[words].running!}
-          value={running.percent}
-          max={100}
-          valueText={`${Math.round(running.percent)}% · ${etaText(words, running.etaS)}`}
-          color={band.edge}
-        />
+      running === null ? null : bandBar(
+        positionLine ?? POSITION_WORDS[words].running!,
+        `${Math.round(running.percent)}% · ${etaText(words, running.etaS)}`,
+        running.percent / 100,
       )
     if (e.surface === 'terminal') {
       syncSweepClock($, (turn !== null && turn.value === undefined) || behind !== null)
     }
-    // Desktop and mobile draw Progress with no value as running. The terminal reads the beat
-    // only for an open-ended row, so that row and its elapsed time redraw on the sweep's clock.
+    // Desktop and mobile: the label and the clock, no bar while the end is unknown. The terminal reads
+    // the beat only for an open-ended row, so that row and its elapsed time redraw on the sweep's clock.
     const openBar = async (label: string, valueText: string) => {
       if (e.surface !== 'terminal') {
-        return <Progress label={label} valueText={valueText} color={band.edge} />
+        return bandBar(label, valueText, null)
       }
       const [before, lit, after] = sweepParts(await read($, beat))
 
@@ -3433,7 +3490,7 @@ export const register: Register = on => {
       turn === null ? null : turn.value === undefined ? (
         await openBar(turn.label, turn.valueText)
       ) : (
-        <Progress label={turn.label} value={turn.value} max={turn.max} valueText={turn.valueText} color={band.edge} />
+        bandBar(turn.label, turn.valueText, turn.max ? turn.value / turn.max : turn.value)
       )
     const behindBar = behind === null ? null : await openBar(behind.label, behind.valueText)
 
@@ -3501,7 +3558,7 @@ export const register: Register = on => {
     const held = await read($, doc)
 
     if (held === null) {
-      return <Text dimColor>{DOC_EMPTY[await read($, lang)]}</Text>
+      return <Text color={THEME_INK.soft}>{DOC_EMPTY[await read($, lang)]}</Text>
     }
     const words = held.lang
     const status = held.sent === null ? null : <Text bold>{docSentText(words, held.sent)}</Text>
@@ -3551,6 +3608,6 @@ export const register: Register = on => {
     }
     const held = await read($, action)
 
-    return held?.sent == null ? <Text dimColor>{'—'}</Text> : <Text bold>{docSentText(held.lang, held.sent)}</Text>
+    return held?.sent == null ? <Text color={THEME_INK.soft}>{'—'}</Text> : <Text bold>{docSentText(held.lang, held.sent)}</Text>
   })
 }

@@ -9,6 +9,36 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.5 alpha — build 54 — 2026-12-04 06:22 UTC
+
+- Elsa remembers the services she has connected and how: your key, ElevenLabs inside Claude, the
+  YouTube login, the Telegram link. Before, a new project could ask for an ElevenLabs key even
+  though the voice had already been made through ElevenLabs in Claude. Now she says the voice is
+  made the same way as before. If that way is not available now, she says what worked before and
+  what is missing. The list keeps no keys or accounts, and it survives plugin updates.
+- New command `vp connections status` shows the list.
+- When Elsa connects a service (ElevenLabs, YouTube, Pexels, Pixabay, Gemini, OpenAI), her Telegram
+  bot tells you. It gets only the service's name, never keys or accounts.
+- Elsa now creates service keys herself in Chrome (ElevenLabs, Pexels, Pixabay, Gemini, OpenAI).
+  You only sign in to the service. The ElevenLabs key she makes is named "Elsa", never expires and
+  can only do voice, speech recognition, music and reading the voice list. If the Claude extension
+  for Chrome is not installed, Elsa says so and helps you install it. Payments stay your own step.
+- The panel's Settings tab has an «Update notifications» switch: it shows whether macOS notifications
+  about new versions are on and turns them on or off.
+- Elsa offers macOS notifications only after you answered about your video, not right under it.
+- Telegram: "video ready" now arrives when Elsa sends you the video, after her own check. Before,
+  it could arrive while she was still fixing the first version.
+- When Elsa asks how to make the voice, the project now shows as waiting for you, not as in work.
+  The panel says «Выберите, как делаем голос», and Elsa's Telegram bot reminds you if you have not
+  answered for a while. While you choose among the voice samples, the project is still waiting
+  for you. Once you choose and Elsa starts voicing the scenes, it is back in work.
+- Other questions that hold up the work (connecting a service, another choice in the chat) now show
+  as waiting for you too. Elsa marks them with the new command `vp wait`. Only a fixed code is
+  stored, never your words.
+- Every line of Elsa's band and the «👉 ОДНО ДЕЙСТВИЕ» card is now easy to read in light and dark
+  mode. Before, some lines were white or pale grey on the light band: the steps of the card, the
+  current activity and its time.
+
 ## 0.12.4 alpha — build 53 — 2026-12-04 04:49 UTC
 
 - Elsa's Telegram bot now shows the projects you worked on before you linked Telegram, up to the last

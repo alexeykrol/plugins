@@ -2,7 +2,7 @@
 
 # SIMovie — terms of use (closed alpha)
 
-Version: **2026-12-03-alpha2**
+Version: **2026-12-04-alpha3**
 
 Full Terms of Service: https://alexeykrol.com/elsa/terms/ · Privacy Policy:
 https://alexeykrol.com/elsa/privacy/
@@ -87,7 +87,7 @@ rights.
   delete the address. If the Mac is not in touch for 180 days, the address is deleted automatically.
 - **Elsa in Telegram.** If your invitation had your code, after you accept the terms Elsa links with
   her Telegram bot by herself. She tells it that she is installed, when and which version, the number
-  and kind of a project, its stages and their state, the time and sequence number of the message, and
+  and kind of a project, its stages and their state, which services are connected (names only), the time and sequence number of the message, and
   whether to deliver it with or without sound. The bot shows you the plan and sends notifications. Elsa
   does not send your videos, texts, titles, file names, wishes, conversation or install number. To
   unlink: tell Elsa "disconnect Telegram" or send /unlink to the bot.

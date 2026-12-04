@@ -323,13 +323,14 @@ def _document(job: Job, moment: Moment, *, scenario_id: str | None = None, whole
     step = moment.step or (_library_step(inst.step, whole) if inst else None)
     title = scenarios.tree()["lib"][step]["title"] if step else None
     scenario_id, index, total = _map(scenario_id, step)
-    return {
+    from . import waiting
+    return waiting.apply(job.root, {
         "kind": kind, "scenario": scenario_id, "step": step, "title": title,
         "index": index, "total": total, "engine": inst.key if inst else None,
         "state": moment.state, "waiting_for": moment.waiting_for,
         "next": {"action": moment.action, "command": moment.command, "text": moment.text},
         "since": moment.since, "focus": focus, "report": report_path(job),
-    }
+    })
 
 
 def _evidence(job: Job, inst: Instance, entry: dict) -> dict:

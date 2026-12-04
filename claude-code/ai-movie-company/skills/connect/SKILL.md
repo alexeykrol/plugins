@@ -1,6 +1,6 @@
 ---
 name: connect
-description: The editing director walks a newcomer through connecting YouTube one small step at a time — choosing or creating a test channel, then the Google login screens (account choice, "Google hasn't verified this app", permissions) — with a screenshot whenever they hesitate; and through getting their own keys: ElevenLabs (one key for speech recognition, voice and music), stock footage (Pexels, Pixabay) and picture generation (Gemini, OpenAI). Use for "/ai-movie-company:connect", "подключи ютуб", "помоги подключить канал", "не получается войти в Google", "сменить канал", "Access blocked", "где взять файл client_secret", "подключи ElevenLabs", "где взять ключ ElevenLabs", "подключи сток", "нужен ключ Pexels", "ключ для картинок", "подключи генерацию картинок", when an engine command prints NEED_KEY:<service> or BAD_KEY:<service>, when a recording without subtitles or a voice-over / music step needs an ElevenLabs key, or when the guided start reaches a YouTube connection that is not ready.
+description: The editing director walks a newcomer through connecting YouTube one small step at a time — choosing or creating a test channel, then the Google login screens (account choice, "Google hasn't verified this app", permissions) — with a screenshot whenever they hesitate; and connects their own keys herself in the browser (Claude in Chrome; the person only signs in): ElevenLabs (one key for speech recognition, voice and music), stock footage (Pexels, Pixabay) and picture generation (Gemini, OpenAI). Use for "/ai-movie-company:connect", "подключи ютуб", "помоги подключить канал", "не получается войти в Google", "сменить канал", "Access blocked", "где взять файл client_secret", "подключи ElevenLabs", "где взять ключ ElevenLabs", "подключи сток", "нужен ключ Pexels", "ключ для картинок", "подключи генерацию картинок", when an engine command prints NEED_KEY:<service> or BAD_KEY:<service>, when a recording without subtitles or a voice-over / music step needs an ElevenLabs key, or when the guided start reaches a YouTube connection that is not ready.
 ---
 
 # connect — YouTube, one small step at a time
@@ -22,6 +22,17 @@ VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT
 
 Boundaries stand: never open, read, print or copy the client file's contents yourself, never edit
 `config.yaml`; the engine commands below do the file work. Never type passwords for the person.
+
+Every connection that works is remembered in Elsa's registry (`vp connections status --json`
+shows it; no key or account is ever in it). The engine records keys, the YouTube login and the
+Telegram link by itself. A service used through a Claude connector leaves no trace on the Mac:
+after it works, record it with `vp connections note <service> --via connector --ok`. Before
+saying a service is missing, check the registry and say how it was connected before.
+
+When a connection is for a job (a voice, music, a YouTube upload), run
+`vp wait <job> --for service_connect` before the first step. Run `vp wait <job> --clear` when
+the service is connected or the person stops. While the marker is set, the panel and the
+Telegram bot show that the project waits for the person.
 
 ## 0. Where are we — silently
 
@@ -107,6 +118,59 @@ exact path. They can drag the file from Finder to supply its path, or choose it 
 to paste its contents. Run `vp youtube client-install "<path>"` for that file only, then return
 to step 2. Do not send ordinary users to Google Cloud or ask them to download credentials.
 
+# Keys — Elsa makes them herself in the browser; the person only signs in
+
+Owner's rule (2026-12-04): to connect a service with a key (ElevenLabs, Pexels, Pixabay, Gemini,
+OpenAI), the person does one thing only — signs in to the service in the browser (and follows a
+link if needed). Elsa does the rest in that browser: opens the keys page, fills the form, creates
+the key and copies it. Live lesson: a walk-through that told the person to fill ElevenLabs' "Create
+API Key" form by hand (a random name, "Expire After", "Restrict Key", about 17 access rows) left
+them stuck.
+
+## Browser check — first, silently
+
+Before the first word about a key, check whether this session has a browser you can drive:
+- **Claude in Chrome** — tools named `mcp__claude-in-chrome__*`;
+- **the browser built into Claude Desktop** — tools named `mcp__Claude_Browser__*`.
+
+They may be hidden behind one enabling tool (e.g. `enable__mcp__claude-in-chrome`) or deferred:
+search the tool list for "chrome" and "browser", and load or enable them before you decide. Then
+make one harmless call (list tabs or open a blank tab) to see that the browser answers.
+
+- **A browser answers** → "With a browser" below.
+- **No browser** → say it plainly, once: «Сервисы я подключаю сама — через расширение Claude для
+  Chrome (Claude in Chrome). У вас его пока нет, а нужно поставить: тогда от вас понадобится только
+  войти в сервис, остальное сделаю я.» Open the Chrome Web Store (`open
+  "https://chromewebstore.google.com"`) and ask them to find **Claude** by **Anthropic** and press
+  «Установить» (Add to Chrome); then sign in to Claude in the extension. One step per message, the
+  usual form. After it, check the tools again; if they still do not appear, a new Claude window
+  may be needed — that is a risky step: the contract's "Steps that can go wrong" (a button,
+  `vp app restart-claude`, never ⌘Q). Only as an option the person chooses («Сделаю ключ сама,
+  по шагам») use the hand steps of each service below.
+
+## With a browser — what Elsa does, what the person does
+
+1. **The person's one step:** open the service's sign-in page in that browser yourself and say:
+   «Открыла страницу <сервиса>. Войдите в свой аккаунт (или зарегистрируйтесь) — дальше я сама.»
+   Form: **«Вошла»** / **«Не получается»** / **«Пришлю снимок экрана»**. Never type a password,
+   a code from a letter or a card number for them. If the extension asks to allow Claude on this
+   site, that click is theirs too — say what the button is called.
+2. **Elsa, in the browser:** open the keys page, create a key named `Elsa` with the settings
+   given for the service below, press the page's **Copy** button next to the new key, then run
+   `vp keys set <service> --from-clipboard` and `vp keys check <service>`. Say in one line what
+   you are doing while you do it («Создаю ключ «Elsa» с доступом только к голосу, распознаванию и
+   музыке…»).
+3. **The key text:** never read it out, never type it, never put it in a reply, a command line or
+   a note. Once the key is on the page, do not use page-text tools on that page; find the Copy
+   button by its label or a screenshot. If you see the key in a screenshot, do not repeat it.
+4. **Never** delete, rename or change the person's existing keys; never press anything that costs
+   money (plans, billing, top-ups, «Upgrade») — those are the person's own steps, named with the
+   price first.
+5. **The page differs from the description** (other buttons, a new form, an error) → stop, say
+   what you see in two lines and ask one question. Do not guess through a form.
+6. A service the browser cannot reach (blocked, asks for a phone code) → the person does that
+   one screen; then you continue.
+
 ## ElevenLabs key — one key for speech recognition, voice and music
 
 Reached from the `pipeline` skill when an ElevenLabs step has no key (`vp transcribe estimate`
@@ -134,13 +198,29 @@ engine reads it from the clipboard, clears the clipboard and keeps the key on th
 person pastes a key into the chat anyway, do not repeat it, do not use it; say it is safer to
 create a new one later and continue with step 3.
 
-Every step ends with the form **«Готово»** / **«Не получается»** / **«Пришлю снимок экрана»**.
+**With a browser** (the browser check above; the person only signs in):
+
+1. Open `https://elevenlabs.io/app/sign-in` in the browser. The person's one step: «Войдите в
+   ElevenLabs (или зарегистрируйтесь — подойдёт бесплатный тариф). Дальше я сама.» Form:
+   **«Вошла»** / **«Не получается»** / **«Пришлю снимок экрана»**.
+2. Elsa: profile (bottom left) → «API Keys» → «Create API Key». In the form:
+   - Name: `Elsa` (replace the random name, e.g. "Predatory Martial Eagle");
+   - Expire After: `Never`;
+   - Restrict Key: **on**;
+   - Access only for **Text to Speech**, **Speech to Text**, **Music Generation**, and **Voices**
+     = **Read**; every other row stays **No Access**.
+   Then «Create». ElevenLabs shows the full key **only once**, right after creation.
+3. Elsa presses **Copy** next to the new key, then runs `vp keys set elevenlabs --from-clipboard`
+   and step 4 below.
+
+**By hand** — only if there is no browser and the person chose to make the key themselves. Every
+step ends with the form **«Готово»** / **«Не получается»** / **«Пришлю снимок экрана»**.
 
 1. «Откройте elevenlabs.io и войдите (или зарегистрируйтесь — подойдёт бесплатный тариф).»
 2. «Слева внизу — ваш профиль → «API Keys» (Ключи API) → «Create API Key» (Создать ключ). Назовите
-   его, например, «AI Movie Company». Если там есть ограничения доступа — оставьте доступ
-   включённым для: «Text to Speech», «Speech to Text», «Music» и «Voices» (чтение). Нажмите
-   «Create».» (Step snag: **«Такой кнопки нет»** → a screenshot.)
+   его «Elsa», срок (Expire After) — «Never». Включите «Restrict Key» и дайте доступ (Access)
+   только к «Text to Speech», «Speech to Text», «Music Generation» и «Voices» (Read); остальное —
+   «No Access». Нажмите «Create».» (Step snag: **«Такой кнопки нет»** → a screenshot.)
 3. «Ключ показан один раз — нажмите «Copy» (Скопировать) рядом с ним. Сюда ключ не вставляйте —
    я возьму его из буфера обмена сама.» Form: **«Скопировала ключ»** / **«Не получается»** /
    **«Пришлю снимок экрана»**.
@@ -154,13 +234,16 @@ Every step ends with the form **«Готово»** / **«Не получаетс
    `partial` / `not_verified` → look at each result. A denied read may just mean its scope
    is off, not that the key is invalid. Fix a missing permission only if it is needed, or go
    back to the task with what is known. `NOT SAVED: ... does not look like` → the clipboard
-   held something else: repeat step 3 once, then a screenshot.
+   held something else: with a browser, press Copy once more yourself; by hand, repeat step 3
+   once, then a screenshot.
 
 **A permission is off later** — an engine line `BAD_KEY:elevenlabs (no permission: <name>)`
 (the name ElevenLabs gives, e.g. `text_to_speech`, `speech_to_text`, `voices_read`, or one with
 `music` in it): the key works, one access is off. «В настройках ключа ElevenLabs выключен доступ к <голосу / распознаванию / музыке / списку
-голосов>. Откройте «API Keys», нажмите на ключ «AI Movie Company» и включите этот пункт — или
-создайте новый ключ с нужным доступом.» Then steps 3–4 if it is a new key. If the same key was
+голосов>.» With a browser, turn that access on yourself in the key «Elsa» (or «AI Movie Company» on older setups — a key Elsa made; the
+person's other keys stay untouched) and say so. By hand: «Откройте «API Keys», нажмите на ключ
+«Elsa» и включите этот пункт — или создайте новый ключ с нужным доступом.» Then steps 3–4 if it
+is a new key. If the same key was
 edited, a repeat check only verifies its read endpoints, not the permission for the failed
 operation. Paid work still needs the person's approval.
 
@@ -177,6 +260,12 @@ missing: a line starting with `NEED_KEY:pexels`, `NEED_KEY:pixabay` or `NEED_KEY
 offer Gemini first — it is cheaper per picture; OpenAI if they already have an OpenAI account), or
 `BAD_KEY:<service>` when the service refused a stored key.
 
+**With a browser** (the browser check above) the person only signs in; Elsa opens the page,
+fills the form, makes the key named `Elsa` and presses Copy — each service below has a line
+"With a browser". Money stays the person's step: Elsa names the price and opens the billing page,
+the person enters the card. **By hand** (no browser, and the person chose it) — the numbered
+steps.
+
 Same rules as above: one action per message, button words as on the screen, every step ends with
 the form **«Готово»** / **«Не получается»** / **«Пришлю снимок экрана»** (+ the step's own snag), a
 screenshot when they hesitate, warm acknowledgement after each step. The sites change their
@@ -184,7 +273,8 @@ buttons — if the screen differs from your words, ask for a screenshot and guid
 
 ## The key never goes through the chat
 
-- The person **copies** the key on the site (the site's «Copy» button; where there is none —
+- With a browser, **Elsa** presses the site's Copy button; then the same `vp keys set`.
+- By hand, the person **copies** the key on the site (the site's «Copy» button; where there is none —
   select it with the mouse, right click → «Скопировать» / "Copy"; never a key combination) and
   presses **«Скопировал(а)»**. You then run `vp keys set <service> --from-clipboard`: the engine
   reads the clipboard, saves the key and clears the clipboard. You never see, print, repeat or
@@ -210,6 +300,11 @@ buttons — if the screen differs from your words, ask for a screenshot and guid
 
 Say the road once: «Три шага: зарегистрироваться на Pexels, попросить ключ, скопировать. Бесплатно.»
 
+With a browser: open pexels.com/api → the person signs in or joins (their one step) → Elsa
+fills the form (project «Elsa», purpose «Personal video projects», the terms box — say aloud that
+she ticks the site's terms for them; a URL if asked: their YouTube channel, or ask one question)
+→ «Generate API Key» → Copy → `vp keys set pexels --from-clipboard`, `vp keys check pexels`.
+
 1. «Откройте pexels.com/api в браузере и нажмите «Get Started» (Начать). Если Pexels попросит
    войти — «Join» (Регистрация): почта или вход через Google.» Snag option: **«Не вижу кнопку»**.
 2. «Появится короткая анкета «Your API Key» (или «Request API Access»): название проекта — например,
@@ -225,6 +320,11 @@ Done → «Есть! Сток подключён: 200 запросов в час
 ## Pixabay — free stock, a second source (about 3 minutes)
 
 Road: «Два шага: зарегистрироваться на Pixabay и скопировать ключ со страницы для разработчиков.»
+
+With a browser: open pixabay.com → the person signs in or joins (their one step) → Elsa opens
+pixabay.com/api/docs/. The key there has no Copy button: select it (a triple click on the key)
+and copy with the browser's own copy action; never read it from the page text. If that does not
+work, this one copy is the person's step 2 below.
 
 1. «Откройте pixabay.com и нажмите «Join» (Регистрация) справа вверху — почта или вход через
    Google. Если аккаунт уже есть — «Log in».» Snag option: **«Просит подтвердить почту»** → «Откройте
@@ -242,6 +342,10 @@ Before starting, say the money plainly (the contract: effort and money up front)
 картинок у Google нет.» Before any batch, `vp images estimate --n K --aspect …` gives the sum.
 
 Road: «Три шага: войти в Google AI Studio, создать ключ, включить оплату.»
+
+With a browser: open aistudio.google.com → the person signs in (their step) → Elsa: «Get API key»
+→ «Create API key» (the offered project) → Copy → `vp keys set gemini --from-clipboard`,
+`vp keys check gemini`. Billing (step 4) stays the person's: Elsa opens it and names the price.
 
 1. «Откройте aistudio.google.com и войдите своим аккаунтом Google.» (If a welcome window or terms
    appear — «Принять» / «Continue».)
@@ -262,6 +366,11 @@ Money first: «Картинки у OpenAI платные: примерно 3–5
 хватит самой маленькой суммы.»
 
 Road: «Три шага: войти на сайт для разработчиков OpenAI, пополнить счёт, создать ключ.»
+
+With a browser: open platform.openai.com → the person signs in (their step) → the top-up (step
+2) is the person's: Elsa opens the billing page and names the price → Elsa opens
+platform.openai.com/api-keys → «Create new secret key», name `Elsa` → Copy → `vp keys set openai
+--from-clipboard`, `vp keys check openai`.
 
 1. «Откройте platform.openai.com и войдите — тем же аккаунтом, что и в ChatGPT, или создайте
    новый («Sign up»).»

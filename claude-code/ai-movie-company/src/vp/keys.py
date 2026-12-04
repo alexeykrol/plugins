@@ -163,6 +163,8 @@ def save_key(service: str, value: str, home: str | os.PathLike | None = None) ->
         f.write(v + "\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, p)
+    from .connections import remember
+    remember(service, "key", home)   # Elsa's registry of connections; never fails this
     return {"service": service, "stored": str(p), "fingerprint": fingerprint(v)}
 
 
@@ -172,6 +174,9 @@ def forget_key(service: str, home: str | os.PathLike | None = None) -> bool:
         if p is not None and p.is_file():
             p.unlink()
             gone = True
+    if gone:
+        from .connections import forget
+        forget(service, "key", home)   # history kept, marked removed
     return gone
 
 

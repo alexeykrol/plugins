@@ -7,6 +7,7 @@ from pathlib import Path
 from shlex import quote
 
 from . import scenarios, text
+from . import waiting as wait_marker
 from .core import progress
 from .core.errors import VPError
 from .core.io import parse_iso, read_json
@@ -217,7 +218,7 @@ def _inspect(job: Path, version: str | None = None) -> tuple[dict, dict, dict, d
                       "items_at_step": count},
             "report": None,
         }
-        return pos, have, detail, approved
+        return wait_marker.apply(job, pos), have, detail, approved
 
     if not plain_text and not stored:
         return result(state="unknown", action="none", message="No text job is recorded here.")
@@ -279,6 +280,15 @@ def _inspect(job: Path, version: str | None = None) -> tuple[dict, dict, dict, d
             if artifact is not None and artifact.is_file():
                 evidence = artifact
         elif step == "voice":
+            # The person decides how the voice is made (key or connector, which of the samples).
+            # Samples in voice/samples/ are not scene files: the choice among them is still open.
+            # A scene file or the voice approval means she chose and Elsa is voicing.
+            if not voice_files and "voice" not in approved:
+                return result(step, "waiting_person", code="voice_choice",
+                              at=_latest(*text._files(job / "voice" / "samples", text.AUDIO_EXT)),
+                              waiting="The voice choice is waiting for the person.",
+                              message=("Offer how the voice is made and the voice samples; after the "
+                                       f"person's pick run vp voice scenes {j} --voice <voice_id>."))
             if not have["voice"]:
                 return result(step, at=_latest(*voice_files), count=len(voice_files), action="run",
                               command=f"vp voice scenes {j} --voice <voice_id>",

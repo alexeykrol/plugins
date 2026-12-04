@@ -650,6 +650,9 @@ def record_connection(home: Any, ok: bool, problem: str | None) -> None:
         })
     except OSError:
         pass
+    if ok:
+        from ..connections import remember
+        remember("youtube", "oauth", home)   # Elsa's registry of connections; never fails this
 
 
 def read_connection(home: Any) -> dict[str, Any] | None:
@@ -1010,6 +1013,9 @@ def disconnect(cfg: dict[str, Any], revoke: Callable[[str], tuple[bool, str]] | 
                 removed.append(p.name)
         except OSError:
             could_not_delete = True
+    if home and (revoked or removed):
+        from ..connections import forget
+        forget("youtube", "oauth", home)   # history kept, marked removed
     if revoked:
         out("revoked: Google no longer accepts this plugin's access to your YouTube channel")
     elif why == "no saved login":
