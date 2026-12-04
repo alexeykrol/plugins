@@ -9,6 +9,23 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.3 alpha — build 52 — 2026-12-04 03:49 UTC
+
+- The panel has a Projects tab. For each project it shows what is done, where work stopped, what Elsa
+  is waiting for from you, what is left and what else is planned. Continue sends a message about the
+  project to the chat. The panel itself changes nothing in a project.
+- Each project has a short plan for what you want after the main steps. Elsa keeps it up to date. It
+  stays in the project's folder on your computer and is never sent anywhere.
+- Elsa's Telegram bot can show a linked person's project plan. Elsa sends only the project's number and
+  kind and the state of its fixed steps, after the new terms are accepted.
+- New terms (`2026-12-03-alpha2`) describe the plan and notices in Telegram, so Elsa asks to accept them
+  again.
+- If Elsa's Telegram bot does not answer at that moment, a project's start and a ready video are reported
+  the next time Elsa starts.
+- A montage from clips has its steps on the tab too, read from its files.
+- Elsa's help is corrected: she compares CapCut edits of a video made from text; a DaVinci Resolve
+  timeline is available; the Telegram bot takes text only.
+
 ## 0.12.2 alpha — build 50 — 2026-12-04 01:02 UTC
 
 - With a code from the invitation, Elsa connects to her Telegram bot by itself after the terms are

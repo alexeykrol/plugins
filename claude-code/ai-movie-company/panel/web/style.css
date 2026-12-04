@@ -113,7 +113,7 @@ body {
   background: var(--surface);
 }
 
-h2, p { margin: 0; }
+h2, h3, p { margin: 0; }
 
 button, select, textarea {
   font: inherit;
@@ -215,6 +215,25 @@ main { padding: 14px 12px 24px; }
 .feedback { margin-top: 6px; font-size: 0.9rem; color: var(--muted); }
 .feedback:empty { display: none; }
 .error { color: var(--error); }
+
+#projects-retry { margin-top: 8px; }
+#projects-list, #project-phases, #project-todo { margin: 0; padding: 0; list-style: none; }
+#projects-list { display: grid; gap: 6px; max-height: 208px; overflow-y: auto; padding: 3px; }
+.project-row { width: 100%; text-align: start; overflow-wrap: anywhere; }
+.project-row[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.project-row span { display: block; font-weight: 400; font-size: 0.86rem; color: var(--muted); }
+#project { min-width: 0; margin-top: 14px; overflow-wrap: anywhere; }
+#project h2 { font-size: 1.15rem; }
+#project h3 { margin: 16px 0 6px; font-size: 1rem; }
+.project-note { margin-top: 8px; padding: 8px 10px; white-space: pre-line; background: var(--accent-soft); border-radius: 8px; }
+#project-progress { margin-top: 10px; }
+#project-bar { display: block; width: 100%; margin-top: 4px; accent-color: var(--accent); }
+#project-actions { margin-top: 12px; }
+#project-message { width: 100%; margin-top: 6px; padding: 6px 8px; resize: none; }
+#project-phases li, #project-todo li { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); margin-bottom: 5px; }
+#project-phases li[data-status="todo"], #project-todo li[data-status="done"] { color: var(--muted); }
+#project-phases li[data-status="current"], #project-phases li[data-status="waiting"] { font-weight: 700; }
+#project-phases li[data-status="failed"] { color: var(--error); font-weight: 700; }
 
 #looks { min-width: 0; margin: 0; padding: 0; border: 0; }
 #looks legend { padding: 0; margin-bottom: 10px; }

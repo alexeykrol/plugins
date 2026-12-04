@@ -185,6 +185,15 @@ def link_milestone(kind: str, route: str, folder: str | os.PathLike) -> None:
         pass
 
 
+def link_report() -> None:
+    """Let the Telegram link look for changed projects. In the background, and never raises."""
+    try:
+        from .link import spawn_report
+        spawn_report()
+    except Exception:  # noqa: BLE001 - this optional signal cannot stop the job
+        pass
+
+
 def recording_started(job: Any) -> None:
     """Called after the runner commits the first real intake start, not on planning or resume."""
     try:
@@ -256,6 +265,7 @@ def after_recording_step(job: Any, step_id: str, outcome: str) -> bool:
     """Recording route, called by the runner after a step instance ends: when the visual check
     (S5v) of the LAST clip has passed — every item's S5v is done or skipped — the videos are
     ready. A later re-render reports anonymous telemetry again, but does not notify Telegram."""
+    link_report()
     try:
         if step_id != "S5v" or outcome not in _DONE_STATES:
             return False

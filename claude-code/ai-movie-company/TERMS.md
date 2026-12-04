@@ -2,7 +2,7 @@
 
 # SIMovie — terms of use (closed alpha)
 
-Version: **2026-12-03-alpha1**
+Version: **2026-12-03-alpha2**
 
 Full Terms of Service: https://alexeykrol.com/elsa/terms/ · Privacy Policy:
 https://alexeykrol.com/elsa/privacy/
@@ -85,11 +85,12 @@ rights.
   and Elsa news. Apple delivers the notifications. This data does not contain your name, email or
   videos. You can turn notifications off at any time: write "Elsa, turn off notifications", and we
   delete the address. If the Mac is not in touch for 180 days, the address is deleted automatically.
-- **Elsa in Telegram.** If your invitation contained a code, Elsa connects to its Telegram bot by itself
-  after you accept, and tells it that Elsa is installed, when and which version, that you started a
-  project and that a video is ready, with the time and sequence number of the event and the kind of
-  project. Not your videos, texts, titles, file names, conversations or the install ID. Turn it off:
-  tell Elsa "turn off Telegram", or send the bot /unlink.
+- **Elsa in Telegram.** If your invitation had your code, after you accept the terms Elsa links with
+  her Telegram bot by herself. She tells it that she is installed, when and which version, the number
+  and kind of a project, its stages and their state, the time and sequence number of the message, and
+  whether to deliver it with or without sound. The bot shows you the plan and sends notifications. Elsa
+  does not send your videos, texts, titles, file names, wishes, conversation or install number. To
+  unlink: tell Elsa "disconnect Telegram" or send /unlink to the bot.
 - Nothing else: no analytics, no advertising, no hidden recipients. The animation tools' telemetry
   is switched off and their local servers listen on your Mac only (127.0.0.1).
 

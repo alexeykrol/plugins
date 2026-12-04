@@ -318,3 +318,29 @@ def _inspect(job: Path, version: str | None = None) -> tuple[dict, dict, dict, d
 def of(job: Path, *, version: str | None = None) -> dict:
     """Return the selected version's position without changing the job or reading VP_HOME."""
     return _inspect(job, version)[0]
+
+
+def phases(job: Path, current: dict) -> list[dict]:
+    """The route's steps for vp.position.phases. The position walks the route in order and stops
+    at the first missing artifact, so every step before it is complete. An optional step counts
+    only while it is the current one or when its artifact exists."""
+    from . import project_view
+
+    if current["state"] == "unknown" or not current["step"]:
+        return []
+    tree = scenarios.tree()
+    route = next((r for r in tree["scenarios"] if r["id"] == current["scenario"]), None)
+    rows = scenarios.steps_of(route) if route else []
+    ids = [row["id"] for row in rows]
+    if current["step"] not in ids:
+        return []
+    place = ids.index(current["step"])
+    optional = _optional_artifacts(job, text.pick_music(job))
+    out = []
+    for n, row in enumerate(rows):
+        artifact = optional.get(row["id"])
+        if row.get("optional") and n != place and not (artifact and artifact.is_file()):
+            continue
+        status = "done" if n < place or current["state"] == "done" else "todo"
+        out.append({"id": row["id"], "label": dict(tree["lib"][row["id"]]["title"]), "status": status})
+    return project_view.with_status(out, current)

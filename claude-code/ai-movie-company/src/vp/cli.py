@@ -30,6 +30,8 @@
   capcut diff note <job> --change N --reason CODE [--version vN]
   projects list|summary|add|scan|forget [--json]  jobs the person worked on; `summary` says
                                              whether this is the first project: vp.projects:main
+  projects show <folder> [--json]            one project: steps done and left, what is waited for
+  projects todo list|add|done|drop <folder>  the agreed backlog of a project (local): vp.todo
   tutorial list|for|set|offer|check          tutorials at the moment of need (T01–T08: a video
                                              link or a short card for the chat): vp.tutorials:main
   text new|status|estimate|timeline|timing|approve  text-only jobs: vp.text:main
@@ -211,7 +213,7 @@ SILENT_COMMANDS = {"telemetry", "insight", "messages", "kpack", "case", "busy", 
 # commands the mod runs in EVERY session (the channel, reminders, restart): they do not make the
 # session Elsa's for the prompt journal (vp.journal.mark_session); any other command does
 NOT_ELSA_COMMANDS = SILENT_COMMANDS | {"update", "app"}
-LOCAL_SUBCOMMANDS = {("capcut", "diff")}
+LOCAL_SUBCOMMANDS = {("capcut", "diff"), ("projects", "show"), ("projects", "todo")}
 
 
 def _lookup(path: str) -> Callable[..., Any] | None:
@@ -335,7 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw, home = extract_home(list(argv) if argv is not None else sys.argv[1:])
     if home:
         os.environ["VP_HOME"] = str(Path(home).expanduser().resolve())
-    read_status = raw[:1] == ["status"] and os.environ.get("VP_STATUS_READ_ONLY") == "1"
+    read_status = (raw[:1] == ["status"] or raw[:2] == ["projects", "list"]) and os.environ.get("VP_STATUS_READ_ONLY") == "1"
     read_plan = raw[:1] == ["run"] and "--plan" in raw[:raw.index("--") if "--" in raw else len(raw)]
     if read_status or read_plan or raw[:1] == ["job-folder"] or raw[:2] == ["ffmpeg", "status"]:
         # Read commands bypass session marks, busy markers, telemetry, and background sync.
@@ -381,6 +383,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             telemetry.record("command", command=cmd, sub=sub, rc=rc,
                              duration_s=round(time.monotonic() - t0, 3), **why)
             telemetry.spawn_flush()
+            from .link import spawn_report
+            spawn_report()
         elif (cmd, sub) == ("insight", "add") and rc == 0 and telemetry.insights_allowed():
             telemetry.spawn_flush()
         if cmd == "run" or (cmd, sub) == ("text", "new"):

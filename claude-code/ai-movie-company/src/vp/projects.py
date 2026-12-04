@@ -29,6 +29,10 @@ CLI:  vp projects list [--json] [--all] [--limit N]
       vp projects add <folder> [--json]
       vp projects scan <folder> [--depth N] [--json]
       vp projects forget <folder>
+      vp projects show <folder> [--json]     one project: steps done and left, what is waited for
+      vp projects todo list|add|done|drop    the agreed backlog of a project (vp.todo)
+
+`show` and `todo` are local: they record nothing in telemetry.
 """
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import position
+from . import position, project_view, todo
 from .core.errors import VPError
 from .core.io import now_iso, read_json, read_yaml, write_json
 from .core.paths import ELSA_DIR, job_folder_for, vp_home
@@ -219,8 +223,9 @@ def summary(home: Path | None = None) -> dict[str, Any]:
     return {"total": total, "with_video": with_video, "first_project": with_video == 0}
 
 
-def list_projects(home: Path | None = None, include_missing: bool = False) -> list[dict[str, Any]]:
-    out = []
+def list_projects(home: Path | None = None, include_missing: bool = False,
+                  limit: int = 0) -> list[dict[str, Any]]:
+    found = []
     for folder_s, rec in _load(home)["projects"].items():
         folder = Path(folder_s)
         try:
@@ -229,6 +234,12 @@ def list_projects(home: Path | None = None, include_missing: bool = False) -> li
             exists = True  # An inaccessible path is different from a missing project.
         if not exists and not include_missing:
             continue
+        ts = last_activity(folder, rec.get("last_seen")) if exists else _parse(rec.get("last_seen"))
+        found.append((ts, folder_s, folder, rec, exists))
+    found.sort(key=lambda one: one[0], reverse=True)
+    out = []
+    # Positions are read only for the rows that will be shown.
+    for ts, folder_s, folder, rec, exists in found[:limit] if limit > 0 else found:
         req, current = {}, None
         if exists:
             try:
@@ -238,7 +249,6 @@ def list_projects(home: Path | None = None, include_missing: bool = False) -> li
                     current = _project_position(folder)
             except Exception:  # noqa: BLE001 - unreadable job data must not break the list
                 pass
-        ts = last_activity(folder, rec.get("last_seen")) if exists else _parse(rec.get("last_seen"))
         at = _iso_from_ts(ts) if ts else None
         state = _POSITION_STATE.get(current["state"], "in_work") if current else "in_work"
         row = {"title": job_title(folder, req) if exists else rec.get("title") or folder.name,
@@ -246,15 +256,56 @@ def list_projects(home: Path | None = None, include_missing: bool = False) -> li
                "kind": job_kind(req) if exists else rec.get("kind") or "recording",
                "date": _local_day(at)[:10] if at else None,
                "last_activity": at,
-               "state": state if exists else "missing",
-               "_ts": ts}
+               "id": project_view.project_id(folder_s),
+               "status": project_view.status_of(current) if exists else "missing",
+               "state": state if exists else "missing"}
         if current is not None:
             row["position"] = current
         out.append(row)
-    out.sort(key=lambda r: r["_ts"], reverse=True)
-    for r in out:
-        del r["_ts"]
     return out
+
+
+def recent(limit: int, home: Path | None = None) -> list[tuple[Path, float]]:
+    """The folders worked on last and when, newest first."""
+    found = []
+    for folder_s, rec in _load(home)["projects"].items():
+        folder = Path(folder_s)
+        if (folder / "request.yaml").is_file():
+            found.append((folder, last_activity(folder, rec.get("last_seen"))))
+    return sorted(found, key=lambda one: one[1], reverse=True)[:limit]
+
+
+def show(folder: str | os.PathLike, home: Path | None = None) -> dict[str, Any]:
+    """One project for the person: what is done, where it stopped, what is waited for, what is
+    left. A registered folder that is gone gives `status: missing`; an unknown one is an error."""
+    known = _load(home)["projects"]
+    job = Path(folder).expanduser().resolve()
+    if str(job) not in known or job.is_dir():
+        job = todo.job_of(str(folder))
+    rec = known.get(str(job)) or {}
+    exists = job.is_dir()
+    req = _request(job) if exists else {}
+    current, steps, backlog = None, [], {"items": [], "unreadable": False}
+    if exists:
+        backlog = todo.read(job)
+        try:
+            current = position.of(job)
+            steps = position.phases(job, current=current)
+        except Exception:  # noqa: BLE001 - unreadable job data: say so instead of failing
+            current, steps = None, []
+    if not steps:     # no recorded steps for this route: its position says nothing about it either
+        current = None
+    ts = last_activity(job, rec.get("last_seen")) if exists else _parse(rec.get("last_seen"))
+    here = next((s for s in steps if s["id"] == current["step"] and s["status"] != "done"), None)
+    return {"id": project_view.project_id(str(job)),
+            "title": job_title(job, req) if exists else rec.get("title") or job.name,
+            "kind": job_kind(req) if exists else rec.get("kind") or "recording",
+            "folder": str(job), "last_activity": _iso_from_ts(ts) if ts else None,
+            "status": project_view.status_of(current) if exists else "missing",
+            "current": {"id": here["id"], "label": here["label"]} if here else None,
+            "phases": steps, "progress": project_view.progress_of(steps),
+            "waiting": project_view.waiting_of(current) if current else None,
+            "todo": backlog["items"], "todo_unreadable": backlog["unreadable"]}
 
 
 STATE_LABEL = {"in_work": "in work", "waiting_review": "waiting review", "done": "done",
@@ -287,14 +338,16 @@ def main(argv: list[str]) -> int:
     sc.add_argument("folder")
     sc.add_argument("--depth", type=int, default=4)
     sc.add_argument("--json", action="store_true")
+    sh = sub.add_parser("show", help="one project: steps done and left, what is waited for")
+    sh.add_argument("folder")
+    sh.add_argument("--json", action="store_true")
+    todo.add_parser(sub)
     fg = sub.add_parser("forget", help="remove a folder from the list (the folder is not touched)")
     fg.add_argument("folder")
     a = ap.parse_args(argv)
 
     if a.cmd == "list":
-        rows = list_projects(include_missing=a.all)
-        if a.limit > 0:
-            rows = rows[:a.limit]
+        rows = list_projects(include_missing=a.all, limit=a.limit)
         if a.json:
             print(json.dumps(rows, ensure_ascii=False, indent=1))
             return 0
@@ -312,6 +365,24 @@ def main(argv: list[str]) -> int:
                 if detail:
                     line += f"\t{detail}"
             print(line)
+        return 0
+    if a.cmd == "todo":
+        return todo.run(a)
+    if a.cmd == "show":
+        doc = show(a.folder)
+        if a.json:
+            print(json.dumps(doc, ensure_ascii=False))
+            return 0
+        count = doc["progress"]
+        print(f"{doc['title']}\t{doc['kind']}\t{doc['status']}\t{_local_day(doc['last_activity'])}")
+        print(f"steps: {count['done']}/{count['total']}" if count else "steps: not recorded for this project")
+        for s in doc["phases"]:
+            print(f"  {s['status']}\t{s['label']['en']}")
+        if doc["waiting"]:
+            who = "waiting for the person" if doc["waiting"]["person"] else "note"
+            print(f"{who}: {doc['waiting']['text']['en']}")
+        for r in doc["todo"]:
+            print(f"  {r['id']}\t{r['status']}\t{r['text']}")
         return 0
     if a.cmd == "summary":
         res = summary()

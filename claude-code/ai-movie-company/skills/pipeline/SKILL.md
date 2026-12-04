@@ -1,6 +1,6 @@
 ---
 name: pipeline
-description: Drives the AI movie company video pipeline on a job folder (recording + subtitles -> proofread subtitles, fragments reviewed in the chat, rendered reels and long videos, private YouTube drafts opened in the browser, publishing on the user's "ok") — and the text path (a plain text -> brief, storyboard sketches approved in the chat, ElevenLabs voice and music, Remotion animation, render, CapCut project, a new version on every change). Use for "/ai-movie-company:run <job>", "run the video pipeline", "make reels from yesterday's lecture", "прогони видео", "сделай ролики из лекции", "сделай видео из этого текста", "вот текст, сделай ролик", "озвучь и анимируй", or when a job folder with request.yaml or a text job must be processed, reviewed or approved.
+description: Drives the AI movie company video pipeline on a job folder (recording + subtitles -> proofread subtitles, fragments reviewed in the chat, rendered reels and long videos, private YouTube drafts shown in the chat, publishing on the user's "ok") — and the text path (a plain text -> brief, storyboard sketches approved in the chat, ElevenLabs voice and music, Remotion animation, render, CapCut project, a new version on every change). Use for "/ai-movie-company:run <job>", "run the video pipeline", "make reels from yesterday's lecture", "прогони видео", "сделай ролики из лекции", "сделай видео из этого текста", "вот текст, сделай ролик", "озвучь и анимируй", or when a job folder with request.yaml or a text job must be processed, reviewed or approved.
 ---
 
 # pipeline — run a job, pass its gates in the dialog
@@ -352,6 +352,19 @@ Record agreed production decisions that still need work with `vp asks add <job> 
   the full list is in `asks.md` in the job folder.
 - The person never types these commands, and you never mention ids or statuses unless asked.
 
+## The project's plan — what comes after the engine's steps
+
+The person sees this short list in the panel («Проекты»). It holds agreed work beyond the engine's
+own steps («потом ещё трейлер», «к пятнице обложка»), never the steps themselves. Asks stay in
+`vp asks`, in the person's words; the plan is the agreed result in one short line.
+
+- After the brief is agreed, and at the end of each stage, bring it up to date: `vp projects todo
+  add <job> --text "…"`, `vp projects todo done <job> <id>`, `vp projects todo drop <job> <id>`
+  (drop only what the person agreed to drop). `vp projects todo list <job>` shows it.
+- Write every item in the person's language, up to 200 characters, without file paths.
+- Nothing agreed beyond the steps → leave it empty; do not invent items. The list stays on this
+  computer. The person never types these commands.
+
 ## Buttons, not typed words
 
 A question with known answers is a form (AskUserQuestion): the person clicks. Never ask them to
@@ -417,9 +430,11 @@ chat with a large instruction on top and the buttons at the bottom.
 ## Elsa's panel — a window beside the chat (first version, 0.10)
 
 The band button «Открыть панель» and the command `/panel` can open a separate window beside the
-chat. «Кейсы» and «Обучение» show sample cards, and «Настройки» is unavailable.
-«Чат сбоку» is a separate chat and does not write into this dialog. The project's progress and
-decision buttons stay in the main chat.
+chat. «Проекты» shows each project's steps, what is waited for and the plan below, read only; its
+«Продолжить» sends «Эльза, продолжим проект …» to this chat as the person's own message: run
+`vp status` for that folder and go on from there. «Обучение» opens three guides in the browser,
+«Настройки» changes your colour. «Чат сбоку» is a separate chat and does not write into this
+dialog. Live progress and decision buttons stay in the main chat.
 
 - The chat stays the main place. Every question, card and document goes to the chat exactly as
   without the panel; never rely on the panel to show anything.
@@ -596,8 +611,8 @@ the exception — those are hard.
   are different styles.
 - **Render.** You always deliver a finished video you rendered yourself. CapCut (or DaVinci) is
   an option for control and for a person who wants to do the final cut by hand; you never render
-  through CapCut and never drive it on screen. A final file the person rendered there can go on
-  to publishing like yours.
+  through CapCut and never drive it on screen. A file the person rendered there
+  cannot replace yours in the job yet: say so and offer to upload it by hand.
 - **Shortening a long recording.** By the kind of material. A lecture or interview: you cut filler,
   technical pauses and waiting yourself, and ALWAYS show what you cut and why it added no value,
   every piece restorable; when in doubt, keep it. Free talk of several people, a documentary,

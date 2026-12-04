@@ -17,6 +17,7 @@
     </div>
     <div class="header-actions">
       <nav class="tabs" role="tablist" aria-label="Panel sections" data-aria-label-ru="Разделы панели">
+        <button id="tab-projects" type="button" role="tab" aria-controls="projects" aria-selected="false" tabindex="-1" data-text-ru="Проекты">Projects</button>
         <button id="tab-training" type="button" role="tab" aria-controls="training" aria-selected="true" tabindex="0" data-text-ru="Обучение">Training</button>
         <button id="tab-settings" type="button" role="tab" aria-controls="settings" aria-selected="false" tabindex="-1" data-text-ru="Настройки">Settings</button>
         <button id="tab-side" type="button" role="tab" aria-controls="side" aria-selected="false" tabindex="-1" data-text-ru="Чат сбоку">Side Chat</button>
@@ -26,6 +27,37 @@
   </header>
 
   <main>
+    <section id="projects" role="tabpanel" aria-labelledby="tab-projects" tabindex="0" hidden>
+      <p id="projects-status" class="feedback" role="status"></p>
+      <button id="projects-retry" class="quiet" type="button" data-text-ru="Повторить" hidden>Try again</button>
+      <div id="projects-body" hidden>
+        <ul id="projects-list" aria-label="Your projects" data-aria-label-ru="Ваши проекты"></ul>
+        <article id="project" aria-labelledby="project-title" hidden>
+          <h2 id="project-title"></h2>
+          <p id="project-meta" class="feedback"></p>
+          <p id="project-waiting" class="project-note" hidden></p>
+          <div id="project-progress" hidden>
+            <p id="project-count"></p>
+            <progress id="project-bar" aria-labelledby="project-count"></progress>
+          </div>
+          <div id="project-actions">
+            <button id="project-continue" class="primary" type="button" data-text-ru="Продолжить">Continue</button>
+            <p id="project-said" class="feedback" role="status" hidden></p>
+            <textarea id="project-message" rows="3" readonly aria-label="Message for the chat" data-aria-label-ru="Сообщение для чата" hidden></textarea>
+          </div>
+          <section id="project-steps" hidden>
+            <h3 data-text-ru="Шаги">Steps</h3>
+            <ol id="project-phases"></ol>
+          </section>
+          <section>
+            <h3 data-text-ru="Что ещё запланировано">Also planned</h3>
+            <p id="project-todo-note" class="feedback"></p>
+            <ul id="project-todo"></ul>
+          </section>
+        </article>
+      </div>
+    </section>
+
     <section id="training" role="tabpanel" aria-labelledby="tab-training" tabindex="0">
       <p class="training-note" data-text-ru="Страницы откроются в браузере.">These guides open in your browser.</p>
       <div class="training-grid">

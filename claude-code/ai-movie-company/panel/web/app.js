@@ -23,6 +23,19 @@
       chooseChat: 'Choose a chat or start a new one.', emptyHistory: 'No chats yet.',
       noChat: 'No chat selected', untitled: 'Untitled', current: 'Current chat', newChat: 'New chat',
       connectFailed: 'Could not connect to the chat.', actionFailed: 'Could not complete the action.',
+      loadingProjects: 'Loading projects…', noProjects: 'No projects yet. Start one with Elsa in the chat.',
+      projectsFailed: 'Could not read your projects.', projectFailed: 'Could not read this project.',
+      projectsOffline: 'The panel lost its connection to the chat. What you see may be out of date.',
+      recording: 'Recording', text: 'Text', s_work: 'in work', s_waiting: 'waiting for you', s_failed: 'stopped by an error',
+      s_done: 'done', s_missing: 'folder not found', s_unknown: 'no steps recorded', untitledProject: 'Untitled project',
+      missingNote: 'The folder is not there. It was moved or deleted, or its disk is not connected.',
+      unknownNote: 'Elsa does not record steps for this project. Ask her in the chat.',
+      stopped: 'Now: ', waitsYou: 'Waiting for you: ', steps: (done, total) => `Done: ${done} of ${total}`,
+      p_done: 'done', p_current: 'now', p_waiting: 'waiting for you', p_todo: 'left', p_failed: 'error',
+      noTodo: 'Nothing yet. Tell Elsa what you want to do later.', todoBad: 'Part of this list could not be read.',
+      sending: 'Sending to the chat…', sent: 'Sent to the chat. Elsa will answer there.',
+      notSent: 'Could not send it. Copy this text into the chat:',
+      unsure: 'No answer yet. If the message is not in the chat, copy this text there:',
       user: 'You', assistant: 'Elsa', system: 'System', error: 'Error', message: 'Message',
     },
     ru: {
@@ -30,6 +43,19 @@
       chooseChat: 'Выберите чат или начните новый.', emptyHistory: 'Чатов пока нет.',
       noChat: 'Чат не выбран', untitled: 'Без названия', current: 'Текущий чат', newChat: 'Новый разговор',
       connectFailed: 'Не удалось подключиться к чату.', actionFailed: 'Не удалось выполнить действие.',
+      loadingProjects: 'Загружаем проекты…', noProjects: 'Проектов пока нет. Начните первый с Эльзой в чате.',
+      projectsFailed: 'Не удалось прочитать проекты.', projectFailed: 'Не удалось прочитать этот проект.',
+      projectsOffline: 'Панель потеряла связь с чатом. Данные могли устареть.',
+      recording: 'Запись', text: 'Текст', s_work: 'в работе', s_waiting: 'ждёт вас', s_failed: 'остановлен ошибкой',
+      s_done: 'готов', s_missing: 'папка не найдена', s_unknown: 'шаги не записаны', untitledProject: 'Проект без названия',
+      missingNote: 'Папки нет на месте. Её перенесли или удалили, или диск не подключён.',
+      unknownNote: 'Для этого проекта Эльза не записывает шаги. Спросите её в чате.',
+      stopped: 'Сейчас: ', waitsYou: 'Ждём от вас: ', steps: (done, total) => `Готово: ${done} из ${total}`,
+      p_done: 'готово', p_current: 'сейчас', p_waiting: 'ждёт вас', p_todo: 'осталось', p_failed: 'ошибка',
+      noTodo: 'Пока пусто. Скажите Эльзе, что сделать потом.', todoBad: 'Часть этого списка не удалось прочитать.',
+      sending: 'Отправляем в чат…', sent: 'Отправлено в чат. Эльза ответит там.',
+      notSent: 'Не удалось отправить. Скопируйте этот текст в чат:',
+      unsure: 'Ответа пока нет. Если сообщения нет в чате, скопируйте туда этот текст:',
       user: 'Вы', assistant: 'Эльза', system: 'Система', error: 'Ошибка', message: 'Сообщение',
     },
   };
@@ -131,7 +157,193 @@
     for (const item of log.children) item.querySelector('.message-role').textContent = roleLabel(item.dataset.role);
     renderChatError();
     syncSideControls();
+    renderProjects();
   }
+
+  // ---- Projects: the engine's state, read only. Every text goes in through textContent.
+  const PROJECT_WAIT_MS = 25_000;
+  const projectStatuses = ['work', 'waiting', 'failed', 'done', 'missing', 'unknown'];
+  const marks = {done: '✓', current: '▸', waiting: '◆', todo: '○', failed: '!'};
+  const projectId = value => /^[0-9a-f]{16}$/.test(str(value)) ? value : '';
+  let projects = null;            // the last good {rows, selected, detail}
+  let projectsState = 'loading';  // loading | ready | error
+  let projectsOffline = false;
+  let watching = false;
+  let wanted = '';                // chosen here, not confirmed by an answer yet
+  let projectsTimer = 0;
+  let said = null;                // {id, key}
+  let saidTimer = 0;
+
+  function watchProjects() {
+    watching = true;
+    clearTimeout(projectsTimer);
+    const id = wanted || projects?.selected;
+    if (!post({op: 'projects', action: 'watch', ...(id ? {id} : {})})) {
+      projectsState = 'error';
+    } else {
+      if (projectsState === 'error') projectsState = projects ? 'ready' : 'loading';
+      projectsTimer = setTimeout(() => {
+        if (projects && !wanted) return;
+        wanted = '';
+        projectsState = 'error';
+        renderProjects();
+      }, PROJECT_WAIT_MS);
+    }
+    renderProjects();
+  }
+
+  // Nothing is read while the tab is closed or the window cannot be seen.
+  function syncProjectsWatch() {
+    const open = !byId('projects').hidden && document.visibilityState !== 'hidden';
+    if (open && !watching) watchProjects();
+    else if (!open && watching) {
+      watching = false;
+      clearTimeout(projectsTimer);
+      post({op: 'projects', action: 'stop'});
+    }
+  }
+
+  function setSaid(id, key) {
+    clearTimeout(saidTimer);
+    said = {id, key};
+    if (key === 'sending') saidTimer = setTimeout(() => setSaid(id, 'unsure'), 12_000);
+    renderProjects();
+  }
+
+  const inWords = value => value && typeof value === 'object' ? str(value[language]) : '';
+  const statusWord = status => t('s_' + (projectStatuses.includes(status) ? status : 'unknown'));
+
+  function dayOf(value) {
+    const date = new Date(str(value));
+    return Number.isNaN(date.getTime()) ? '' :
+      date.toLocaleString(language, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+  }
+
+  function markedItem(status, mark, label, spoken) {
+    const item = document.createElement('li');
+    item.dataset.status = status;
+    const sign = document.createElement('span');
+    sign.textContent = mark;
+    sign.setAttribute('aria-hidden', 'true');
+    const body = document.createElement('span');
+    body.textContent = label;
+    const aloud = document.createElement('span');
+    aloud.className = 'sr-only';
+    aloud.textContent = ` (${spoken})`;
+    body.append(aloud);
+    item.append(sign, body);
+    return item;
+  }
+
+  function renderRows(rows, selected) {
+    const rowList = byId('projects-list');
+    const key = JSON.stringify([language, rows, selected]);
+    if (rowList.dataset.key === key) return;
+    const focused = projectId(document.activeElement?.dataset?.project);
+    rowList.replaceChildren(...rows.map(row => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'project-row';
+      button.dataset.project = row.id;
+      button.setAttribute('aria-pressed', String(row.id === selected));
+      button.textContent = str(row.title) || t('untitledProject');
+      const note = document.createElement('span');
+      note.textContent = [statusWord(row.status), dayOf(row.date)].filter(Boolean).join(' · ');
+      button.append(note);
+      button.addEventListener('click', () => {
+        if (row.id === (wanted || projects?.selected)) return;
+        wanted = row.id;
+        watchProjects();
+      });
+      item.append(button);
+      return item;
+    }));
+    rowList.dataset.key = key;
+    if (focused) rowList.querySelector(`[data-project="${focused}"]`)?.focus({preventScroll: true});
+  }
+
+  function renderDetail(detail) {
+    byId('project').hidden = !detail;
+    if (!detail) return;
+    const missing = detail.status === 'missing';
+    const phases = Array.isArray(detail.phases) ? detail.phases.filter(one => one && typeof one === 'object') : [];
+    const todo = Array.isArray(detail.todo) ? detail.todo.filter(one => one && str(one.text)) : [];
+    showText(byId('project-title'), str(detail.title) || t('untitledProject'));
+    showText(byId('project-meta'), [t(detail.kind === 'text' ? 'text' : 'recording'), statusWord(detail.status),
+      dayOf(detail.date)].filter(Boolean).join(' · '));
+    const wait = inWords(detail.waiting?.text);
+    const now = inWords(detail.current);
+    showText(byId('project-waiting'), missing ? t('missingNote') : !phases.length ? t('unknownNote') :
+      [now && t('stopped') + now, wait && (detail.waiting.person === true ? t('waitsYou') + wait : wait)]
+        .filter(Boolean).join('\n'));
+    byId('project-progress').hidden = !phases.length;
+    byId('project-steps').hidden = !phases.length;
+    const done = phases.filter(one => one.status === 'done').length;
+    showText(byId('project-count'), t('steps')(done, phases.length));
+    byId('project-bar').max = Math.max(1, phases.length);
+    byId('project-bar').value = done;
+    byId('project-phases').replaceChildren(...phases.map(one => {
+      const status = Object.hasOwn(marks, str(one.status)) ? one.status : 'todo';
+      return markedItem(status, marks[status], inWords(one.label), t('p_' + status));
+    }));
+    byId('project-todo').replaceChildren(...todo.map(one => one.done === true ?
+      markedItem('done', marks.done, str(one.text), t('p_done')) :
+      markedItem('todo', marks.todo, str(one.text), t('p_todo'))));
+    showText(byId('project-todo-note'), detail.todoUnreadable === true ? t('todoBad') : todo.length ? '' : t('noTodo'));
+
+    const state = said?.id === detail.id ? said.key : '';
+    byId('project-actions').hidden = missing;
+    byId('project-continue').disabled = projectsOffline || said?.key === 'sending';
+    showText(byId('project-said'), state ? t(state) : '');
+    const message = byId('project-message');
+    message.hidden = state !== 'notSent' && state !== 'unsure';
+    if (message.value !== str(detail.message)) message.value = str(detail.message);
+  }
+
+  function renderProjects() {
+    const rows = projects?.rows ?? [];
+    const failed = projectsState === 'error';
+    const loading = projectsState === 'loading' || Boolean(wanted);
+    const status = failed ? 'projectsFailed' : projectsOffline ? 'projectsOffline' : loading ? 'loadingProjects' :
+      !rows.length ? 'noProjects' : !projects.detail ? 'projectFailed' : '';
+    showText(byId('projects-status'), status ? t(status) : '');
+    byId('projects-retry').hidden = !['projectsFailed', 'projectsOffline', 'projectFailed'].includes(status);
+    byId('projects-body').hidden = !rows.length;
+    renderRows(rows, wanted || projects?.selected || '');
+    renderDetail(wanted ? null : projects?.detail ?? null);
+  }
+
+  function receiveProjects(message) {
+    if (message.status === 'continue') {
+      if (said && said.id === message.id) setSaid(said.id, message.ok === true ? 'sent' : 'notSent');
+      return;
+    }
+    projectsOffline = false;
+    if (message.status === 'ready' && Array.isArray(message.rows)) {
+      const rows = message.rows.filter(row => row && projectId(row.id));
+      const selected = projectId(message.selected);
+      // An answer to an older choice: the one the person wants is still coming.
+      if (wanted && wanted !== selected && rows.some(row => row.id === wanted)) return;
+      const detail = message.detail && message.detail.id === selected ? message.detail : null;
+      projects = {rows, selected, detail};
+      projectsState = 'ready';
+    } else {
+      projectsState = 'error';
+    }
+    wanted = '';
+    clearTimeout(projectsTimer);
+    renderProjects();
+  }
+
+  byId('projects-retry').addEventListener('click', watchProjects);
+  byId('project-continue').addEventListener('click', () => {
+    const id = projects?.detail?.id;
+    if (!id) return;
+    setSaid(id, post({op: 'projects', action: 'continue', id}) ? 'sending' : 'notSent');
+  });
+  byId('project-message').addEventListener('focus', event => event.target.select());
+  document.addEventListener('visibilitychange', syncProjectsWatch);
 
   function chatOption(key, value, project = '') {
     const option = new Option(t(key) + project, value);
@@ -149,6 +361,7 @@
     }
     document.body.classList.toggle('side-open', tab.id === 'tab-side');
     if (focus) tab.focus();
+    syncProjectsWatch();
     if (tab.id === 'tab-side') {
       fitComposer();
       if (scrollOnShow) {
@@ -330,7 +543,17 @@
     if (message.op === 'state') {
       setLanguage(message.lang);
       setLook(message.look, message.lookControls === true);
-    } else if (message.op === 'disconnected') setLook();
+      if (projectsOffline) {
+        projectsOffline = false;
+        watching = false;
+        syncProjectsWatch();
+        renderProjects();
+      }
+    } else if (message.op === 'disconnected') {
+      setLook();
+      projectsOffline = true;
+      renderProjects();
+    } else if (message.op === 'projects') receiveProjects(message);
     else if (message.op === 'preferences' && typeof message.alwaysOnTop === 'boolean') setPinned(message.alwaysOnTop);
     else if (message.op === 'side') renderSide(message);
   };

@@ -1,4 +1,4 @@
-"""Telegram pairing and closed milestone delivery, without telemetry identity or project content."""
+"""Telegram pairing, closed milestones and project states, without telemetry identity or project content."""
 from __future__ import annotations
 
 import argparse
@@ -26,11 +26,21 @@ from .core.paths import vp_home
 DEFAULT_URL = "https://aikrol.questtales.com/elsa-bot/api/v1"
 REDEEM_LOCK = ".link-redeem.lock"
 DEFERRED_LOCK = ".link-deferred.lock"
+REPORT_LOCK = ".link-report.lock"
+REPORT_WANTED = ".link-report.wanted"
 CODE_RE = re.compile(r"[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}")
 # The last base64url character of exactly 32 bytes has two zero padding bits.
 KEY_RE = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
 KINDS = frozenset({"project_started", "video_ready"})
 ROUTES = frozenset({"recording", "text"})
+# The state of one project, sent whole every time: the latest one replaces the earlier ones.
+STATE_KIND = "project_state"
+STATES = frozenset({"work", "waiting", "failed", "done"})
+STEP_STATES = frozenset({"todo", "current", "waiting", "failed", "done"})
+MAX_PROJECTS = 200      # local numbers kept per link
+REPORT_LIMIT = 10       # the most recent projects looked at per report
+RETRY_S = 120           # an unconfirmed state is not sent again sooner
+QUIET_HOURS = (22, 9)   # local time: the bot delivers without sound
 TIMEOUT = 5.0  # callers are detached workers, or the person is waiting for this answer
 QUIET_REVOKE_TIMEOUT = 1.0
 BACKOFF = (0.15, 0.35)
@@ -397,36 +407,127 @@ def emit(kind: str, route: str, job_path: str | Path) -> bool:
         return False  # Never fail an engine command or expose link state.
 
 
-def _deliver(body: dict[str, Any], generation: str) -> None:
+def spawn_report() -> None:
+    """Send the states of changed projects in the background. Nothing without a link."""
+    try:
+        if _is_key(_read().get("link_key")) and _accepted():
+            _spawn_worker(["--report"])
+    except Exception:
+        pass  # This optional signal cannot stop the work.
+
+
+def _snapshot(folder: Path) -> dict[str, Any] | None:
+    """The closed state of a project: its kind, its steps by id and their states. No title, text,
+    path or wish of the person can be in it: every value is from a fixed list."""
+    from . import position, position_montage, project_view, runsignal, scenarios
+    try:
+        current = position.of(folder)
+        steps = position.phases(folder, current=current)
+        state = project_view.status_of(current)
+        route = "montage" if position_montage.is_montage(folder) else runsignal.route_of(folder)
+    except Exception:
+        return None
+    known = scenarios.tree()["lib"]
+    rows = [[s["id"], s["status"]] for s in steps if s["id"] in known and s["status"] in STEP_STATES]
+    if state not in STATES or not rows or len(rows) != len(steps):
+        return None
+    return {"route": route, "state": state, "steps": rows}
+
+
+def _quiet_now() -> bool:
+    hour = time.localtime().tm_hour
+    return hour >= QUIET_HOURS[0] or hour < QUIET_HOURS[1]
+
+
+def _report_one(folder: Path, active_at: float) -> None:
+    doc = _read()
+    key, linked = doc.get("link_key"), doc.get("linked_at")
+    if not _is_key(key) or not _accepted():
+        return
+    ident = hashlib.sha256(os.fsencode(folder.resolve())).hexdigest()
+    known = doc.get("projects", {}).get(ident)
+    # Projects finished with before the link stay unknown to the bot.
+    if known is None and (not linked or active_at < parse_iso(linked).timestamp()):
+        return
+    snap = _snapshot(folder)
+    if snap is None:
+        return
+    digest = hashlib.sha256(json.dumps(snap, sort_keys=True).encode("ascii")).hexdigest()
+    with _lock():
+        doc = _read()
+        rows = doc.setdefault("projects", {})
+        row = rows.get(ident)
+        if doc.get("link_key") != key or (row is None and len(rows) >= MAX_PROJECTS):
+            return
+        if row and (row.get("sent") == digest or (row.get("tried") == digest
+                                                  and 0 <= time.time() - row.get("at", 0) < RETRY_S)):
+            return
+        seq = doc.get("seq")
+        if type(seq) is not int or seq < 0:
+            return
+        row = row or {"n": max((r["n"] for r in rows.values()), default=0) + 1}
+        rows[ident] = {**row, "tried": digest, "at": time.time()}
+        doc["seq"] = seq + 1
+        _save(doc)
+    body = {"kind": STATE_KIND, "project": row["n"], **snap, "seq": seq + 1, "at": _utc(now_iso()),
+            "silent": _quiet_now()}
+    status = _deliver(body, _generation(key))
+    # A refused state is not repeated either: the next change sends a new one.
+    if status in (200, 400, 422):
+        with _lock():
+            doc = _read()
+            if doc.get("link_key") == key and ident in doc.get("projects", {}):
+                doc["projects"][ident]["sent"] = digest
+                _save(doc)
+
+
+def _report() -> None:
+    """One reporter at a time. A change during a report makes it look once more."""
+    wanted = vp_home() / REPORT_WANTED
+    try:
+        if not _is_key(_read().get("link_key")) or not _accepted():
+            return
+        wanted.touch(mode=0o600)
+        while wanted.exists():
+            with _lock(REPORT_LOCK, blocking=False):
+                wanted.unlink(missing_ok=True)
+                from . import projects
+                for folder, at in projects.recent(REPORT_LIMIT):
+                    _report_one(folder, at)
+    except Exception:
+        pass  # Another reporter is working, or local state could not be read.
+
+
+def _deliver(body: dict[str, Any], generation: str) -> int:
+    """The last answer of the bot (0: none, or the link is no longer this one)."""
+    status = 0
     for attempt in range(len(BACKOFF) + 1):
         if attempt:
             time.sleep(BACKOFF[attempt - 1])
         if not _accepted():
-            return
+            return 0
         with _lock():
             # Admit each attempt against the current state. Off does not wait for admitted HTTP.
             doc = _read()
             key = doc.get("link_key")
             if not _is_key(key) or _generation(key) != generation or key in doc.get("revoking", []):
-                return
+                return 0
         status, _ = _post("/events", body, key)
         if 0 < status < 500:
             with _lock():
                 doc = _read()
                 if doc.get("link_key") != key:
-                    return
+                    return 0
                 if status == 401:
                     _save(_off_state(doc, notify=True))
-                    return
+                    return status
+                if body["kind"] == STATE_KIND:
+                    return status       # never deferred: a later report sends the then current state
                 deferred = doc.get("deferred_events", {})
                 seq = str(body["seq"])
-                if status == 429:
-                    # Retry on a later session start, using the same idempotent sequence and payload.
-                    if seq not in deferred:
-                        deferred[seq] = body
-                        doc["deferred_events"] = deferred
-                        _save(doc)
-                    return
+                if status in (404, 429):      # over the limit, or the link is off at the bot
+                    _defer(doc, body)
+                    return status
                 changed = deferred.pop(seq, None) is not None
                 if not deferred:
                     doc.pop("deferred_events", None)
@@ -435,7 +536,22 @@ def _deliver(body: dict[str, Any], generation: str) -> None:
                     changed = True
                 if changed:
                     _save(doc)
-            return
+            return status
+    if body["kind"] != STATE_KIND:            # no answer: a restart of the bot must not lose a milestone
+        with _lock():
+            doc = _read()
+            key = doc.get("link_key")
+            if _is_key(key) and _generation(key) == generation and key not in doc.get("revoking", []):
+                _defer(doc, body)
+    return status
+
+
+def _defer(doc: dict[str, Any], body: dict[str, Any]) -> None:
+    """Caller holds the state lock. Retry on a later session start, with the same sequence and payload."""
+    deferred = doc.setdefault("deferred_events", {})
+    if str(body["seq"]) not in deferred:
+        deferred[str(body["seq"])] = body
+        _save(doc)
 
 
 def _worker() -> None:
@@ -516,5 +632,9 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     if sys.argv[1:] == ["--pending-invite"]:
         _redeem_pending()
+    elif sys.argv[1:] == ["report"]:      # run by the plugin when a turn ends
+        spawn_report()
+    elif sys.argv[1:] == ["--report"]:
+        _report()
     elif not sys.argv[1:]:
         _worker()

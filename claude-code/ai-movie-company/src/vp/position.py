@@ -367,7 +367,7 @@ def _item_focus(items: list[str] | None, selected: str | None, current: Instance
 
 
 def of(job: Path, *, item: str | None = None, version: str | None = None) -> dict:
-    """Return one recording or text position from the available local evidence."""
+    """Return one recording, text or montage position from the available local evidence."""
     job = Job(job)
     if runsignal.route_of(job.root) == "text":
         try:
@@ -377,6 +377,9 @@ def of(job: Path, *, item: str | None = None, version: str | None = None) -> dic
                              _command("text status", job))
             return _document(job, unknown, kind="text")
         return position_text.of(job.root, version=version)
+    from . import position_montage
+    if position_montage.is_montage(job.root):
+        return position_montage.of(job.root)
 
     history = Status(job).history()
     last, errors = {}, {}
@@ -449,6 +452,63 @@ def of(job: Path, *, item: str | None = None, version: str | None = None) -> dic
 
     focus = _item_focus(items, item, moment.instance, pending, live, whole)
     return _document(job, moment, scenario_id=_scenario(job, last), whole=whole, focus=focus)
+
+
+def phases(job: Path, *, current: dict | None = None) -> list[dict]:
+    """The route's steps in order, each {id, label, status}; [] when the engine keeps no evidence
+    for the route (some routes are led in the dialog only), so nothing can be claimed."""
+    from . import project_view
+
+    job = Job(job)
+    current = of(job.root) if current is None else current
+    if runsignal.route_of(job.root) == "text":
+        from . import position_text
+        return position_text.phases(job.root, current)
+    from . import position_montage
+    if position_montage.is_montage(job.root):
+        return position_montage.phases(current)
+    route = next((s for s in scenarios.scenario_list() if s["id"] == current["scenario"]), None)
+    if not route or current["state"] == "unknown":
+        return []
+
+    items = job.items()
+    last = {Instance(e["stage"], e.get("item")): e for e in Status(job).history()}
+    fragments = read_yaml(job.fragments_yaml, default={}) or {}
+    selection = read_manifest(job, "S3a") or {}
+    whole = ((fragments.get("whole_recording") or {}).get("kind") or
+             (selection.get("config") or {}).get("whole_recording")) in ("full", "reel")
+    instances: dict[str, list[Instance]] = {}
+    unplanned = set()                       # library steps whose item instances are not known yet
+    for step in GRAPH:
+        name = _library_step(step, whole)
+        instances.setdefault(name, [])
+        if items is None and _GRAPH.needs_items(step):
+            unplanned.add(name)
+    for inst in _GRAPH.instances(items):
+        instances[_library_step(inst.step, whole)].append(inst)
+
+    folded = set(_crosswalk()["engine"].values()) - instances.keys() if whole else set()
+    labels = scenarios.tree()["lib"]
+    out = []
+    for row in scenarios.steps_of(route):
+        step = row["id"]
+        if step in folded:
+            continue
+        if step == "transcribe":            # not an engine step: its evidence is the subtitles
+            states = ["done" if job.source_srt.is_file() else None]
+        elif step in instances:
+            states = [_evidence(job, i, last.get(i, {})).get("state") for i in instances[step]]
+        elif row.get("optional"):
+            continue
+        else:
+            return []
+        known = bool(states) and step not in unplanned
+        if row.get("optional") and known and all(s == "skipped" for s in states):
+            continue
+        status = ("done" if current["state"] == "done" or (known and all(s in _COMPLETE for s in states))
+                  else "failed" if any(s in ("failed", "abandoned") for s in states) else "todo")
+        out.append({"id": step, "label": dict(labels[step]["title"]), "status": status})
+    return project_view.with_status(out, current)
 
 
 def describe(position: dict) -> str:

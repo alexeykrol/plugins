@@ -2,6 +2,8 @@
 import type { EngineInterface, Timer } from 'claude-code'
 import { isLook } from './persona'
 import type { LookId } from './persona'
+import { projectsFeed } from './panel-projects'
+import type { ProjectsFeed, ProjectsHost } from './panel-projects'
 
 export type PanelCard = {
   title: string
@@ -64,6 +66,7 @@ type Connection = {
   last?: string
   shown?: { key: string; revision: number }
   answers: Set<string>
+  projects?: ProjectsFeed
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -109,6 +112,7 @@ async function post($: EngineInterface, conn: Connection, body: object): Promise
 function disconnect($: EngineInterface, conn: Connection): void {
   if (active === conn) {
     conn.healthy = false
+    conn.projects?.stop()
     void post($, conn, { op: 'disconnected' })
     conn.shown = undefined
     unavailable($)
@@ -230,6 +234,8 @@ function line($: EngineInterface, conn: Connection, text: string): void {
     void press($, conn, event.id, event.revision).catch(() => undefined)
   } else if (event.event === 'look' && isLook(event.look) && active === conn && conn.healthy) {
     void conn.chooseLook(event.look).catch(() => undefined)
+  } else if (event.event === 'projects' && active === conn && conn.healthy) {
+    conn.projects?.event(event)
   } else if (event.event === 'ask' && typeof event.chat === 'string' && /^[\da-f-]{36}$/i.test(event.chat)) {
     void sideChat($, conn, event.chat, event.messages)
   }
@@ -293,6 +299,7 @@ async function run($: EngineInterface, conn: Connection): Promise<void> {
     unavailable($)
   } finally {
     conn.startup?.cancel()
+    conn.projects?.stop()
     if (active === conn) {
       active = undefined
     }
@@ -316,7 +323,8 @@ async function focus($: EngineInterface, conn: Connection): Promise<void> {
   }
 }
 
-export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>, chooseLook: Connection['chooseLook'], explicit = false): void {
+export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>, chooseLook: Connection['chooseLook'],
+  projects: ProjectsHost, explicit = false): void {
   if (active !== undefined) {
     if (explicit) {
       if (active.socket === undefined) {
@@ -335,6 +343,7 @@ export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>
     viewOf, chooseLook, healthy: false, sending: false, dirty: false, focusing: false, focusOnReady: explicit, answers: new Set(),
   }
 
+  conn.projects = projectsFeed($, body => post($, conn, body), projects)
   active = conn
   void run($, conn)
 }

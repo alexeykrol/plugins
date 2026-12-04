@@ -213,6 +213,7 @@ const SWEEP_MS = 700
 /** Status is sampled on the band clock, immediately on a job or activity change. */
 const POSITION_MS = 10_000
 const POSITION_TIMEOUT_MS = 3000
+const PROJECTS_TIMEOUT_MS = 10_000
 const POSITION_MAX_MS = 120_000
 const POSITION_UNCHANGED_READS = 3
 const POSITION_BACKOFF_FACTOR = 2
@@ -607,7 +608,48 @@ function chooseLook($: EngineInterface, look: LookId): Promise<void> {
 }
 
 function openPanel($: EngineInterface, explicit = false): void {
-  panelOpen($, () => panelProject($), look => chooseLook($, look), explicit)
+  panelOpen($, () => panelProject($), look => chooseLook($, look), {
+    read: args => readProjects($, args),
+    say: text => sayFromPanel($, text),
+    lang: () => read($, lang),
+  }, explicit)
+}
+
+/** The projects of the panel's tab, read the quiet way the position is read. */
+async function readProjects($: EngineInterface, args: readonly string[]): Promise<unknown> {
+  const python = await statusPython($).catch(() => undefined)
+
+  if (python === undefined) {
+    return undefined
+  }
+  const asked = await $.process.run(['/usr/bin/env', 'VP_STATUS_READ_ONLY=1', `PYTHONPATH=${$.plugin.root}/src`,
+    python, '-B', '-m', 'vp', 'projects', ...args], { timeoutMs: PROJECTS_TIMEOUT_MS })
+
+  if (asked.exitCode !== 0 || asked.isStdoutTruncated) {
+    throw new Error('The projects could not be read')
+  }
+
+  return JSON.parse(asked.stdout)
+}
+
+/** After Elsa's turn: changed project states go to the linked Telegram bot, in the background. */
+async function reportProjects($: EngineInterface): Promise<void> {
+  const python = await statusPython($)
+
+  if (python !== undefined) {
+    await $.process.run(['/usr/bin/env', `PYTHONPATH=${$.plugin.root}/src`, python, '-B', '-m', 'vp.link', 'report'],
+      { timeoutMs: POSITION_TIMEOUT_MS })
+  }
+}
+
+/** The panel's Continue button: Elsa comes on stage and the message goes as the person's own. */
+async function sayFromPanel($: EngineInterface, text: string): Promise<void> {
+  const contract = await noteForModel($, await enter($))
+
+  if (contract !== undefined) {
+    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: contract }] } })
+  }
+  await submitPrompt($, { text, asUser: true })
 }
 
 /** The look and, where no band is drawn, a status line with the name. */
@@ -3105,6 +3147,9 @@ export const register: Register = on => {
 
       if (e.answer !== '' && (await read($, onStage))) {
         await noteLang($, e.answer, true)
+      }
+      if (await read($, onStage)) {
+        void reportProjects($).catch(() => undefined)
       }
 
       try {
