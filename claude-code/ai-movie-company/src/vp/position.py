@@ -506,7 +506,7 @@ def phases(job: Path, *, current: dict | None = None) -> list[dict]:
         known = bool(states) and step not in unplanned
         if row.get("optional") and known and all(s == "skipped" for s in states):
             continue
-        status = ("done" if current["state"] == "done" or (known and all(s in _COMPLETE for s in states))
+        status = ("done" if project_view.finished(current) or (known and all(s in _COMPLETE for s in states))
                   else "failed" if any(s in ("failed", "abandoned") for s in states) else "todo")
         out.append({"id": step, "label": dict(labels[step]["title"]), "status": status})
     return project_view.with_status(out, current)

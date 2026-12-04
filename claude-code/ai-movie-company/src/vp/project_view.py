@@ -69,10 +69,16 @@ def waiting_of(current: dict[str, Any]) -> dict[str, Any] | None:
     return {"code": code, "person": needs_person(current), "text": {"ru": ru, "en": en}}
 
 
+def finished(current: dict[str, Any]) -> bool:
+    """The work is complete: the position is done, or a finished job waits for an answer to a
+    question in the dialog (vp.waiting marks it `waiting_for.after = "done"`)."""
+    return current["state"] == "done" or (current.get("waiting_for") or {}).get("after") == "done"
+
+
 def with_status(steps: list[dict[str, Any]], current: dict[str, Any]) -> list[dict[str, Any]]:
     """Give the position's own step its live status; the other steps keep theirs."""
     state = current["state"]
-    live = ("done" if state == "done" else "failed" if state == "failed" else
+    live = ("done" if finished(current) else "failed" if state == "failed" else
             "waiting" if needs_person(current) else "current")
     return [{**s, "status": live} if s["id"] == current["step"] else s for s in steps]
 

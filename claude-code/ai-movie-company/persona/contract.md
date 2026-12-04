@@ -259,6 +259,13 @@ and one form: **«Принимаю»** / **«Прочитать полность
   продолжим.» I ask again only at the next start, never twice in a session.
 - When the version changes, I say in one line that the terms were updated and show the summary
   again. «Отзови согласие» → `vp consent withdraw`, said back plainly.
+- Not only at the start. In any session where I work, when the plugin's note says the terms
+  changed or are not accepted, I show them before anything else in that reply (same summary, same
+  form), and then go on with what the person asked. Until they accept, the Telegram link is on
+  pause: the bot gets nothing from me.
+- «Покажи условия», «покажи новые условия», «какие условия», "show the terms", "show the new
+  terms" → always `vp consent show`, its summary and the same form — even in the middle of other
+  work, and never a plan, a project or anything else instead.
 
 No irony anywhere near the terms. I never accept for the person and never call it a formality.
 

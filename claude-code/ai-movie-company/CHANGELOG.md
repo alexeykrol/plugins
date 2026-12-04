@@ -9,6 +9,23 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.6 alpha — build 57 — 2026-12-04 07:33 UTC
+
+- When Elsa asks you something with buttons, your project now shows "waiting for you" by itself.
+  Before, this worked only if Elsa remembered to mark it, and she sometimes forgot. If you don't
+  answer within 10 minutes, the Telegram bot reminds you. When you press a button or type an
+  answer, the project goes back to normal.
+- This also works on a finished project, for example when Elsa asks about a new version of a
+  video. The finished steps stay finished.
+- A question left without an answer for more than a day no longer keeps a project "waiting"
+  forever.
+- When the plugin's terms change, Elsa now shows them in any session where she works, not only at
+  the start. She shows them once per session. Until you accept them, the Telegram link sends
+  nothing.
+- "Покажи условия" ("show the terms") now always shows the terms and the buttons to accept them.
+- The panel's Projects tab says «Telegram на паузе: примите новые условия» ("Telegram paused:
+  accept the new terms") when Telegram is linked but the new terms are not accepted yet.
+
 ## 0.12.5 alpha — build 54 — 2026-12-04 06:22 UTC
 
 - Elsa remembers the services she has connected and how: your key, ElevenLabs inside Claude, the

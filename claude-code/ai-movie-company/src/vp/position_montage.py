@@ -102,6 +102,6 @@ def phases(current: dict) -> list[dict]:
     labels = scenarios.tree()["lib"]
     place = STEPS.index(current["step"])
     rows = [{"id": s, "label": dict(labels[s]["title"]),
-             "status": "done" if n < place or current["state"] == "done" else "todo"}
+             "status": "done" if n < place or project_view.finished(current) else "todo"}
             for n, s in enumerate(STEPS)]
     return project_view.with_status(rows, current)

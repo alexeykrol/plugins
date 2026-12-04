@@ -30,6 +30,13 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
 prompt — remembers the session's permission mode (hook input `permission_mode`) and cwd in
   <runtime>/session_modes.json, so `vp mode status` can say whether this session asks before
   every command. Never stores what the person wrote.
+  It also brings the terms into any of Elsa's sessions: when the current terms are not accepted
+  (an older version was, or none was and the person did not withdraw), the first prompt of an
+  Elsa session gets additional context for Claude (UserPromptSubmit hookSpecificOutput
+  .additionalContext): show the terms now (`vp consent show`, summary, the form). Once per
+  session and terms version (<runtime>/terms_nudged.json). Not on `/ai-movie-company:start`,
+  whose own flow shows them. A session is Elsa's when it is in <home>/journal/elsa-sessions.json
+  or the prompt calls her (same rule as hooks/journal_prompt.py).
 
 Off switch (documented, explicit): env AIMC_GUARD=off for the process that runs Claude, or
 `vp guard off` (behind the person's own answer) which writes <vp_home>/guard/settings.json.
@@ -797,14 +804,86 @@ def preapproved_here(cwd: str) -> bool:
     return here == ws or ws in here.parents
 
 
-def prompt(event: dict) -> None:
+# ---- the terms in any of Elsa's sessions ----------------------------------------------------------
+# keep in sync with hooks/journal_prompt.py (a test compares them)
+ELSA_SESSIONS_FILE = "elsa-sessions.json"
+ELSA_NAME_RE = re.compile(r"(?<![\w])(эльз[а-яё]{0,4}|elsa)(?![\w])", re.IGNORECASE)
+ELSA_COMMANDS = ("/ai-movie-company:", "/elsa", "/director")
+START_COMMAND = "/ai-movie-company:start"        # its own flow shows the terms (commands/start.md)
+NUDGE_FILE = "terms_nudged.json"
+
+
+def is_elsa_session(sid: str, text: str) -> bool:
+    """Elsa works in this session: it is marked as hers, or this prompt calls her."""
+    ids = read_json(vp_home() / "journal" / ELSA_SESSIONS_FILE).get("sessions")
+    if isinstance(ids, list) and sid in ids:
+        return True
+    first = (text.strip().split() or [""])[0].lower()
+    if first.startswith("/director-off"):
+        return False
+    return first.startswith(ELSA_COMMANDS[0]) or first in ELSA_COMMANDS[1:] or \
+        bool(ELSA_NAME_RE.search(text))
+
+
+def terms_need_showing() -> str | None:
+    """"outdated" (an older version was accepted), "new" (never accepted), or None (accepted,
+    or the person withdrew on purpose: then Elsa does not bring it up by herself)."""
+    c = read_json(vp_home() / "consent.json")
+    if c.get("version") == TERMS_VERSION and c.get("accepted_at"):
+        return None
+    if c.get("version"):
+        return "outdated"
+    return None if c.get("withdrawn_at") else "new"
+
+
+def terms_note(why: str) -> str:
+    what = (f"The plugin's terms changed (new version {TERMS_VERSION}); the person accepted an "
+            f"older version" if why == "outdated" else
+            f"The person has not accepted the plugin's terms (version {TERMS_VERSION}) yet")
+    return (
+        f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
+        f"installs and publishing stay closed. Before anything else in this reply, in Elsa's voice "
+        f"and the person's language: say in one line that the terms were updated (or need their "
+        f"yes), run `vp consent show`, give its summary in your own words (five lines at most) and "
+        f"ask with one form: «Принимаю» / «Прочитать полностью» / «Не сейчас» (English: I accept / "
+        f"Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
+        f"`vp consent later`. Then go on with what the person asked. Never accept for them. "
+        f"This note comes once per session.")
+
+
+def terms_nudge(sid: str, text: str) -> dict | None:
+    """Additional context for Claude, once per session, when Elsa works here and the current
+    terms are not accepted; None otherwise."""
+    why = terms_need_showing()
+    if why is None or not sid or sid == "unknown" or not is_elsa_session(sid, text):
+        return None
+    path = runtime_dir() / NUDGE_FILE
+    data = read_json(path)
+    sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
+    if sessions.get(sid) == TERMS_VERSION:
+        return None
+    sessions[sid] = TERMS_VERSION
+    if len(sessions) > MAX_SESSIONS:
+        sessions = dict(list(sessions.items())[-MAX_SESSIONS:])
+    write_json(path, {"sessions": sessions})
+    if text.strip().lower().startswith(START_COMMAND):
+        return None                       # the start flow shows the terms itself
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": terms_note(why)}}
+
+
+def prompt(event: dict) -> dict | None:
     mode = event.get("permission_mode")
     text = event.get("prompt")
     if isinstance(text, str) and text.lstrip().startswith(("<task-notification", "<scheduled-task",
                                                            "<cross-session-message",
                                                            "<background-agent")):
-        return
+        return None
     sid = str(event.get("session_id") or "unknown")[:200]
+    try:
+        nudge = terms_nudge(sid, text if isinstance(text, str) else "")
+    except Exception:  # noqa: BLE001 - the note is optional; the mode record below still runs
+        nudge = None
     path = runtime_dir() / "session_modes.json"
     data = read_json(path)
     sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
@@ -813,7 +892,11 @@ def prompt(event: dict) -> None:
     sessions[sid] = rec
     if len(sessions) > MAX_SESSIONS:
         sessions = dict(sorted(sessions.items(), key=lambda kv: str(kv[1].get("at")))[-MAX_SESSIONS:])
-    write_json(path, {"latest": dict(rec, session_id=sid), "sessions": sessions})
+    try:
+        write_json(path, {"latest": dict(rec, session_id=sid), "sessions": sessions})
+    except OSError:
+        pass                              # the mode record is bookkeeping; the note still goes
+    return nudge
 
 
 # ---- fail-safe: the decision crashed or ran out of time ------------------------------------------
@@ -935,7 +1018,7 @@ def main(argv: list[str]) -> int:
         if which == "pretool":
             out = pretool(event)
         elif which == "prompt":
-            prompt(event)
+            out = prompt(event)
         _disarm()
     except BaseException as err:  # noqa: BLE001 - a hook must never break the session
         _disarm()

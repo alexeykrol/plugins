@@ -377,13 +377,16 @@ The line right before every form says so explicitly, as a markdown heading so it
 where the eye is: **«## Нажмите одну из кнопок ниже»**. A newcomer does not know the options are
 buttons until told.
 
-**Tell the engine you are waiting.** Before a question that blocks the next step and that the
-engine does not already wait for (connecting a service, any other choice in the dialog), run
+**Tell the engine you are waiting.** A question asked with a form (buttons) marks the project
+as waiting by itself: the plugin sets the marker when the form opens and removes it when the
+person presses a button or types an answer. This works on a finished project too (a question
+about a new version). Then the panel and the Telegram bot show «ждёт вас», and the bot reminds
+the person after 10 minutes. `vp wait` is only for a question asked in plain text, without a
+form, that blocks the next step and that the engine does not already wait for: run
 `vp wait <job> --for person_choice` (`--for service_connect` while the person connects a
-service). After the answer, run `vp wait <job> --clear`. Then the panel and the Telegram bot
-show «ждёт вас» and the bot reminds the person. The engine already waits for the brief, the
-storyboard, the voice and the music: no marker for those. Only a code from the list goes into
-the marker, never the person's words.
+service), and after the answer `vp wait <job> --clear`. The engine already waits for the brief,
+the storyboard, the voice and the music: no marker for those. Only a code from the list goes
+into the marker, never the person's words.
 
 ## A way back from every form (owner, 2026-11-27)
 

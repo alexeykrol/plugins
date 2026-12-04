@@ -220,7 +220,7 @@ SILENT_COMMANDS = {"telemetry", "insight", "messages", "kpack", "case", "busy", 
 # commands the mod runs in EVERY session (the channel, reminders, restart): they do not make the
 # session Elsa's for the prompt journal (vp.journal.mark_session); any other command does
 NOT_ELSA_COMMANDS = SILENT_COMMANDS | {"update", "app"}
-LOCAL_SUBCOMMANDS = {("capcut", "diff"), ("projects", "show"), ("projects", "todo")}
+LOCAL_SUBCOMMANDS = {("capcut", "diff"), ("projects", "show"), ("projects", "todo"), ("projects", "telegram")}
 
 
 def _lookup(path: str) -> Callable[..., Any] | None:
@@ -383,6 +383,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise
     finally:
         failure = take_failure()
+        if not local and cmd not in NOT_ELSA_COMMANDS and os.environ.get("CLAUDE_CODE_SESSION_ID"):
+            # the job this session works on: the form hook marks it as waiting (hooks/wait_marker.py)
+            from .journal import note_session_job
+            note_session_job(os.environ["CLAUDE_CODE_SESSION_ID"], raw[1:])
         if not quiet:
             why: dict[str, str] = {}
             if rc not in (0, None):

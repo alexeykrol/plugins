@@ -351,6 +351,6 @@ def phases(job: Path, current: dict) -> list[dict]:
         artifact = optional.get(row["id"])
         if row.get("optional") and n != place and not (artifact and artifact.is_file()):
             continue
-        status = "done" if n < place or current["state"] == "done" else "todo"
+        status = "done" if n < place or project_view.finished(current) else "todo"
         out.append({"id": row["id"], "label": dict(tree["lib"][row["id"]]["title"]), "status": status})
     return project_view.with_status(out, current)

@@ -95,7 +95,23 @@ export function projectsFeed($: EngineInterface, send: (body: object) => Promise
   let last = ''
   let timer: Timer | undefined
 
+  /** Telegram is linked, but it sends nothing until the person accepts the new terms. */
+  async function telegramPaused(): Promise<boolean> {
+    try {
+      return record(await host.read(['telegram', '--json'])).paused === true
+    } catch {
+      return false
+    }
+  }
+
   async function snapshot(): Promise<object> {
+    const paused = await telegramPaused()
+    const body = await listed()
+    // Only when paused: the page clears the line when the flag is gone.
+    return paused ? { ...body, telegramPaused: true } : body
+  }
+
+  async function listed(): Promise<object> {
     const answer = await host.read(['list', '--json', '--all', '--limit', String(MAX_ROWS)])
     if (answer !== undefined && !Array.isArray(answer)) {
       throw new Error('Unexpected project list')

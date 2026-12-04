@@ -115,6 +115,58 @@ def mark_session(session_id: str | None, home: Path | None = None) -> bool:
         return False
 
 
+# The job each of Elsa's sessions worked on last: hooks/wait_marker.py reads it to put the
+# "waiting for the person" marker on the right job when Elsa opens a form. Written by vp.cli after
+# every pipeline command that names a job folder. Keep in sync with hooks/wait_marker.py.
+SESSION_JOBS_FILE = "session-jobs.json"
+
+
+def _job_in(args: list[str]) -> Path | None:
+    """The first argument that is (or holds) a job folder: a folder with request.yaml or its
+    Elsa/ workspace. Only existing paths are looked at; nothing is created."""
+    for arg in args[:6]:
+        if not arg or arg.startswith("-") or len(arg) > 4096:
+            continue
+        try:
+            given = Path(arg).expanduser()
+            if not given.exists():
+                continue
+            folder = job_folder_for(given)
+            if (folder / "request.yaml").is_file():
+                return folder.resolve()
+        except Exception:  # noqa: BLE001 - any odd argument is just not a job
+            continue
+    return None
+
+
+def note_session_job(session_id: str | None, args: list[str], home: Path | None = None) -> bool:
+    """Remember the job a command of this session named. Never raises; True when written."""
+    sid = (session_id or "").strip()[:200]
+    if not sid:
+        return False
+    try:
+        job = _job_in(args)
+        if job is None:
+            return False
+        path = journal_dir(home) / SESSION_JOBS_FILE
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            sessions = data.get("sessions") if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            sessions = None
+        sessions = sessions if isinstance(sessions, dict) else {}
+        sessions.pop(sid, None)
+        sessions[sid] = {"job": str(job), "at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        sessions = dict(list(sessions.items())[-MAX_SESSIONS:])       # newest last
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"sessions": sessions}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except Exception:  # noqa: BLE001 - bookkeeping must never break a command
+        return False
+
+
 def _now() -> datetime:
     return datetime.now().astimezone()
 

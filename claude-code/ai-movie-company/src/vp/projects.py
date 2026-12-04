@@ -30,6 +30,7 @@ CLI:  vp projects list [--json] [--all] [--limit N]
       vp projects scan <folder> [--depth N] [--json]
       vp projects forget <folder>
       vp projects show <folder> [--json]     one project: steps done and left, what is waited for
+      vp projects telegram [--json]          is the Telegram link paused until the terms are accepted
       vp projects todo list|add|done|drop    the agreed backlog of a project (vp.todo)
 
 `show` and `todo` are local: they record nothing in telemetry.
@@ -321,6 +322,18 @@ def _local_day(iso: str | None) -> str:
         return iso
 
 
+def telegram_state() -> dict[str, bool]:
+    """For the panel's Projects tab: {"linked", "paused"}. Paused: Telegram is linked, but the
+    current terms are not accepted, so the link sends nothing (vp.link). Local reads only."""
+    from . import link
+    try:
+        st = link.status()
+    except Exception:  # noqa: BLE001 - unreadable link data: say nothing about it
+        return {"linked": False, "paused": False}
+    linked = st.get("linked") is True
+    return {"linked": linked, "paused": linked and st.get("terms_accepted") is not True}
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="vp projects", description="projects the person worked on")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -344,8 +357,16 @@ def main(argv: list[str]) -> int:
     todo.add_parser(sub)
     fg = sub.add_parser("forget", help="remove a folder from the list (the folder is not touched)")
     fg.add_argument("folder")
+    tg = sub.add_parser("telegram", help="is the Telegram link paused until the new terms are accepted")
+    tg.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
 
+    if a.cmd == "telegram":
+        res = telegram_state()
+        print(json.dumps(res) if a.json else
+              "Telegram is paused: accept the new terms." if res["paused"] else
+              "Telegram is linked." if res["linked"] else "Telegram is not linked.")
+        return 0
     if a.cmd == "list":
         rows = list_projects(include_missing=a.all, limit=a.limit)
         if a.json:

@@ -26,6 +26,7 @@
       loadingProjects: 'Loading projects…', noProjects: 'No projects yet. Start one with Elsa in the chat.',
       projectsFailed: 'Could not read your projects.', projectFailed: 'Could not read this project.',
       projectsOffline: 'The panel lost its connection to the chat. What you see may be out of date.',
+      telegramPaused: 'Telegram paused: accept the new terms',
       recording: 'Recording', text: 'Text', s_work: 'in work', s_waiting: 'waiting for you', s_failed: 'stopped by an error',
       s_done: 'done', s_missing: 'folder not found', s_unknown: 'no steps recorded', untitledProject: 'Untitled project',
       projectsCount: n => `Projects: ${n}`, projectsMore: n => `${n} more below ↓`,
@@ -64,6 +65,7 @@
       loadingProjects: 'Загружаем проекты…', noProjects: 'Проектов пока нет. Начните первый с Эльзой в чате.',
       projectsFailed: 'Не удалось прочитать проекты.', projectFailed: 'Не удалось прочитать этот проект.',
       projectsOffline: 'Панель потеряла связь с чатом. Данные могли устареть.',
+      telegramPaused: 'Telegram на паузе: примите новые условия',
       recording: 'Запись', text: 'Текст', s_work: 'в работе', s_waiting: 'ждёт вас', s_failed: 'остановлен ошибкой',
       s_done: 'готов', s_missing: 'папка не найдена', s_unknown: 'шаги не записаны', untitledProject: 'Проект без названия',
       projectsCount: n => `Проектов: ${n}`, projectsMore: n => `Ещё ${n} ниже ↓`,
@@ -423,6 +425,8 @@
     const status = failed ? 'projectsFailed' : projectsOffline ? 'projectsOffline' : loading ? 'loadingProjects' :
       !rows.length ? 'noProjects' : !projects.detail ? 'projectFailed' : '';
     showText(byId('projects-status'), status ? t(status) : '');
+    // Owner, 0.12.6: the link sends nothing until the new terms are accepted; say so plainly.
+    showText(byId('projects-telegram'), projects?.telegramPaused === true ? t('telegramPaused') : '');
     byId('projects-retry').hidden = !['projectsFailed', 'projectsOffline', 'projectFailed'].includes(status);
     byId('projects-body').hidden = !rows.length;
     renderRows(rows, wanted || projects?.selected || '');
@@ -441,7 +445,7 @@
       // An answer to an older choice: the one the person wants is still coming.
       if (wanted && wanted !== selected && rows.some(row => row.id === wanted)) return;
       const detail = message.detail && message.detail.id === selected ? message.detail : null;
-      projects = {rows, selected, detail};
+      projects = {rows, selected, detail, telegramPaused: message.telegramPaused === true};
       projectsState = 'ready';
     } else {
       projectsState = 'error';
