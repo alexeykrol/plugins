@@ -840,11 +840,12 @@ def terms_note(why: str) -> str:
     what = (f"The plugin's terms changed (new version {TERMS_VERSION}); the person accepted an "
             f"older version" if why == "outdated" else
             f"The person has not accepted the plugin's terms (version {TERMS_VERSION}) yet")
+    say = ("that the terms were updated" if why == "outdated" else
+           "that their yes to the terms is needed before starting; never call the terms updated or new")
     return (
         f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
         f"installs and publishing stay closed. Before anything else in this reply, in Elsa's voice "
-        f"and the person's language: say in one line that the terms were updated (or need their "
-        f"yes), run `vp consent show`, give its summary in your own words (five lines at most) and "
+        f"and the person's language: say in one line {say}, run `vp consent show`, give its summary in your own words (five lines at most) and "
         f"ask with one form: «Принимаю» / «Прочитать полностью» / «Не сейчас» (English: I accept / "
         f"Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
         f"`vp consent later`. Then go on with what the person asked. Never accept for them. "

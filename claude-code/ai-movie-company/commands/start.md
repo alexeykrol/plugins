@@ -11,6 +11,8 @@ engine command (below written as `vp`):
 VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/scripts/vp"
 ```
 
+If the session context names the engine launcher with full paths, use exactly that command. Never call `vp` by its bare name, and never search the home folder for the plugin's data.
+
 Use this launcher for the first checks too. On a fresh Mac, do not probe with bare
 `python3`, `python`, `git`, `pip`, or `pip3`: Apple's command stubs can open a developer-tools
 window. The plugin does not need or install those tools. If the launcher reports missing
@@ -56,10 +58,10 @@ never something you ask them to type.
 
 Before the first message, without a word to the user, find out what there is:
 
-- run `vp doctor`, `vp youtube status`, `vp projects list --json`, `vp projects summary --json`,
-  `vp consent status --json`, `vp mode status --json` and `vp update auto status --json` (one Bash
-  call is fine; `consent status` exits 5 when the terms are not accepted — that is an answer, not a
-  failure: put `; true` after it). `first_project` of the summary (true while no project of theirs
+- run `vp doctor --json`, `vp youtube status --json`, `vp projects list --json`,
+  `vp projects summary --json`, `vp consent status --json`, `vp mode status --json` and
+  `vp update auto status --json` (one Bash call is fine; with `--json` each exits 0 and the answer is
+  in the JSON: read `accepted` for the terms and `connected` for YouTube). `first_project` of the summary (true while no project of theirs
   holds a finished video) is a fact you read here, never something you remember: it decides the
   rehearsal advice, the "ask me" line and the offer of how we work (2b);
 - read `vp update check --json` at startup (the engine asks the store at most once a day).
@@ -107,6 +109,16 @@ the answer — no projects, no recordings, no road map:
 No projects at all (`vp projects list --json` is empty) → the form without the first two options.
 An explicit path skips this project menu, not the folder choice when only a file was given.
 
+**«← Назад» on this form when it is not the first form of the conversation.** On a first install
+the terms form (and maybe the update offer) comes first, so this form is the second one and carries
+**«← Назад»** as its last option, description «к прошлому вопросу». The tool holds four options, so
+reserve that slot: with two or more projects, «Продолжить» and «Другой проект» merge into one
+**«Мои проекты»** (description: the newest one and the count, «последний — „<title>“, всего 5») →
+2a. «Назад» here shows the previous question with the answer already given named in its
+description; terms already accepted or an update already installed are not undone: say so in one
+line (to withdraw: «Отзови согласие»), then this form again. When this form is the first form of the
+conversation, it has no «← Назад», as before.
+
 **A saved YouTube login needs attention.** In your first message, before starting work, use one or
 two plain Russian sentences if `vp youtube status` says the saved login expired or was revoked, or
 warns that it ends within three days. For example, «Доступ к YouTube истёк или был отозван. Могу
@@ -127,6 +139,8 @@ contract's sections "The terms" and "Updates" give the words.
 1. `vp consent status` says not accepted (or an older version) → your greeting (one or two
    sentences, as above) goes together with the terms: `vp consent show`, its summary in your own
    words (five lines at most), and the form «Принимаю» / «Прочитать полностью» / «Не сейчас».
+   Call them «обновлённые» only when `outdated: true` (an older version was accepted). On a first
+   install there was nothing before: «Перед началом нужно ваше согласие с условиями».
    «Принимаю» → `vp consent accept`. «Не сейчас» → `vp consent later`; go on with the person,
    but nothing that installs, uploads or publishes (looking at recordings and a rehearsal with
    tools already in place are fine). Not asked again in this session.
@@ -223,7 +237,8 @@ this same message, nothing more:
   repeated later as a rule; later it is simply how you behave (the contract, "I am the only help").
 - **How we work — a third button, not a question.** `vp tutorial for --moment first_project
   --json`: when it has an `offer`, add its `show_label` to this form as a third option
-  (description: «один круг: задание → показываю → вы говорите, что не так → переделываю»). Picked →
+  (description: the offer's `title`; for T02 «один круг: задание → показываю → вы говорите, что не
+  так → переделываю», for T10 «как отвечать на мои вопросы и где начинается платное»). Picked →
   show it (the `pipeline` skill, "Tutorials"), then this form again without that button. Not
   picked → `vp tutorial set <id> --answer declined`, silently.
 

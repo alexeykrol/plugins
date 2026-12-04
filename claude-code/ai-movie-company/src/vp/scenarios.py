@@ -421,9 +421,16 @@ def _summary(p: dict[str, Any], s: dict[str, Any], lang: str) -> str:
         joined = "; ".join(f"{_lower_first(x['title'][lang])} → {_lower_first(x['fallback']['title'][lang])}" for x in fb)
         parts.append(("Пока иначе: " if ru else "For now a workaround: ") + joined + ".")
     blocked = [x for x in steps if x["path"] == "blocked"]
-    if blocked:
-        notes = "; ".join((x.get("blocked_note") or {}).get(lang) or _lower_first(x["title"][lang]) for x in blocked)
+    hard = [x for x in blocked if x.get("blocked_note")]
+    if hard:
+        notes = "; ".join(x["blocked_note"].get(lang) or _lower_first(x["title"][lang]) for x in hard)
         parts.append(("Не получится: " if ru else "Not possible yet: ") + notes + ".")
+    # A step blocked only by a missing service or kit is set up on the way, not impossible: the old
+    # «Не получится» read to a newcomer as "Elsa cannot be installed on this Mac" (VM test 2026-12-04).
+    waiting = [x for x in blocked if not x.get("blocked_note")]
+    if waiting:
+        parts.append(("Пока не настроено: " if ru else "Not set up yet: ")
+                     + "; ".join(_lower_first(x["title"][lang]) for x in waiting) + ".")
     skipped = [x for x in steps if x["path"] == "skipped" and x["executor"] != "human_gate"]
     if skipped:
         parts.append(("Можно добавить позже: " if ru else "Can be added later: ")

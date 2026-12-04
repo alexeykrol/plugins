@@ -58,6 +58,25 @@ if [ -z "$PY" ]; then
 fi
 
 PYVER="$("$PY" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
+# The model's shell does not carry CLAUDE_PLUGIN_DATA (only hooks get it), and a command text that
+# says CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" expands to "" there. Then the engine looked for the
+# hooks' user_input.json in ~/.ai_video_pipeline/runtime and `consent accept` failed with exit 4
+# (clean-Mac test 2026-12-04, C1). An installed copy knows its own data folder: Claude keeps it at
+# <config>/plugins/data/<plugin>-<marketplace> for <config>/plugins/cache/<marketplace>/<plugin>/<ver>
+# (the same name install.sh computes). Exported, so the engine and its children agree with the hooks.
+if [ -z "${VP_RUNTIME_DIR:-}" ] && [ -z "${CLAUDE_PLUGIN_DATA:-}" ]; then
+  case "$ROOT" in
+    */plugins/cache/*/*/*)
+      CACHE_MKT_DIR="$(dirname "$(dirname "$ROOT")")"
+      if [ "$(basename "$(dirname "$CACHE_MKT_DIR")")" = "cache" ]; then
+        OWN_PLUGIN="$(basename "$(dirname "$ROOT")")"
+        OWN_MKT="$(basename "$CACHE_MKT_DIR")"
+        OWN_DATA="$(dirname "$(dirname "$CACHE_MKT_DIR")")/data/$(printf '%s' "$OWN_PLUGIN@$OWN_MKT" | sed 's/[^A-Za-z0-9_-]/-/g')"
+        if [ -d "$OWN_DATA" ]; then export CLAUDE_PLUGIN_DATA="$OWN_DATA"; fi
+      fi
+      ;;
+  esac
+fi
 DATA="${VP_RUNTIME_DIR:-${CLAUDE_PLUGIN_DATA:-$HOME/.ai_video_pipeline/runtime}}"
 VENV="$DATA/venv-$PYVER"
 LOCKFILE="$ROOT/requirements.lock"

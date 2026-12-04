@@ -56,7 +56,8 @@ FILE = Path(__file__).resolve().parent / "knowledge" / "tutorials.json"
 STATE_FILE = "learning.json"
 LANGS = ("ru", "en")
 ANSWERS = ("shown", "declined")
-MOMENTS = ("install", "first_project", "stuck", "elevenlabs_key", "long_work")
+MOMENTS = ("install", "first_project", "stuck", "elevenlabs_key", "long_work", "telegram_link",
+           "update_offer")
 NEVER_OFFERED = ("install",)          # Elsa is not installed yet at that moment
 JOB_OFFERS = ("capcut_project",)      # proposed by the director once per job
 JOB_ANSWERS = ("accepted", "declined")

@@ -79,7 +79,7 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.12.6'
+export const VERSION = '0.12.7'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -655,6 +655,33 @@ export function clockText(ms: number): string {
 export const THINKING_LIVE: Record<DirectorLang, string> = {
   ru: 'Эльза думает',
   en: 'Elsa is thinking',
+}
+
+/**
+ * Plain words for a tool call that carries no words of its own. The band showed raw tool names
+ * («AskUserQuestion 3:13», «ai-movie-company:start 2:41») — clean-Mac test 2026-12-04, C3.
+ */
+export const TOOL_WORDS: Record<DirectorLang, {
+  ask: string
+  working: string
+  reading: (name: string) => string
+  writing: (name: string) => string
+  service: (name: string) => string
+}> = {
+  ru: {
+    ask: 'Эльза ждёт вашего ответа',
+    working: 'Эльза работает',
+    reading: name => `Эльза читает ${name}`,
+    writing: name => `Эльза пишет ${name}`,
+    service: name => `Эльза работает с ${name}`,
+  },
+  en: {
+    ask: 'Elsa is waiting for your answer',
+    working: 'Elsa is working',
+    reading: name => `Elsa is reading ${name}`,
+    writing: name => `Elsa is writing ${name}`,
+    service: name => `Elsa is working with ${name}`,
+  },
 }
 
 /** «Эльза работает в фоне: 2 задачи» — her turn ended, work she started still runs. */

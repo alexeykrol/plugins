@@ -9,6 +9,29 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.7 alpha — build 58 — 2026-12-04 09:04 UTC
+
+Fixes from a newcomer's install on a clean Mac.
+
+- The first conversation after installing no longer shows "failed" or "blocked" commands. Elsa now
+  knows exactly where her engine and her data folder are from the first message.
+- On a first install Elsa asks for your yes to the terms. She no longer calls them "updated".
+- Elsa's band shows plain words ("Elsa is waiting for your answer", "Elsa is working") instead of
+  tool names.
+- Elsa speaks only your language, including the short notes while she works.
+- Asked where the invite code goes, Elsa says: a personal link from the bot already carries it;
+  otherwise just write it to her in the chat.
+- ElevenLabs prices now say what share of the free monthly credits a step takes, or that a paid
+  plan is needed.
+- A step that waits for a key or a tool reads "not set up yet", not "won't work".
+- The form "Where do we start?" has a "Back" button too.
+- If the animation kit installs without its optional Remotion guide (it needs git), Elsa says so in
+  one line; sketches work anyway. When offering the kit, she mentions Remotion's own licence.
+- Panel: turning on notifications explains where macOS hides "Allow" (Options). After you allow,
+  the panel waits 30 seconds, not the rest of 100. If it fails, it says where to turn them on.
+- Learning: Elsa can now offer three new short tutorials at the right moment: Telegram link,
+  answering her questions, updates.
+
 ## 0.12.6 alpha — build 57 — 2026-12-04 07:33 UTC
 
 - When Elsa asks you something with buttons, your project now shows "waiting for you" by itself.

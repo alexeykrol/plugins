@@ -29,9 +29,14 @@ nothing outside <vp_home>/extras, <vp_home>/remotion and Claude's own plugin fol
             claude.ai account). Any installed `remotion@…` counts (e.g. `remotion@synced`).
 
 Last line of `install` (for the installer script): `EXTRAS: OK` or `EXTRAS: PARTIAL <step,…>`.
+A step that failed for a known, harmless reason adds a line before it, `EXTRAS NOTE <code>: <plain
+English sentence>`, and `notes: [{code, ru, en}]` in --json. The one code so far: `plugin-needs-git`
+(no git on this Mac, so the Remotion plugin for Claude is skipped; sketches and videos still work).
+When notes are the only failures, the exit code is 0.
 When the Remotion plugin was newly installed, a line `RESTART NEEDED: …` comes before it (and
 `restart_needed: true` in --json): Claude must be quit (Cmd+Q) and opened again for it to load.
-Exit 0 when every step is in place, 1 otherwise. Secrets are never read or printed.
+Exit 0 when every step is in place (or only a note is left), 1 otherwise. Secrets are never
+read or printed.
 """
 from __future__ import annotations
 
@@ -66,6 +71,24 @@ CLAUDE_PLUGIN = "remotion@anthropic-plugin-directory"
 CLAUDE_PLUGIN_NAME = "remotion"
 CLAUDE_TIMEOUT_S = 180
 FIX_RU = "скажите Эльзе: «установи дополнения»"
+# The Remotion plugin for Claude is fetched with git. A Mac without Apple's developer tools has no
+# git (clean-Mac test 2026-12-04, C6). The sketches and videos do not need that plugin, so this is
+# a note for the person, not an error: a code the skill maps to its own sentence, plus the
+# sentence itself in both languages.
+NEEDS_GIT = "plugin-needs-git"
+NEEDS_GIT_MESSAGE = ("the Remotion plugin for Claude needs git, which is not on this computer "
+                     "(Apple's developer tools are not installed)")
+NOTES = {
+    NEEDS_GIT: {
+        "ru": "Набор для анимации готов, эскизы работают. Не встал только справочник Remotion для "
+              "Claude: ему нужна программа git, которой на этом Mac нет. На работу это не влияет.",
+        "en": "The animation kit is ready and sketches work. Only Remotion's guide for Claude did not "
+              "install: it needs a program called git, which this Mac does not have. Your work is "
+              "not affected.",
+    },
+}
+_GIT_MISSING_WORDS = ("git not found", "git is not installed", "git is required", "spawn git enoent",
+                      "git: command not found", "needs git")
 FIX_EN = 'tell Elsa: "install the add-ons"'
 RESTART_LINE = ("RESTART NEEDED: the Remotion plugin for Claude turns on after Claude is quit "
                 "completely (Cmd+Q) and opened again / нужен перезапуск: закройте Claude "
@@ -203,8 +226,22 @@ def claude_plugin_state(run: Runner = subprocess.run, claude: str | None = None)
     return {"installed": bool(pid), "id": pid, "checked": True, "why": None}
 
 
+def git_available() -> bool:
+    """A real git, never Apple's /usr/bin/git stub (running it opens Apple's install window)."""
+    git = shutil.which("git")
+    if not git:
+        return False
+    if sys.platform == "darwin" and Path(git).resolve() == Path("/usr/bin/git"):
+        try:
+            return subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True,
+                                  timeout=5).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return True
+
+
 def install_claude_plugin(run: Runner = subprocess.run, log: Callable[[str], None] = print,
-                          claude: str | None = None) -> str:
+                          claude: str | None = None, has_git: Callable[[], bool] | None = None) -> str:
     """Install the Remotion plugin for Claude (idempotent). Returns its id; VPError on failure."""
     exe = claude or find_claude()
     st = claude_plugin_state(run, exe)
@@ -214,6 +251,8 @@ def install_claude_plugin(run: Runner = subprocess.run, log: Callable[[str], Non
     if not exe:
         raise VPError("internal", "the Claude command line is not on this computer — run the plugin "
                                   "installer again")
+    if not (has_git or git_available)():
+        raise VPError("internal", NEEDS_GIT_MESSAGE)
     log("Remotion plugin for Claude: installing from the Anthropic Directory…")
     try:
         p = run([exe, "plugin", "install", CLAUDE_PLUGIN, "--json"], capture_output=True, text=True,
@@ -233,6 +272,8 @@ def install_claude_plugin(run: Runner = subprocess.run, log: Callable[[str], Non
     ok = p.returncode == 0 and (outcome is None or outcome.get("outcome") == "ok")
     if not ok:
         msg = ((outcome or {}).get("message") or p.stderr or p.stdout or "").strip()[-300:]
+        if any(w in msg.lower().replace("`", "") for w in _GIT_MISSING_WORDS):
+            raise VPError("internal", NEEDS_GIT_MESSAGE)
         kind = "transport" if classify(msg) == "network" else "internal"
         raise VPError(kind, ("could not reach the plugin directory — the internet connection dropped; "
                              "try again later" if kind == "transport" else
@@ -483,9 +524,11 @@ def install_component(comp: Component, home=None, fetch: Fetch = http_fetch,
 
 
 def _plain(e: BaseException) -> tuple[str, str]:
-    """(class, message): network | checksum | platform | other."""
+    """(class, message): network | checksum | platform | plugin-needs-git | other."""
     msg = str(e)
     if isinstance(e, VPError):
+        if NEEDS_GIT_MESSAGE in msg:
+            return NEEDS_GIT, msg
         if e.kind == "transport":
             return "network", msg
         if "checksum" in msg:
@@ -564,10 +607,18 @@ def install(home=None, fetch: Fetch = http_fetch, log: Callable[[str], None] = p
         changes.update(decision="installed", installed_at=t)
     _write_state(home, **changes)
     out = status(home, run=run)
-    out.update({"steps": steps, "errors": errors, "failed": failed, "restart_needed": restart})
+    # A note's sentence says the kit works, so notes come only when nothing else failed.
+    only_notes = bool(failed) and all(k in errors and errors[k]["class"] in NOTES for k in failed)
+    notes = [{"code": code, **NOTES[code]} for code in dict.fromkeys(
+        errors[k]["class"] for k in failed)] if only_notes else []
+    out.update({"steps": steps, "errors": errors, "failed": failed, "restart_needed": restart,
+                "notes": notes, "only_notes": only_notes})
     if restart:
         log(RESTART_LINE)
-    if failed:
+    if out["only_notes"]:
+        for note in notes:
+            log(note["en"])
+    elif failed:
         log("Not everything installed (" + ", ".join(failed) + "). The videos still work in the plain "
             f"look; to retry later — {FIX_EN} / {FIX_RU}.")
     elif out["design_ready"]:
@@ -618,9 +669,12 @@ def main(argv: list[str]) -> int:
         out = install(log=log, plugin=not a.no_plugin)
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=2))
+    for note in out.get("notes") or []:
+        print(f"EXTRAS NOTE {note['code']}: {note['en']}", flush=True)
     print("EXTRAS: OK" if not out["failed"] else "EXTRAS: PARTIAL " + ",".join(out["failed"]),
           flush=True)
-    return 0 if not out["failed"] else 1
+    # Only a note (the plugin for Claude needs git): the kit works, so the call did not fail.
+    return 0 if not out["failed"] or out.get("only_notes") else 1
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -125,6 +125,7 @@ import {
   SWITCHED_OFF_NOTE,
   SWITCHED_OFF_TEXT,
   THINKING_LIVE,
+  TOOL_WORDS,
   UPDATE_INSTALL,
   UPDATE_LATER,
   updateInstallError,
@@ -1459,11 +1460,15 @@ async function setMood($: EngineInterface, next: DirectorMood): Promise<void> {
 }
 
 /** A tool call as the bar names it: its own description, else the tool and what it works on. */
-function toolLabel(tool: string, input: Record<string, unknown>): string {
+function toolLabel(tool: string, input: Record<string, unknown>, words: DirectorLang): string {
   const isOwnTitled = tool.endsWith(`__${DOC_TOOL}`) || tool.endsWith(`__${ACTION_TOOL}`)
 
   if (isOwnTitled && typeof input.title === 'string' && input.title.trim() !== '') {
     return clip(input.title)
+  }
+  // A question form: the person, not Elsa, is next (the band said «AskUserQuestion», test C3).
+  if (tool === 'AskUserQuestion') {
+    return TOOL_WORDS[words].ask
   }
 
   for (const key of ['description', 'activeForm', 'subject', 'prompt']) {
@@ -1473,22 +1478,23 @@ function toolLabel(tool: string, input: Record<string, unknown>): string {
       return clip(value)
     }
   }
-
-  if (tool === 'Skill' && typeof input.skill === 'string') {
-    return clip(input.skill)
-  }
+  const plain = TOOL_WORDS[words]
 
   for (const key of ['file_path', 'path', 'notebook_path']) {
     const value = input[key]
 
     if (typeof value === 'string' && value !== '') {
-      return clip(`${tool} ${value.split('/').pop() ?? value}`)
+      const name = value.split('/').filter(Boolean).pop() ?? value
+      const writes = tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit'
+
+      return clip(writes ? plain.writing(name) : plain.reading(name))
     }
   }
-  // mcp__elevenlabs__creative_generate_speech -> "elevenlabs: creative generate speech"
+  // mcp__elevenlabs__creative_generate_speech -> «Эльза работает с elevenlabs»
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(tool)
 
-  return clip(mcp === null ? tool : `${mcp[1]}: ${(mcp[2] ?? '').replace(/_/g, ' ')}`)
+  // A skill name («ai-movie-company:start») or a bare tool name says nothing to the person.
+  return clip(mcp === null ? plain.working : plain.service(mcp[1] ?? ''))
 }
 
 function taskStatus(value: unknown): WorkTask['status'] | 'deleted' | undefined {
@@ -1563,7 +1569,7 @@ function tasksAfter(
 
 /** Before a tool runs: what she is doing now, and whether she waits for the person. */
 async function noteToolStart($: EngineInterface, tool: string, input: Record<string, unknown>, isMain: boolean) {
-  const label = toolLabel(tool, input)
+  const label = toolLabel(tool, input, await read($, lang))
   await update($, work, held => ({ ...held, label }))
 
   if (isMain) {

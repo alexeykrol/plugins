@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Tutorials T01-T08 (docs/tutorials/, learning track U1-U3). Which tutorial belongs to which moment is data; whether one was already answered is state under VP_HOME (vp.tutorials). `when`: steps of vp.telemetry.ROUTE_STEPS BEFORE which the tutorial is offered. `moments`: moments outside the routes (closed list below). `only_if`: conditions checked by code (closed list below). `url`: https, or empty while the video is not produced - then the card is said in the chat instead. Cards are 2-4 sentences (what happens now, why, one example) and must be true of the product as shipped; where a brief and the product disagree, the product wins. `script` is the brief in the source repository (not shipped).",
+  "about": "Tutorials T01-T11 (docs/tutorials/, learning track U1-U3). Which tutorial belongs to which moment is data; whether one was already answered is state under VP_HOME (vp.tutorials). `when`: steps of vp.telemetry.ROUTE_STEPS BEFORE which the tutorial is offered. `moments`: moments outside the routes (closed list below). `only_if`: conditions checked by code (closed list below). `url`: https, or empty while the video is not produced - then the card is said in the chat instead. Cards are 2-4 sentences (what happens now, why, one example) and must be true of the product as shipped; where a brief and the product disagree, the product wins. `script` is the brief in the source repository (not shipped).",
   "labels": {
     "video": {"ru": "Показать, как это выглядит ({duration})", "en": "Show me how it looks ({duration})"},
     "card": {"ru": "Расскажите коротко, как это будет", "en": "Tell me briefly how it goes"},
@@ -11,7 +11,9 @@
     "first_project": "the first «Новый проект» of a person who has no finished video yet",
     "stuck": "the first hitch: a hand step failed, «не понимаю», a dead end",
     "elevenlabs_key": "right before the first step that needs the ElevenLabs key (the connect skill)",
-    "long_work": "right before the first long background work"
+    "long_work": "right before the first long background work",
+    "telegram_link": "the person asks about the invite code or Telegram, or the Telegram link was just made",
+    "update_offer": "right before Elsa offers to install a new version (the contract's Updates section)"
   },
   "conditions": {
     "first_project": "no registered project holds a finished video yet (vp projects summary)",
@@ -81,7 +83,7 @@
     {
       "id": "T05",
       "title": {"ru": "Голос: подключаем ElevenLabs", "en": "Voice: connecting ElevenLabs"},
-      "after": {"ru": "подключить ключ, не вставляя его в чат", "en": "connect the key without pasting it into the chat"},
+      "after": {"ru": "подключить ElevenLabs: вы только входите, ключ делает Эльза", "en": "connect ElevenLabs: you only sign in, Elsa makes the key"},
       "when": [{"route": "text", "step": "voice"}],
       "moments": ["elevenlabs_key"],
       "only_if": ["no_elevenlabs_key"],
@@ -89,8 +91,8 @@
       "url": "",
       "script": "docs/tutorials/t05-voice-key.md",
       "card": {
-        "ru": "Голос, музыку и расшифровку речи делает сервис ElevenLabs, и ему нужен ключ — пропуск в ваш аккаунт у него; он один на всё и подключается один раз. Я поведу по одному шагу: войти на elevenlabs.io, создать ключ и нажать рядом с ним «Copy». В чат ключ не вставляйте — я заберу его из буфера обмена сама, и храниться он будет только на вашем компьютере. Для начала подойдёт бесплатный тариф, но музыку через ключ дают только на платном.",
-        "en": "Voice, music and speech recognition are made by the ElevenLabs service, and it needs a key — a pass to your account there; one key for everything, connected once. I lead you one step at a time: sign in at elevenlabs.io, create a key and press \"Copy\" next to it. Do not paste the key into the chat — I take it from the clipboard myself, and it is kept only on your computer. The free plan is enough to start, but music through the key is on paid plans only."
+        "ru": "Голос, музыку и расшифровку речи делает сервис ElevenLabs, и ему нужен ключ — пропуск в ваш аккаунт у него; он один на всё и подключается один раз. Ключ я делаю сама в Chrome, через расширение «Claude в Chrome»: от вас нужно только войти в ElevenLabs. В чат ключ не попадает и хранится только на вашем компьютере. Для начала подойдёт бесплатный тариф, но музыку через ключ дают только на платном.",
+        "en": "Voice, music and speech recognition are made by the ElevenLabs service, and it needs a key — a pass to your account there; one key for everything, connected once. I make the key myself in Chrome, through the \"Claude in Chrome\" extension: you only sign in to ElevenLabs. The key never goes into the chat and stays only on your computer. The free plan is fine to start, but music through the key needs a paid plan."
       }
     },
     {
@@ -136,6 +138,51 @@
       "card": {
         "ru": "Сейчас будет долгая часть: она идёт в фоне, а я примерно раз в минуту пишу, что делаю и сколько уже сделано; Claude в это время не закрывайте — свернуть окно можно, закрыть нельзя: работа оборвётся. Ждать молча не обязательно — спрашивайте о чём угодно, работа от этого не остановится; давно нет строк — напишите «где сейчас?». Если прервёмся, ничего не пропадёт: работа сохраняется после каждого шага — напишите «Эльза» и нажмите «Продолжить» (или «Другой проект»).",
         "en": "A long part comes now: it runs in the background, and about once a minute I write what I am doing and how much is done; keep Claude open meanwhile — you can minimise the window, but closing it stops the work. You need not wait in silence — ask anything, the work does not stop; no lines for a while — write \"where are we?\". If we are interrupted nothing is lost: the work is saved after every step — write \"Elsa\" and press \"Back to the project\"."
+      }
+    },
+    {
+      "id": "T09",
+      "title": {"ru": "Эльза в Telegram: код из приглашения", "en": "Elsa in Telegram: the invite code"},
+      "after": {"ru": "отдать код из приглашения Эльзе в Claude и знать, что пришлёт бот", "en": "give the invite code to Elsa in Claude and know what the bot sends"},
+      "when": [],
+      "moments": ["telegram_link"],
+      "only_if": [],
+      "duration_s": 90,
+      "url": "",
+      "script": "docs/tutorials/t09-telegram-link.md",
+      "card": {
+        "ru": "Код из приглашения нужен, чтобы я сообщала в Telegram, как идут ваши проекты, и отдают его мне, в чат Claude, а не сайту и не боту. Если вы ставили меня по личной ссылке из бота, код уже лежит в тексте установки: после «Принимаю» я сама свяжусь с ботом и скажу об этом одной строкой. Иначе просто напишите мне в чат: «Мой код приглашения» и сам код. Бот только присылает новости об этапах, а отвечаете вы всегда здесь, в Claude; отключить связь можно фразой «отключи Telegram».",
+        "en": "The invite code lets me tell you in Telegram how your projects are going, and you give it to me, in the Claude chat, not to the site and not to the bot. If you installed me from your personal link from the bot, the code is already in the install text: after \"I accept\" I link with the bot myself and say so in one line. Otherwise just write to me in the chat: \"My invite code\" and the code itself. The bot only sends news about the steps, and you always answer here in Claude; to turn the link off, say \"disconnect Telegram\"."
+      }
+    },
+    {
+      "id": "T10",
+      "title": {"ru": "Эльза спрашивает: как отвечать", "en": "Elsa asks: how to answer"},
+      "after": {"ru": "отвечать на формы и не запускать платное, не поняв цену", "en": "answer the forms and never start paid work without knowing the price"},
+      "when": [],
+      "moments": ["first_project"],
+      "only_if": ["first_project"],
+      "duration_s": 85,
+      "url": "",
+      "script": "docs/tutorials/t10-answering.md",
+      "card": {
+        "ru": "Я спрашиваю формой с кнопками: выберите ответ и нажмите под ней чёрную кнопку «Отправить» (Submit) или просто напишите ответ словами. Нужного ответа нет — выберите «Другое» (Other), передумали — «← Назад», а «Пропустить» (Skip) значит «пока не выбираю»: я спрошу ещё раз. Платное начинается с одной кнопки, например «Утверждаю» под планом голоса, и цену я всегда называю до неё. Сомневаетесь — нажмите «Подождать» или спросите меня, сколько это стоит.",
+        "en": "I ask with a form of buttons: pick an answer and press the black \"Submit\" button under it, or just write your answer in words. Your answer is not there — pick \"Other\"; changed your mind — \"← Back\"; and \"Skip\" means \"not choosing yet\": I will ask again. Paid work starts with one button, for example \"I approve\" under the voice plan, and I always name the price before it. In doubt, press \"Wait\" or ask me how much it costs."
+      }
+    },
+    {
+      "id": "T11",
+      "title": {"ru": "Обновление Эльзы", "en": "Updating Elsa"},
+      "after": {"ru": "обновиться одной кнопкой и не закрывать Claude самому", "en": "update with one button and never close Claude yourself"},
+      "when": [],
+      "moments": ["update_offer"],
+      "only_if": [],
+      "duration_s": 85,
+      "url": "",
+      "script": "docs/tutorials/t11-updates.md",
+      "card": {
+        "ru": "Когда выходит новая версия, я предлагаю её установить: нажмите «Установить», и я скачаю её сама, а можно и «Не сейчас» — работать можно без обновления. Новое заработает только после перезапуска: над полем ввода появится кнопка «Перезапустить Claude», окно закроется на несколько секунд и откроется само, а работа продолжится с того же места. Закрывать Claude самому не нужно, а пока он не перезапустился, работает старая версия.",
+        "en": "When a new version comes out, I offer to install it: press \"Install\" and I download it myself, or \"Not now\" — you can work without the update. The new things work only after a restart: a \"Restart Claude\" button appears above the prompt, the window closes for a few seconds and opens by itself, and the work goes on from the same place. Never close Claude yourself, and until it restarts the old version is running."
       }
     }
   ]

@@ -3,6 +3,7 @@
 Three small command groups; the hook `hooks/guard.py` enforces what they record.
 
   vp consent status [--json]      accepted the current terms? exit 0 yes, 5 no / an older version
+                                  (--json always exits 0: read `accepted`)
   vp consent show [--json]        the short summary + where the full text is; stamps "shown"
   vp consent accept               after the person's own «Принимаю» (human gate) -> consent.json
   vp consent later                «Не сейчас»: nothing installs or publishes until accepted
@@ -213,7 +214,9 @@ def consent_main(argv: list[str]) -> int:
         st = consent_state()
         _out(st, a.json, [f"terms {TERMS_VERSION}: " + ("accepted " + str(st["accepted_at"])
                                                          if st["accepted"] else "NOT accepted")])
-        return 0 if st["accepted"] else RC_NOT_ACCEPTED
+        # --json: `accepted` carries the answer; exit 0 so the first check of a new install does
+        # not show as a failed command (clean-Mac test 2026-12-04, C1). Plain form keeps exit 5.
+        return 0 if st["accepted"] or a.json else RC_NOT_ACCEPTED
     if a.cmd == "show":
         c["shown_at"] = _iso()
         c["shown_version"] = TERMS_VERSION

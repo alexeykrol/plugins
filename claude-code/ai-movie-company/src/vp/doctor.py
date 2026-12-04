@@ -315,4 +315,6 @@ def main(argv: list[str]) -> int:
     fails = sum(1 for r in res if r[0] == "FAIL")
     if not a.json:
         print(f"doctor: {'ready' if not fails else str(fails) + ' problem(s)'}")
-    return 2 if fails else 0
+    # --json is a read-out: the levels carry the answer, so the call itself does not "fail" in the
+    # person's dialog (clean-Mac test 2026-12-04, C1: a fresh Mac without FFmpeg showed "failed").
+    return 2 if fails and not a.json else 0

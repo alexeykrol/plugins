@@ -839,7 +839,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("authorize", help="sign in with Elsa in the browser (or use your own Desktop client)")
     cv = sub.add_parser("convert-token", help="Legacy pickle token -> JSON at youtube.token_path")
     cv.add_argument("pickle_path")
-    sub.add_parser("status", help="check the signed-in channel online (read-only, 1 quota unit)")
+    st = sub.add_parser("status", help="check the signed-in channel online (read-only, 1 quota unit)")
+    st.add_argument("--json", action="store_true",
+                    help="{connected, message, problem, login_expires}; always exit 0 (a read-out)")
     sub.add_parser("disconnect", help="revoke the login at Google and delete the local token")
     sub.add_parser("client-find", help="check only the configured Desktop client file")
     ci = sub.add_parser("client-install", help="install a Desktop client from an explicit JSON file path")
@@ -856,15 +858,26 @@ def main(argv: list[str] | None = None) -> int:
         return install_client(cfg, args.path)
     if args.cmd == "status":
         d = status_detail(cfg)
-        print(d["message"])
+        if not args.json:
+            print(d["message"])
         if d["ok"] or d["problem"]:
             record_connection(cfg.get("vp_home"), d["ok"], d["problem"])
         if d["ok"]:
             try:
                 fill_channel_id(cfg, d["info"]["id"], overwrite=False)
             except OSError:
-                print("The channel was verified, but config.yaml could not be updated. "
-                      "Check its permissions and run `vp youtube status` again.")
+                d["message"] += ("; the channel was verified, but config.yaml could not be updated. "
+                                 "Check its permissions and run `vp youtube status` again.")
+                if not args.json:
+                    print("The channel was verified, but config.yaml could not be updated. "
+                          "Check its permissions and run `vp youtube status` again.")
+        if args.json:
+            # Not connected is an answer, not a failure: the first session of a new install checks
+            # this, and a nonzero exit showed as "failed" in the person's dialog (2026-12-04, C1).
+            print(json.dumps({"connected": bool(d["ok"]), "message": d["message"],
+                              "problem": d["problem"] and str(d["problem"]),
+                              "login_expires": d["login_expires"]}, ensure_ascii=False))
+            return 0
         return 0 if d["ok"] else 2
     if args.cmd == "authorize":
         return authorize(cfg)
