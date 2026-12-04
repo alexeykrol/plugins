@@ -1,5 +1,5 @@
 ---
-description: Meet the editing director — she finds your recording, agrees the task with you, prepares the job and runs it with the gates in this dialog
+description: Meet the editing director — she works from the project folder you choose, agrees the task with you, and runs it with the gates in this dialog
 argument-hint: [folder-or-file-path]
 allowed-tools: Bash, Read, Write, Glob, Grep, AskUserQuestion
 ---
@@ -13,9 +13,8 @@ VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT
 
 Use this launcher for the first checks too. On a fresh Mac, do not probe with bare
 `python3`, `python`, `git`, `pip`, or `pip3`: Apple's command stubs can open a developer-tools
-window before the plugin installer is ready to guide the person. If the launcher reports
-missing prerequisites, follow the installer route in `/ai-movie-company:doctor`.
-The plugin itself shows the Apple card when the installer starts and the tools are missing. Do not ask about Apple's window in chat while the card is shown.
+window. The plugin does not need or install those tools. If the launcher reports missing
+Python prerequisites, follow the base installer route in `/ai-movie-company:doctor`.
 Never offer installer test settings (`AIMC_*`) or edit the threshold. When space is short, free space.
 
 For disk space, measure free space only with `df -k ~`. Never walk the home folder or
@@ -68,12 +67,21 @@ Before the first message, without a word to the user, find out what there is:
   `vp update check --refresh --json` instead, as in the contract's "Updates" section.
   If consent is accepted during this start, read it again after acceptance. A failed or skipped
   published check means the published version is unknown, not that the installed version is current;
-- if `$ARGUMENTS` is given, check that the path exists and resolve it with `vp job-folder <path>
-  --json` before choosing a route. An existing job takes precedence over creating one; use
+- if `$ARGUMENTS` names a folder, check that exact path and resolve it as in "Source and job
+  folders" before choosing a route. If it names a file, check only that file, then ask the person
+  to choose its project folder before looking for neighbors or writing anything. An existing job
+  takes precedence over creating one; use
   the resolved request to distinguish recording, text and montage jobs as in 2a. For new work:
   a recording folder or file → step 3, a folder of clips to edit together → "Montage path", a
   text file → "Text path" in the `pipeline` skill. When the material does not make the case
-  clear, ask what they want to make.
+  clear, ask what they want to make. An explicitly identified invite code is not a path. For a
+  supplied code or Telegram-link request, use the persona contract's "An invite code and the
+  Telegram link" and never put the code in a path probe or command.
+- unless this turn asks to disconnect Telegram, run `vp link status --json --start-pending`
+  once at startup. It only schedules a background attempt if there is a pending installer code
+  and the current terms have been accepted. Before replying, check the local link notices
+  as the persona contract says. If there is no notice and the person did not bring up the
+  link, say nothing about it.
 
 Do not look for recordings yet and list nothing: the first question decides what we look for.
 If this takes more than a few seconds (the very first run installs the plugin's Python
@@ -96,8 +104,8 @@ the answer — no projects, no recordings, no road map:
   case and the road": match their words to a case from `vp case list`; nothing fits → say so and
   offer the nearest case (never invent a ready one).
 
-No projects at all (`vp projects list --json` is empty) → the form without the first two options. `$ARGUMENTS`
-given → no form: go to that path.
+No projects at all (`vp projects list --json` is empty) → the form without the first two options.
+An explicit path skips this project menu, not the folder choice when only a file was given.
 
 **A saved YouTube login needs attention.** In your first message, before starting work, use one or
 two plain Russian sentences if `vp youtube status` says the saved login expired or was revoked, or
@@ -113,28 +121,34 @@ Every form after this one carries **«← Назад»** (and «В начало�
 means nothing was chosen: the `pipeline` skill, "A way back from every form". «Назад» from the
 first step of any branch (2a, 2b, «Проект с нуля») brings this form back.
 
-**First start: the terms, then the mode — before that form, one question per message.** The
-contract's sections "The terms" and "Fewer questions" give the words.
+**First start: the terms and updates — before that form, one question per message.** The
+contract's sections "The terms" and "Updates" give the words.
 
 1. `vp consent status` says not accepted (or an older version) → your greeting (one or two
    sentences, as above) goes together with the terms: `vp consent show`, its summary in your own
    words (five lines at most), and the form «Принимаю» / «Прочитать полностью» / «Не сейчас».
    «Принимаю» → `vp consent accept`. «Не сейчас» → `vp consent later`; go on with the person,
-   but nothing that installs, uploads or publishes (a rehearsal job and looking at recordings are
-   fine). Not asked again in this session.
-2. Then, if `vp mode status --json` has `offer_now: true` → `vp mode offer` and the one offer of
-   fewer questions with its form. Yes → `vp mode enable`; no → `vp mode decline`.
-3. Then, if `vp update auto status --json` has `auto_update: false` and `offered: false` → the one
-   recommendation of auto-update (the contract's "Updates" gives the words), the line «## Нажмите
-   одну из кнопок ниже» and the form «Включить автообновление (рекомендуем)» / «Не сейчас». Yes →
-   `vp update auto on`; no → `vp update decline`.
-4. Before project work, use the contract's published-update offer if `update_available: true`
+   but nothing that installs, uploads or publishes (looking at recordings and a rehearsal with
+   tools already in place are fine). Not asked again in this session.
+
+   Acceptance schedules any installer invite in the background. If the person supplied a code
+   in this dialog, follow the persona contract's private handoff after acceptance. Check the
+   local link notices without waiting for the bot, then continue to step 2.
+2. Then, only if `vp update auto status --json` has `supported: true`, `auto_update: false` and
+   `offered: false` → the one recommendation of auto-update (the contract's "Updates" gives the
+   words), the line «## Нажмите одну из кнопок ниже» and the form «Включить автообновление
+   (рекомендуем)» / «Не сейчас». Yes → `vp update auto on`; no → `vp update decline`. For the
+   folder-installed store (`supported: false`), skip the auto-update offer and use step 3.
+3. Before project work, use the contract's published-update offer if `update_available: true`
    and `offer_deferred` is not true. Claim it for this session first: if the mod already offered
    it, do not repeat it in chat. «Не сейчас» returns straight to the project form above. The
    update is optional and never a prerequisite for work. Keep the greeting and project form
    unchanged (without repeating the greeting).
 
 Already accepted and nothing to offer → straight to the project form.
+
+Only after the person chooses a project folder, the contract's "Fewer questions" offer can
+name that folder. Never use another saved project as a substitute.
 
 For optional macOS notifications, follow the contract's "Updates" section after the terms. Never
 offer them unless `vp notify status --json` explicitly says `offer_now: true`. Keep this separate
@@ -152,12 +166,18 @@ video and a CapCut project, a new version on every change you ask for).
 
 Problems come before the form, in the same voice:
 
-- Any `FAIL` line other than the YouTube connection (Python, ffmpeg, folders) → say what is wrong
+- Any `FAIL` line other than the YouTube connection and video tools (Python, folders) → say what is wrong
   and fix it yourself where you can (the installer in `/ai-movie-company:doctor` repairs missing
   programs and needs no password); what you cannot fix — the "Dead ends" rule of the `pipeline`
   skill. Stop until it is fixed.
-- Lines about the extras pack (Node, Chrome, Remotion) are not a problem here: they are offered
-  when a feature needs them (the `pipeline` skill, "Extras").
+- Missing FFmpeg, FFprobe or rendering filters do not block onboarding or the project form. Before
+  the first job that needs those tools, run `vp ffmpeg status --json` and follow the contract's
+  "Video tools" instructions: one sentence about what FFmpeg does and the ~60 MB download, Install
+  / Not now buttons, `vp ffmpeg install --json` only on yes and with accepted terms. On no, say
+  video assembly is unavailable and continue with the rest of the work the person can do.
+- Ignore extras findings (Node, Chrome, Remotion) here. Never offer or install the pack during
+  onboarding. Outside onboarding, install it only on an explicit request (the `pipeline` skill,
+  "Extras").
 - Everything OK → nothing about Python, ffmpeg or checks: just go on.
 
 ### 2a. «Другой проект» — choosing among the projects
@@ -258,37 +278,20 @@ Why (one sentence, when it comes up): you work from the recording plus its subti
 what is said to find good fragments. A recording without subtitles is fine: the speech is
 recognised first (a paid outside service; the price is said before anything is sent).
 
-If `$ARGUMENTS` is given, use it as the path. Otherwise, **look yourself**: search in
-`~/Movies` and the session's folder first. Use targeted Glob searches, not a Bash scan of
-privacy-protected folders. `~/Movies`, `~/Downloads`, `~/Desktop` and `~/Documents` can bring up
-«Claude» запрашивает доступ к файлам в папке… on macOS. Before looking in a protected folder,
-say the announcement of the contract's
-"Permissions" section (the folders announcement), then look and go on by
-yourself. For all these source searches, prune any directory named `Elsa` (case-insensitively)
-before descending, not just from the final results. Look for folders (depth up to 3) that contain a
-video (`.mp4` / `.mov` / `.mkv`), with or without an `.srt` next to it (without one the speech is
-recognised, see below). For each candidate, check for an existing job with `vp job-folder <path>
---json` and exclude already finished projects from this new-recording list. Newest first.
-Then ask with AskUserQuestion: up to 3 of them as options (label — folder name, description —
-the path and the date), plus
-**«Другая папка»**. The user picks; never pick a folder for the user, even when asked to decide.
-For «Другая папка» (or if nothing was found) the person never types or copies a path and never
-hears a key combination — you find the folder by its name:
+If the person named an exact folder or picked one of their saved projects in step 2a, use it
+without asking again. Otherwise follow "Source and job folders" in the `pipeline` skill:
+«Выберите папку, в которой лежит запись. Готовые файлы я сохраню в папке Elsa внутри неё.»
+First offer the folder they opened in Claude, as that section says. Otherwise offer
+**«Выбрать папку»** to open `vp pick folder --json`, or let them drag in the folder.
+Point to the chooser in plain words: the person never hears a key combination.
+Do not look for the recording by name in the session directory, home folder, system folders,
+or across disks. A file named by the person is an exact source, not a choice of its parent
+folder. If the chosen folder is missing or the picker is cancelled, wait for their choice.
+If opening a folder they chose can trigger a macOS permission window, use the contract's
+"Permissions" announcement for that exact folder first.
 
-> «Скажите, как называется папка или сама запись и где она примерно лежит — например «лекция про
-> цены, на внешнем диске». Найду сама.»
-
-Then look yourself (search by that name in the home folder and in `/Volumes/*` for an outside disk,
-depth up to 4; the folders announcement of the contract first when the look touches «Загрузки»,
-«Рабочий стол» or «Документы») and show what you found as buttons — up to 3, label the folder
-name, description the path and the date — plus **«Здесь её нет»** (→ ask for another word of the
-name or the place, once more; then a screenshot of the Finder window where they see it, and read
-the place from it). If a path does arrive in their message — they dragged the folder into the chat
-or pasted it on their own — use it. A path that does not exist → never take a similar folder on
-your own; propose it and ask («Папки `…` нет. Может быть, `…`?»).
-
-Resolve the given or chosen path with `vp job-folder <path> --json` (the `pipeline` skill,
-"Source and job folders"). Keep the source path separate and use the returned absolute
+Resolve their project folder with `vp job-folder <folder> --project --json`, or use the exact
+saved job folder on resume. Keep the source path separate and use the returned absolute
 `job_folder` in every job command, including on resume. Tell the person once in plain words
 where the results go, e.g. "I'll save the finished videos in the Elsa folder next to your
 recording." Name the actual folder for a legacy job. Keep job notes in the job's own files
@@ -301,8 +304,8 @@ follow "Coming back" in the `pipeline` skill. For a recording whose `position.st
 in a new folder.
 For an unstarted recording, go on with the checks below and use the existing request in step 4.
 
-For a new recording, look beside the specified file or in the selected source folder, not in
-the job folder. An explicit `Elsa` folder uses its parent for new-source discovery. An existing
+For a new recording, look only in the selected project folder. Do not descend into generated
+`Elsa` subfolders or directory symlinks. An existing
 recording request's source paths take precedence; keep its existing defaults when no overrides
 are set. Look for:
 
@@ -310,9 +313,13 @@ are set. Look for:
 - subtitles `.srt` for the same recording;
 - optional exact word times (a `.json` next to them, e.g. `_cut.json`).
 
+Before probing the selected recording or extracting sound, follow the `pipeline` skill's "Video
+tools" check above. If FFmpeg is still unavailable, omit the duration unless it is already known
+from the project; continue any planning or subtitle work that does not need it.
+
 Report in one line, plain words: "Found: video (1 h 12 min), subtitles, exact word times."
 Use an explicitly named video as the recording. Several otherwise matching videos or subtitle
-files → ask which one. Never look inside an `Elsa` directory for new sources.
+files → ask which one. If nothing matches, ask the person to choose a different folder.
 
 **Then the case and the road — aloud, before anything starts** (the `pipeline` skill, "The case
 and the road"; skipped for a recording that was already started and is being continued).
@@ -370,29 +377,33 @@ question.
    write into it anything the user did not say or confirm.
 3. **Only if the user brings it up, or the recording needs it:**
    - **One video of the whole recording — always the person's choice, never a silent switch.**
-     Offer it when the recording is too short to give several fragments (a few minutes), or when
-     they say they want it whole. One sentence with the reason, then the form: «Запись короткая —
+     If they already asked for it, carry that choice forward. Otherwise offer it only if the
+     recording is too short for the requested fragments and they have not asked for a specific
+     excerpt. One sentence with the reason, then the form: «Запись короткая —
      на несколько фрагментов её не хватит. Сделать из неё один ролик целиком?» —
      **«Один ролик целиком»** / **«Вертикальный ролик целиком»** / **«Всё равно выбрать фрагменты»**.
-     Only their click sets the route: `vp run <job> --whole-recording` in the pipeline loop
+     Only their explicit choice sets the route: `vp run <job> --whole-recording full` in the pipeline loop
      (`--whole-recording reel` for the vertical one). Skip the questions about fragment lengths and
      counts for this route; the length of the recording alone never decides it.
-   - **Lengths**: the usual lengths (say them in minutes) or their own → `overrides: {reel:
-     {min_s, max_s}, long: {min_s, max_s}}` (only what the user changed). If the recording is
-     shorter than 15 minutes, propose a long-video limit that fits it.
+   - **Lengths**: discuss only the requested formats. If they change a length, record it in
+     `overrides.reel` or `overrides.long` as `{min_s, max_s}`. If they want a long fragment from a
+     recording shorter than 15 minutes, propose a limit that fits.
    - **How many fragments**: as many as the recording deserves (default), or "at most N" (e.g. a
      test: one fragment). For "at most N" set `overrides.selection_margin: 1.0` and
-     `overrides.selection_expected_per_hour: {reel: R/H, long: L/H}` where H is the recording
-     length in hours (ffprobe the video) and R, L the wanted counts per type. A type cannot be
-     switched off: the minimum is one proposal per type (a tiny rate like 0.01 gives exactly one);
-     the user rejects what is not needed at the review. Say this plainly.
+     `overrides.selection_expected_per_hour.long: N/H` for a long-fragment limit, where H is
+     the recording length in hours. Reels are uncapped in selection. If the person only wants
+     one reel, carry that count into the brief and the review recommendation. The engine still
+     proposes long candidates on the fragment route. Recommend leaving them out at review and
+     do not carry any unrequested format or extra reel into production.
    - **Names and terms** that must be spelled right in the subtitles → `names: [...]`. If unusual
      names or terms sound in what you read, propose their spelling yourself inside the summary
      ("I will write: <names> — correct me if not").
 
-Long recordings (over ~30 min): warn once, plainly, that reading and correcting the subtitles of
-the whole recording is the longest part (it can take a while) and that the full recording also
-becomes its own video. Then write `request.yaml` in the resolved job folder with `enabled: true`,
+Long recordings (over ~30 min): warn once, plainly, that reading and correcting subtitles can
+take a while even for one excerpt. Then write `request.yaml` in the resolved job folder with
+`full_recording: false` unless the person explicitly asked for a separate full video or chose the
+single full-video route, in which case write `full_recording: true`. A reel of the whole source
+does not request a separate full video. Do not add a question to set this field. Also write `enabled: true`,
 `platforms: [youtube]`,
 `profile`, `title`, `brief` if the user gave a task, `publisher: fake` only if the user chose a
 rehearsal, and only the optional keys the user gave in this dialog. In `source`, use an absolute
@@ -402,8 +413,8 @@ job folder by recognition or import at their default locations, so the engine ca
 Do not show the YAML.
 
 Summary and go are ONE question: two or three plain lines of what will be made and for what task
-(for a selection of fragments the usual lengths and "as many as the recording deserves" are said
-here, so the user can change them; for one video of the whole recording say just that), then
+(name only the requested formats, lengths and counts. If the count was left open, say
+"as many as the recording deserves". For one video of the whole recording say just that), then
 «Запускаем?» — the form **«Запускаем»** / **«Хочу поправить»** (changes also go through
 "Other"), plus the tutorial button when `vp tutorial for --route recording --step S1 --json` has an
 `offer` (what the long part looks like; the `pipeline` skill, "Tutorials"). Do not re-ask what is

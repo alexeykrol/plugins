@@ -232,7 +232,7 @@ def analyse_video(path: Path, threshold: float = THRESHOLD, timeout_s: float = 3
     if not info.get("width"):
         raise VPError("data", f"{path.name}: no video stream")
     graph = (f"[0:v:0]scale=320:-2,split[a][b];[a]select='gt(scene,{threshold})',showinfo[o1];"
-             f"[b]fps={SAMPLE_FPS},scale=160:-2,signalstats,metadata=mode=print[o2]")
+             f"[b]fps={SAMPLE_FPS},scale=160:-2,{media.SIGNALSTATS},metadata=mode=print[o2]")
     outs = ["-map", "[o1]", "-f", "null", "-", "-map", "[o2]", "-f", "null", "-"]
     if info.get("has_audio"):
         graph += ";[0:a:0]ebur128=framelog=info[o3]"

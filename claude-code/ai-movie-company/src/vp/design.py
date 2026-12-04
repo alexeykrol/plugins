@@ -39,6 +39,8 @@ HIGHLIGHTS = ("word", "phrase", "none")
 
 def item_kind(job: Job, item: str) -> str:
     if item == FULL:
+        if not job.full_recording:
+            raise VPError("data", "unknown item 'full' (request.yaml full_recording: false)")
         return "full"
     data = read_yaml(job.fragments_yaml, default={}) or {}
     for f in data.get("fragments") or []:
@@ -72,11 +74,11 @@ def set_design(job: Job, renderer: str | None, captions: str | None = None,
     if renderer is not None and renderer not in RENDERERS:
         raise VPError("data", f"--renderer must be one of {list(RENDERERS)}")
     if renderer == "remotion":
-        from .adapters.render_remotion import missing_tools
-        miss = missing_tools(job_config(job))
+        from .adapters.render_remotion import missing_design_tools
+        miss = missing_design_tools(job_config(job))
         if miss:
             raise VPError("data", "the design look needs " + " and ".join(miss) + " on this computer; "
-                                  "install it and ask again (the plain look stays for now)")
+                                  "`vp extras install` (the plain look stays for now)")
     design = job.design()
     if renderer is not None:
         design["renderer"] = renderer

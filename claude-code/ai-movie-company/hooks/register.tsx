@@ -189,7 +189,6 @@ let lookWork = Promise.resolve()
 let savedLook = DEFAULT_LOOK
 let unsavedLook = false
 let appleToolsMissing: Promise<boolean> | undefined
-let appleInstallCardAt: number | undefined
 let isContractSent = false
 /** False until the words' language came from the store, the system or the conversation. */
 let isLangKnown = false
@@ -1121,28 +1120,6 @@ function unquote(word: string): string {
   return quoted === null ? word : quoted[2] + (quoted[3] ?? '')
 }
 
-const INSTALLER_URL = 'https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/install.sh'
-
-function invokesInstaller(command: string): boolean {
-  let fromInstallerCurl = false
-  for (const { words, after } of shellCommands(command)) {
-    if (words.length === 0 && after === '\n') continue // A pipeline may continue on the next line.
-    const [head, ...args] = words.map(unquote)
-    if (/^(?:(?:\/usr)?\/bin\/)?(?:ba)?sh$/.test(head ?? '')) {
-      // Do not confuse a command string or a positional argument with the script being run.
-      let i = 0
-      while (/^-[eluxv]+$/.test(args[i] ?? '')) i++
-      if (fromInstallerCurl && (i === args.length || args[i] === '-s')) return true
-      if (args[i] === '--') i++
-      const script = args[i]
-      if (script !== undefined && /^(?:[^\r\n]*\/)?install\.sh$/.test(script) && !script.startsWith('-')) return true
-    }
-    fromInstallerCurl = after === '|' && /^(?:\/usr\/bin\/)?curl$/.test(head ?? '') &&
-      args.includes(INSTALLER_URL)
-  }
-  return false
-}
-
 const PRIVATE_HOME_FOLDERS = new Set(['Desktop', 'Documents', 'Downloads', 'Music', 'Movies', 'Pictures', 'Library'])
 const HOME_GLOBS = new Set(['*', '.*', '.[!.]*', '.??*'])
 
@@ -1210,84 +1187,6 @@ async function scansPrivateHome($: EngineInterface, command: string): Promise<bo
         homePath(args[0]!, (await $.env.get('HOME'))?.replace(/\/+$/, '')) === ''))
   }
   return false
-}
-
-const APPLE_INSTALL_CARD = {
-  ru: {
-    title: 'Нажмите «Установить» в окне Apple',
-    how: 'В окне Apple с предложением установить инструменты разработчика нажмите «Установить». Потом Apple покажет лицензию — нажмите «Agree» («Принимаю»).',
-    not_this: 'Не нажимайте «Не сейчас» / Cancel',
-    after: 'Дальше установщик ждёт Apple (до 30 минут) и продолжит сам — я напишу, когда закончит.',
-    buttons: ['Нажал(а) «Установить»'],
-  },
-  en: {
-    title: 'Click “Install” in the Apple window',
-    how: 'In the Apple window asking to install developer tools, click “Install”. Then Apple will show its license agreement. Click “Agree”.',
-    not_this: 'Do not click “Not Now” or “Cancel”',
-    after: 'The installer will wait for Apple (up to 30 minutes) and continue on its own. I’ll let you know when it finishes.',
-    buttons: ['I clicked “Install”'],
-  },
-}
-
-async function showAppleInstallCard($: EngineInterface): Promise<void> {
-  if (!(await developerToolsMissing($))) return
-  const stored = await $.store.get(STORE_LANG)
-  const at = await $.clock.now()
-  if (appleInstallCardAt !== undefined && at - appleInstallCardAt < 60_000) return
-
-  // Reserve the slot before drawing so concurrent Bash launches cannot both show the card.
-  appleInstallCardAt = at
-  try {
-    const shown = await showAction($, APPLE_INSTALL_CARD[isLang(stored) ? stored : 'ru'])
-    if (shown.deny === undefined) return
-  } catch {
-    // A card failure must not prevent the installer from running.
-  }
-  if (appleInstallCardAt === at) appleInstallCardAt = undefined
-}
-
-/** Apple's installer app, as the installer finds it (pgrep -f: the process name is cut to 16). */
-const APPLE_WINDOW_PROCESS = 'Install Command Line Developer Tools'
-const APPLE_WINDOW_POLL_MS = 2000
-const APPLE_WINDOW_WATCH_MS = 90_000
-let appleWindowWatch: { cancel(): void } | undefined
-
-/**
- * The installer opens Apple's window only when the Mac has room for the tools; a run that stops
- * on disk space opens none. So the Install card waits for the window itself to appear, for a
- * minute and a half after the installer starts, and is never shown for a window that is not there.
- */
-function watchAppleWindow($: EngineInterface): void {
-  appleWindowWatch?.cancel()
-  let started: number | undefined
-  let busy = false
-  const stop = (): void => {
-    appleWindowWatch?.cancel()
-    appleWindowWatch = undefined
-  }
-  try {
-    appleWindowWatch = $.clock.every(APPLE_WINDOW_POLL_MS, () => {
-      if (busy) return
-      busy = true
-      ;(async () => {
-        const now = await $.clock.now()
-        started ??= now
-        if (now - started > APPLE_WINDOW_WATCH_MS) {
-          stop()
-          return
-        }
-        const probe = await $.process.run(['/usr/bin/pgrep', '-f', APPLE_WINDOW_PROCESS], { timeoutMs: 3000 })
-        if (probe.exitCode === 0) {
-          stop()
-          await showAppleInstallCard($)
-        }
-      })().catch(() => stop()).finally(() => {
-        busy = false
-      })
-    })
-  } catch {
-    appleWindowWatch = undefined
-  }
 }
 
 function developerToolsMissing($: EngineInterface): Promise<boolean> {
@@ -2938,9 +2837,6 @@ async function panelProject($: EngineInterface): Promise<ProjectView> {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     appleToolsMissing = undefined
-    appleInstallCardAt = undefined
-    appleWindowWatch?.cancel()
-    appleWindowWatch = undefined
     await panelPrepare($, e.cwd, e.surface !== null)
     await $.command.register({
       name: 'director',
@@ -3104,14 +3000,13 @@ export const register: Register = on => {
     const command = input.command ?? asRecord(input.input).command
     if (e.tool === 'Bash' && typeof command === 'string' && invokesAppleStub(command) &&
         await developerToolsMissing($)) {
-      return { deny: "Apple's developer tools are not installed. That command opens Apple's install window. Follow /ai-movie-company:doctor to run the plugin installer instead." }
+      return { deny: "Apple's developer tools are not installed. That command opens Apple's install window. Choose a command that does not need those tools." }
     }
     if (e.tool === 'Bash' && typeof command === 'string') {
       try {
         if (await scansPrivateHome($, command)) {
           return { deny: 'macOS will ask the person for access to private folders. Measure free space with df -k ~ and open System Settings → General → Storage instead.' }
         }
-        if (invokesInstaller(command) && await developerToolsMissing($)) watchAppleWindow($)
       } catch {
         // When the command or the host cannot be checked, let Bash go on.
       }

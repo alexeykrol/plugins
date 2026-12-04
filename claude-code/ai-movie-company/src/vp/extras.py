@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .claude_cli import find_claude
 from .core.errors import VPError
 from .core.io import read_yaml, write_yaml
 from .core.paths import vp_home
@@ -163,15 +164,6 @@ def classify(text: str) -> str:
     """network | other — so the owner hears "the internet dropped" rather than a stack trace."""
     t = (text or "").lower()
     return "network" if any(w in t for w in _NET_WORDS) else "other"
-
-
-def find_claude() -> str | None:
-    """The Claude command line: PATH, then the official installer's place (~/.local/bin)."""
-    w = shutil.which("claude")
-    if w:
-        return w
-    p = Path.home() / ".local" / "bin" / "claude"
-    return str(p) if p.is_file() else None
 
 
 def _claude_env() -> dict[str, str]:
@@ -287,7 +279,7 @@ def _config(home) -> dict[str, Any]:
 
 
 def design_ready(home=None, config: dict[str, Any] | None = None) -> bool:
-    """The design look can run here — from the add-ons or from the owner's own Node and Chrome."""
+    """The current workspace has the pinned packages and can use the pack's or the owner's tools."""
     from .adapters.render_remotion import missing_tools
     cfg = config if config is not None else _config(home)
     return _workspace_ready(cfg) and not missing_tools(cfg)
@@ -547,7 +539,7 @@ def install(home=None, fetch: Fetch = http_fetch, log: Callable[[str], None] = p
                     ws.ensure(log)                         # refreshes the code only; no network
                     log("Remotion project: already installed")
                     return
-                ws.ensure(lambda m: None)                  # its own line is said here, once
+                ws.ensure(lambda m: None, install=True)    # its own line is said here, once
                 log("Remotion project: ready")
             attempt("workspace", _ws)
     if plugin:

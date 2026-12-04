@@ -16,7 +16,8 @@ _ITEM_RE = re.compile(r"^\[(\d+)\] type: (\w+) \| order: (\d+)", re.M)
 def s10_graph(task: str, prompt: str, inputs: dict[str, str]) -> str:
     items = [(int(n), kind, int(order)) for n, kind, order in _ITEM_RE.findall(inputs.get("items", ""))]
     frags = sorted((i for i in items if i[0] != 0), key=lambda i: i[2])
-    links = [{"from": 0, "to": n, "kind": "fragment"} for n, _k, _o in frags[:5]]
+    links = ([{"from": 0, "to": n, "kind": "fragment"} for n, _k, _o in frags[:5]]
+             if any(n == 0 for n, _kind, _order in items) else [])
     for pos, (n, _k, _o) in enumerate(frags):
         if pos + 1 < len(frags):
             links.append({"from": n, "to": frags[pos + 1][0], "kind": "next"})

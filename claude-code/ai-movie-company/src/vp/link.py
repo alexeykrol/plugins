@@ -1,0 +1,520 @@
+"""Telegram pairing and closed milestone delivery, without telemetry identity or project content."""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import secrets
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+from .core.io import atomic_write, now_iso, parse_iso
+from .core.paths import vp_home
+
+DEFAULT_URL = "https://aikrol.questtales.com/elsa-bot/api/v1"
+REDEEM_LOCK = ".link-redeem.lock"
+DEFERRED_LOCK = ".link-deferred.lock"
+CODE_RE = re.compile(r"[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}")
+# The last base64url character of exactly 32 bytes has two zero padding bits.
+KEY_RE = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
+KINDS = frozenset({"project_started", "video_ready"})
+ROUTES = frozenset({"recording", "text"})
+TIMEOUT = 5.0  # callers are detached workers, or the person is waiting for this answer
+QUIET_REVOKE_TIMEOUT = 1.0
+BACKOFF = (0.15, 0.35)
+# Private one-turn handoff from hooks/journal_prompt.py, not an expiry on the invite itself.
+DIALOG_MAX_AGE = 600
+REDEEM_REASONS = {
+    "used": "This code has already been used.",
+    "unknown": "The bot does not recognise this code.",
+    "locked": "Please try again later because there have been too many attempts.",
+    "revoked": "The bot no longer accepts this Telegram link.",
+}
+LINKED_LINE = ("Я связалась с Эльзой в Telegram. Там можно спросить меня и оставить отзыв. "
+               "Отключить: «Эльза, отключи Telegram».")
+
+
+def _path() -> Path:
+    return vp_home() / "link.json"
+
+
+@contextlib.contextmanager
+def _lock(name: str = ".link.lock", *, blocking: bool = True) -> Iterator[None]:
+    # Lock stable inodes, not link.json (which is replaced atomically). The state lock
+    # never spans HTTP, so status and milestone callers do not wait for the network.
+    home = vp_home()
+    home.mkdir(parents=True, exist_ok=True)
+    fd = os.open(home / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        yield
+    finally:
+        os.close(fd)
+
+
+def _read() -> dict[str, Any]:
+    try:
+        doc = json.loads(_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(doc, dict):
+        raise ValueError("Invalid Telegram link state")
+    return doc
+
+
+def _save(doc: dict[str, Any]) -> None:
+    # atomic_write uses a private 0600 mkstemp in this same directory.
+    atomic_write(_path(), json.dumps(doc) + "\n")
+
+
+def _is_key(key: Any) -> bool:
+    return isinstance(key, str) and KEY_RE.fullmatch(key) is not None
+
+
+def _generation(key: str) -> str:
+    return hashlib.sha256(key.encode("ascii")).hexdigest()
+
+
+def _accepted() -> bool:
+    from .safety import consent_state
+    return consent_state()["accepted"]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _post(path: str, body: dict[str, Any], key: str | None = None, *,
+          timeout: float = TIMEOUT) -> tuple[int, dict[str, Any]]:
+    try:
+        req = urllib.request.Request(DEFAULT_URL + path, json.dumps(body).encode("utf-8"),
+                                     {"Content-Type": "application/json"}, method="POST")
+        if key is not None:
+            req.add_unredirected_header("Authorization", "Bearer " + key)
+        # Use neither an environment proxy nor an HTTP redirect for the bearer or invite code.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+        try:
+            response = opener.open(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            response = e
+        with response:
+            status = response.code
+            # Milestones and unlink have no response data that we need to process.
+            if path != "/link/redeem" or not (status == 200 or 400 <= status < 500):
+                return status, {}
+            try:
+                result = json.loads(response.read(4096))
+            except (OSError, ValueError):
+                result = {}
+            return status, result if isinstance(result, dict) else {}
+    except Exception:
+        # A URL error or a bad server response can carry secrets. Do not expose either.
+        return 0, {}
+
+
+def _invite_path() -> Path:
+    return vp_home() / "invite-code"
+
+
+def _install_code() -> str | None:
+    try:
+        with os.fdopen(os.open(_invite_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),
+                       "rb") as source:
+            mode = os.fstat(source.fileno()).st_mode
+            if stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o600:
+                code = source.read(10).removesuffix(b"\n").decode("ascii")
+                return code if CODE_RE.fullmatch(code) else None
+    except (OSError, UnicodeError):
+        pass
+    return None
+
+
+def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
+    """Redeem under the redeem lock, persisting the same key across lost responses."""
+    if not _accepted():
+        return 5, "Accept the current terms before using an invite code."
+    from .telemetry import plugin_version  # release metadata only, not telemetry state
+    version = plugin_version()
+    digest = hashlib.sha256(code.encode("ascii")).hexdigest()
+    with _lock():
+        doc = _read()
+        # An installer retry and a fresh code typed in the dialog must not overwrite
+        # one another's key. Store neither plaintext code, and use null for revocation.
+        pending = doc.get("pending", {})
+        key = pending.get(digest)
+        if digest in pending and key is None:
+            return 2, REDEEM_REASONS["revoked"]
+        if not _is_key(key):
+            key = secrets.token_urlsafe(32)
+        if key in doc.get("revoking", []):
+            return 2, REDEEM_REASONS["revoked"]
+        if key != pending.get(digest):
+            pending[digest] = key
+            doc["pending"] = pending
+            _save(doc)
+    if not _accepted():
+        return 5, "Accept the current terms before using an invite code."
+    status, result = _post("/link/redeem", {"code": code, "plugin_version": version, "link_key": key})
+    confirmed = status == 200 and result.get("activated") is True
+    reason = result.get("reason") if 400 <= status < 500 else None
+    if status == 429:
+        reason = "locked"
+    if confirmed or reason in ("used", "unknown") or (status == 401 and reason == "revoked"):
+        with _lock():
+            doc = _read()  # A milestone on the previous confirmed link may have updated it.
+            pending = doc.pop("pending")
+            if confirmed:
+                at = now_iso()
+                doc = {**_off_state(doc), "activated_at": at, "linked_at": at, "link_key": key, "seq": 0}
+                if notify:
+                    doc["link_on_notice"] = True
+            if reason == "revoked":
+                # Keep the installer file, but never retry a revoked key on session start.
+                pending[digest] = None
+            else:
+                pending.pop(digest, None)
+            if pending:
+                doc["pending"] = pending
+            _save(doc)
+        if (confirmed or reason in ("used", "unknown")) and _install_code() == code:
+            _invite_path().unlink(missing_ok=True)
+    if confirmed:
+        return 0, LINKED_LINE
+    if isinstance(reason, str) and reason in REDEEM_REASONS:
+        return 2, REDEEM_REASONS[reason]
+    return 2, "The bot did not confirm activation."
+
+
+def start_pending() -> None:
+    """Schedule retries off the dialog path. Only revokes can run without consent."""
+    try:
+        doc = _read()
+        if doc.get("revoking") or ((_invite_path().is_file() or doc.get("deferred_events")) and _accepted()):
+            _spawn_worker(["--pending-invite"])
+    except Exception:
+        pass  # The next Elsa start can try again.
+
+
+def _redeem_pending() -> None:
+    try:
+        with _lock(REDEEM_LOCK, blocking=False):
+            _retry_revokes(timeout=QUIET_REVOKE_TIMEOUT)
+            if (code := _install_code()) is not None:
+                _redeem(code, notify=True)
+        if _read().get("deferred_events"):
+            with _lock(DEFERRED_LOCK, blocking=False):
+                doc = _read()
+                if _is_key(key := doc.get("link_key")):
+                    generation = _generation(key)
+                    for body in doc.get("deferred_events", {}).values():
+                        _deliver(body, generation)
+    except Exception:
+        pass  # Another attempt is in progress, or local state could not be read or saved.
+
+
+def _dialog_path() -> Path | None:
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
+    return vp_home() / ".link-dialog" / hashlib.sha256(session.encode("utf-8")).hexdigest() if session else None
+
+
+def _dialog_ready() -> bool:
+    try:
+        path = _dialog_path()
+        return path is not None and time.time() - path.stat().st_mtime <= DIALOG_MAX_AGE
+    except OSError:
+        return False
+
+
+def _dialog_code() -> str | None:
+    path = _dialog_path()
+    if path is None or not path.is_file():
+        return None
+    # Atomically claim the private stdin source so another command cannot consume the same prompt.
+    with tempfile.TemporaryDirectory(prefix=".claim-", dir=path.parent) as private:
+        claimed = Path(private) / "code"
+        try:
+            path.rename(claimed)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(os.open(claimed, os.O_RDONLY | os.O_NOFOLLOW), encoding="ascii") as pipe:
+            claimed.unlink()
+            if time.time() - os.fstat(pipe.fileno()).st_mtime > DIALOG_MAX_AGE:
+                return None
+            return pipe.read(256)
+
+
+def _off_state(doc: dict[str, Any], *, notify: bool = False) -> dict[str, Any]:
+    out = {"activated_at": doc["activated_at"]} if "activated_at" in doc else {}
+    if doc.get("revoking"):
+        out["revoking"] = doc["revoking"]
+    if notify:
+        out["link_off_notice"] = True
+        if "pending" in doc:
+            out["pending"] = doc["pending"]  # Revocation of an older link is not a redeem result.
+    return out
+
+
+def _retry_revokes(*, timeout: float = TIMEOUT) -> bool:
+    """Caller holds REDEEM_LOCK. Checkpoint each confirmation without holding the state lock over HTTP."""
+    keys = _read().get("revoking", [])
+    all_confirmed = True
+    for key in keys:
+        status, _ = _post("/link/revoke", {}, key, timeout=timeout)
+        if status != 401 and not 200 <= status < 300:
+            all_confirmed = False
+            continue
+        with _lock():
+            doc = _read()
+            remaining = [item for item in doc["revoking"] if item != key]
+            if remaining:
+                doc["revoking"] = remaining
+            else:
+                del doc["revoking"]
+            _save(doc)
+    return all_confirmed
+
+
+def _off() -> tuple[int, str]:
+    with _lock(REDEEM_LOCK):
+        with _lock():
+            doc = _read()
+            # A pending key may be live remotely when a redeem response was lost.
+            keys = list(dict.fromkeys(key for key in (*doc.get("revoking", []), doc.get("link_key"),
+                                                      *doc.get("pending", {}).values()) if _is_key(key)))
+            off = _off_state(doc)
+            if keys:
+                off["revoking"] = keys
+            _invite_path().unlink(missing_ok=True)
+            if (path := _dialog_path()) is not None:
+                path.unlink(missing_ok=True)
+            if doc != off:
+                _save(off)
+        if not keys:
+            return 0, "Telegram is not linked on this Mac."
+        if _retry_revokes():  # Leaving never needs accepted terms.
+            return 0, "Telegram is unlinked on this Mac and the bot confirmed it."
+    return 0, "Telegram is unlinked on this Mac. The bot has not confirmed it yet. Will retry."
+
+
+def _utc(value: str) -> str:
+    """The bot accepts UTC only, ending in Z."""
+    return parse_iso(value).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _is_utc(value: Any) -> bool:
+    return isinstance(value, str) and _date(value) is not None and _utc(value) == value
+
+
+def _date(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return parse_iso(value).isoformat(timespec="seconds")
+    except ValueError:
+        return None
+
+
+def status(*, ack_notice: bool = False) -> dict[str, Any]:
+    doc = _read()
+    notices = ("link_on_notice", "link_off_notice")
+    if ack_notice and any(doc.get(k) is True for k in notices):
+        with _lock():
+            doc = _read()
+            if any(doc.get(k) is True for k in notices):
+                _save({k: v for k, v in doc.items() if k not in notices})
+    activated_at, linked_at = _date(doc.get("activated_at")), _date(doc.get("linked_at"))
+    linked = _is_key(doc.get("link_key"))
+    event = doc.get("last_event")
+    return {"activated": activated_at is not None, "linked": linked, "activated_at": activated_at,
+            "linked_at": linked_at if linked else None,
+            "last_event": {"kind": event["kind"], "at": _date(event.get("at"))}
+            if isinstance(event, dict) and event.get("kind") in KINDS else None,
+            "link_on_notice": linked and doc.get("link_on_notice") is True,
+            "link_off_notice": doc.get("link_off_notice") is True, "terms_accepted": _accepted(),
+            "dialog_ready": _dialog_ready()}
+
+
+def _spawn_worker(args: list[str], *, stdin: int = subprocess.DEVNULL) -> subprocess.Popen:
+    env = dict(os.environ)
+    env.pop("ELSA_CODE", None)
+    src = str(Path(__file__).resolve().parents[1])
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return subprocess.Popen([sys.executable, "-m", "vp.link", *args], env=env, stdin=stdin,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True, close_fds=True)
+
+
+def _spawn(body: dict[str, Any], generation: str) -> None:
+    # A fixed-size pipe message contains only the closed event and a local generation fingerprint.
+    # No job path, invite code, or bearer in the child's argv, environment, or stdio logs.
+    wire = json.dumps({"body": body, "generation": generation}).encode("ascii")
+    proc = _spawn_worker([], stdin=subprocess.PIPE)
+    with proc.stdin as pipe:
+        pipe.write(wire)
+
+
+def emit(kind: str, route: str, job_path: str | Path) -> bool:
+    """Claim a milestone once per job, reserve its sequence, and return without waiting for HTTP."""
+    try:
+        if kind not in KINDS or route not in ROUTES or not _is_key(_read().get("link_key")):
+            return False
+        if not _accepted():
+            return False
+        body: dict[str, Any] = {"kind": kind, "route": route, "at": _utc(now_iso())}
+        digest = hashlib.sha256(os.fsencode(Path(job_path).resolve())).hexdigest()
+        with _lock():
+            doc = _read()
+            key = doc.get("link_key")
+            if not _is_key(key):
+                return False
+            seq = doc.get("seq")
+            if type(seq) is not int or seq < 0:
+                return False
+            mark = vp_home() / "link-milestones" / f"{digest}.{kind}"
+            mark.parent.mkdir(mode=0o700, exist_ok=True)
+            try:
+                os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+            except FileExistsError:
+                return False
+            body["seq"] = doc["seq"] = seq + 1
+            _save(doc)
+        _spawn(body, _generation(key))
+        return True
+    except Exception:
+        return False  # Never fail an engine command or expose link state.
+
+
+def _deliver(body: dict[str, Any], generation: str) -> None:
+    for attempt in range(len(BACKOFF) + 1):
+        if attempt:
+            time.sleep(BACKOFF[attempt - 1])
+        if not _accepted():
+            return
+        with _lock():
+            # Admit each attempt against the current state. Off does not wait for admitted HTTP.
+            doc = _read()
+            key = doc.get("link_key")
+            if not _is_key(key) or _generation(key) != generation or key in doc.get("revoking", []):
+                return
+        status, _ = _post("/events", body, key)
+        if 0 < status < 500:
+            with _lock():
+                doc = _read()
+                if doc.get("link_key") != key:
+                    return
+                if status == 401:
+                    _save(_off_state(doc, notify=True))
+                    return
+                deferred = doc.get("deferred_events", {})
+                seq = str(body["seq"])
+                if status == 429:
+                    # Retry on a later session start, using the same idempotent sequence and payload.
+                    if seq not in deferred:
+                        deferred[seq] = body
+                        doc["deferred_events"] = deferred
+                        _save(doc)
+                    return
+                changed = deferred.pop(seq, None) is not None
+                if not deferred:
+                    doc.pop("deferred_events", None)
+                if status == 200 and body["seq"] > doc.get("last_event", {}).get("seq", 0):
+                    doc["last_event"] = {k: body[k] for k in ("kind", "at", "seq")}
+                    changed = True
+                if changed:
+                    _save(doc)
+            return
+
+
+def _worker() -> None:
+    try:
+        packet = json.loads(sys.stdin.buffer.read(1024))
+        body, generation = packet["body"], packet["generation"]
+        if (set(body) != {"kind", "route", "seq", "at"}
+                or body["kind"] not in KINDS or body["route"] not in ROUTES
+                or type(body["seq"]) is not int or body["seq"] < 1
+                or not _is_utc(body["at"])):
+            return
+        _deliver(body, generation)
+    except Exception:
+        pass  # Detached best-effort work. Do not print tracebacks, state or remote text.
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse's default messages echo unknown arguments and invalid choice values.
+        self.exit(2, "Invalid Telegram link command. See vp link --help.\n")
+
+
+def main(argv: list[str]) -> int:
+    parser = _Parser(prog="vp link", allow_abbrev=False)
+    sub = parser.add_subparsers(dest="action", required=True)
+    redeem = sub.add_parser("redeem", allow_abbrev=False, help="redeem an invite and link Telegram")
+    source = redeem.add_mutually_exclusive_group()
+    source.add_argument("--dialog", action="store_true", help=argparse.SUPPRESS)
+    source.add_argument("code", nargs="?", metavar="CODE", help="reads stdin when omitted")
+    show = sub.add_parser("status", allow_abbrev=False, help="show local link status")
+    show.add_argument("--json", action="store_true")
+    show.add_argument("--ack-notice", action="store_true", help=argparse.SUPPRESS)
+    show.add_argument("--start-pending", action="store_true", help=argparse.SUPPRESS)
+    sub.add_parser("off", allow_abbrev=False, help="unlink Telegram")
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "status":
+            if args.start_pending:
+                start_pending()
+            doc = status(ack_notice=args.ack_notice)
+            if args.json:
+                print(json.dumps(doc))
+            else:
+                print("Invite activated." if doc["activated"] else "Invite not activated.")
+                print("Telegram is linked." if doc["linked"] else "Telegram is not linked.")
+                if at := doc["linked_at"] or doc["activated_at"]:
+                    print(f"Date: {at}")
+                if event := doc["last_event"]:
+                    print(f"Last event: {event['kind']} ({event['at']})")
+                if args.ack_notice and doc["link_on_notice"]:
+                    print(LINKED_LINE)
+                if args.ack_notice and doc["link_off_notice"]:
+                    print("The bot no longer accepts this Telegram link.")
+            return 0
+        if args.action == "redeem":
+            if not _accepted():
+                rc, message = 5, "Accept the current terms before using an invite code."
+            else:
+                raw = None if args.dialog else args.code if args.code is not None else sys.stdin.readline(256)
+                with _lock(REDEEM_LOCK):
+                    if args.dialog:
+                        raw = _dialog_code()
+                    code = re.sub(r"[\s-]", "", raw or "")
+                    if raw is None:
+                        rc, message = 2, "No invite code was available from this Elsa session."
+                    elif not code.isascii() or not CODE_RE.fullmatch(code.upper()):
+                        rc, message = 2, "Enter the eight letters or digits from the invite code."
+                    else:
+                        rc, message = _redeem(code.upper())
+        else:
+            rc, message = _off()
+    except Exception:
+        rc, message = 2, "The Telegram link command could not read or save its local data."
+    print(message)
+    return rc
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--pending-invite"]:
+        _redeem_pending()
+    elif not sys.argv[1:]:
+        _worker()

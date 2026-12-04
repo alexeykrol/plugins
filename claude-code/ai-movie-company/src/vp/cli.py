@@ -2,7 +2,7 @@
 
   run <job> [--whole-recording [full|reel]]  run the pipeline until done / gate / failure
   status <job>                               print status summary
-  job-folder <path> [--json]                 resolve the workspace without writing
+  job-folder <path> [--project] [--json]     resolve the workspace without writing
   stage <job> <id> [--item X] [--force] [--reset]
   reel <job> [--item ID] [--json]             compile, render and check local reels
   long-plan <job> [--json]                    compile a local long-video timeline
@@ -17,6 +17,7 @@
   review show|preview|set|add|close ...      S3b gate in the dialog: vp.gates.review:main(argv)
   approve show|set ...                       S9 gate in the dialog: vp.gates.approve:main(argv)
   doctor [--json]                            machine/config readiness: vp.doctor:main(argv)
+  ffmpeg status|install [--json]             check or install the pinned video tools: vp.ffmpeg:main
   youtube authorize|convert-token|status|disconnect  OAuth setup / check / revoke + delete: vp.adapters.youtube:main(argv)
   results <job> [--json]                     what came out (links, files, states): vp.watch:results_main
   progress <job> [--json] [--wait N]         current long step, one line: vp.watch:progress_main
@@ -38,8 +39,8 @@
   captions plan|exact|keep --job <job>       exact caption timing for a recording with subtitles
                                              only (word times by the person's click): vp.captions:main
   journal note|show                          dialog journal: vp.journal:main
-  feedback pack [--reveal]                   journal + notes + doctor + versions -> one file in
-                                             ~/Movies/AI Movie Company/Feedback
+  feedback pack --project <folder> [--reveal]  journal + project notes + doctor + versions ->
+                                             one file in <project folder>/Elsa/feedback/
   resolve export <job> [item ...]            FCPXML rough cut + .srt (DaVinci Resolve, Final Cut Pro):
                                              vp.adapters.fcpxml:main (alias: fcpxml)
   asks add|set|list <job|-> ...              ledger of the person's requests: vp.asks:main
@@ -64,6 +65,7 @@
                                              <job>/music: vp.adapters.elevenlabs:music_main
   telemetry status|on|off|show|flush|show-id  test-period telemetry (allowlisted fields only,
                                              after the terms; `show` sends nothing): vp.telemetry:main
+  link redeem|status|off                     redeem a Telegram invite, check or unlink: vp.link:main
   insight add|preview       record or preview a filtered insight card: vp.insight:main
   messages poll|ack                          messages from the authors: vp.messages:main
   pick folder|file [--json]                 open the macOS folder or file chooser: vp.pick:main
@@ -136,6 +138,7 @@ SUBCOMMAND_MAINS = {
     "asks": "vp.asks:main",
     "design": "vp.design:main",
     "extras": "vp.extras:main",
+    "ffmpeg": "vp.ffmpeg:main",
     "projects": "vp.projects:main",
     "text": "vp.text:main",
     "check": "vp.check:main",
@@ -179,14 +182,14 @@ MEDIA_COMMANDS = {
     "music": "vp.adapters.elevenlabs:music_main",
 }
 SUBCOMMAND_MAINS.update(MEDIA_COMMANDS)
-# Local-only command names are also kept out of the receiver's telemetry vocabulary.
-LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main"}
+# These commands do not record invocation telemetry, even if named in its closed vocabulary.
+LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main", "link": "vp.link:main"}
 DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # ---------------------------------------------------------------------------------------------
 # commands that may run long (render, upload, export, install): a busy marker while they run,
 # except the quick sub-commands listed in QUICK_SUBCOMMANDS
 BUSY_COMMANDS = {"run", "stage", "resolve-upload", "approve-ingest", "capcut", "resolve", "fcpxml",
-                 "extras", "design", "check", "transcribe", "captions",
+                 "extras", "ffmpeg", "design", "check", "transcribe", "captions",
                  "stock", "images", "shots", "montage", "takes", "voice", "music", "text"}
 QUICK_SUBCOMMANDS = {("extras", "status"), ("extras", "check"), ("extras", "decide"),
                      ("text", "new"), ("text", "status"), ("text", "approve"),
@@ -278,6 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", help="pipeline home (sets VP_HOME; default ~/.ai_video_pipeline)")
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("job-folder", help="resolve a folder or source file to its job folder")
+    s.add_argument("--project", action="store_true", help="treat the path as the chosen project folder, even if named Elsa")
     s.add_argument("path")
     s.add_argument("--json", action="store_true")
     for name in ("run", "status", "unlock", "approve-ingest", "judge-pending"):
@@ -285,7 +289,8 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("job")
         if name == "run":
             s.add_argument("--whole-recording", nargs="?", const="full", choices=("full", "reel"),
-                           help="make one full video or vertical reel from the entire recording")
+                           help="make one full video or vertical reel from the entire recording "
+                                "(full requires request.yaml full_recording not to be false)")
             s.add_argument("--plan", action="store_true", help="show what a run would do without writing")
             s.add_argument("--json", action="store_true", help="print the plan as JSON")
         if name == "status":
@@ -302,8 +307,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("job")
     s.add_argument("item")
     for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
-                 "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text",
-                 "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "insight",
+                 "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text", "ffmpeg",
+                 "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "insight",
                  "messages", "kpack", "case", "busy", "update", "notify", "version", "transcribe", "captions",
                  "scenario",
                  "tutorial",
@@ -332,7 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["VP_HOME"] = str(Path(home).expanduser().resolve())
     read_status = raw[:1] == ["status"] and os.environ.get("VP_STATUS_READ_ONLY") == "1"
     read_plan = raw[:1] == ["run"] and "--plan" in raw[:raw.index("--") if "--" in raw else len(raw)]
-    if read_status or read_plan or raw[:1] == ["job-folder"]:
+    if read_status or read_plan or raw[:1] == ["job-folder"] or raw[:2] == ["ffmpeg", "status"]:
         # Read commands bypass session marks, busy markers, telemetry, and background sync.
         take_failure()
         try:
@@ -402,7 +407,7 @@ def _dispatch(raw: list[str]) -> int:
         parser.error("--json requires --plan")
     try:
         if cmd == "job-folder":
-            folder = job_folder_for(args.path)
+            folder = job_folder_for(args.path, project=args.project)
             if args.json:
                 import json
                 print(json.dumps({"job_folder": str(folder),
@@ -457,13 +462,14 @@ def _dispatch(raw: list[str]) -> int:
             if args.json:
                 import json
                 from .core.lock import holder
-                from .core.status import Status
-                status = Status(job).load()
+                from .core.finished import current_paths
+                status = runner.active_status(job)
                 if failures and doc["state"] == "failed" and doc["engine"] in {
                         f"S5.{item}" for item in failures}:
                     status.update(current_stage=doc["engine"], current_state="failed")
                 print(json.dumps({**status, "job": job.job_id,
                                   "job_folder": str(job.root), "lock": holder(job),
+                                  "finished_path": current_paths(job) if doc["kind"] == "recording" else {},
                                   "position": doc}, ensure_ascii=False, indent=2, default=str))
             else:
                 report = runner.status_report(job)

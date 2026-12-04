@@ -81,6 +81,10 @@
     }
   }
 
+  for (const button of document.querySelectorAll('button[data-external-id]')) {
+    button.addEventListener('click', () => post({op: 'openExternal', id: button.dataset.externalId}));
+  }
+
   function setLook(value, canChoose = false) {
     const valid = validLook(value);
     looks.disabled = !valid || !canChoose;

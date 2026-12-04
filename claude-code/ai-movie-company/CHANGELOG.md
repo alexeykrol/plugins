@@ -9,6 +9,37 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.2 alpha — build 50 — 2026-12-04 01:02 UTC
+
+- With a code from the invitation, Elsa connects to her Telegram bot by itself after the terms are
+  accepted. The bot learns that Elsa is installed (when, which version), that a project started and
+  that a video is ready, with the kind of project. No videos, texts, titles, file names or
+  conversations are sent. Turn it off in Elsa or with /unlink in the bot.
+- New terms (`2026-12-03-alpha1`) describe the connection, so Elsa asks to accept them again.
+- Safety: crafted 10-bit video can no longer reach an FFmpeg bug (CVE-2026-135738); black bars and
+  brightness of 10-bit video are measured on the same scale as 8-bit.
+- Elsa works in the project folder the person chooses and no longer touches system folders by default
+  (CapCut projects are the exception).
+- Elsa makes a video of the whole recording only when asked. A finished video lies in the job folder
+  under its title.
+- A reel is no longer rejected because of a one-frame rounding difference.
+- The installer no longer fails at random while checking Claude's signature.
+- The install page tells the installer its language, so the first message to Elsa is in Russian or
+  English. Pasting the install text with an invitation code again is no longer stopped by the guard.
+- The guard stops a download piped into a command whose words it cannot read.
+- When videos are ready, Finder opens with the finished video selected.
+- Elsa guides stuck alpha testers one on-screen action at a time. After two failed tries, she
+  records the dead end locally and recommends Telegram for feedback, with a file for email
+  as the alternative. Nothing is sent automatically.
+- The panel replaces its sample cards with three guides (Russian or English) in Training and offers
+  Send feedback on every tab. These four destinations open in the default browser on click.
+- The Mac installer reuses Claude's command line and installs only Elsa, Python and her libraries.
+  A fresh install uses a local store instead of Git and needs 500 MB free.
+- Elsa refreshes the local store only after you choose to update. If Claude rejects the update,
+  the previous store is restored.
+- Elsa offers FFmpeg when a job first needs it. The Remotion add-ons are installed only on request,
+  and incomplete add-ons leave rendering on the plain look.
+
 ## 0.12.1 alpha — build 48 — 2026-12-03 07:54 UTC
 
 - Elsa's welcome splash shows the release version, build and UTC time when available.

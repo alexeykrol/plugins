@@ -120,10 +120,11 @@ def fragment_info(job: Job) -> dict[str, dict[str, Any]]:
     for n, r in enumerate(frags, 1):
         r["order"] = n
         out[r["id"]] = r
-    req = job.request()
-    out[FULL] = {"id": FULL, "kind": "full", "start_ms": 0, "end_ms": None,
-                 "title": str(req.get("title") or ""), "thesis": str(req.get("thesis") or ""),
-                 "knowledge_version": None, "order": 0}
+    if FULL in (job.items() or []):
+        req = job.request()
+        out[FULL] = {"id": FULL, "kind": "full", "start_ms": 0, "end_ms": None,
+                     "title": str(req.get("title") or ""), "thesis": str(req.get("thesis") or ""),
+                     "knowledge_version": None, "order": 0}
     return out
 
 

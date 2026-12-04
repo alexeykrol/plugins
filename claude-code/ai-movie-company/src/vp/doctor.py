@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .claude_cli import find_claude
 from .core.config import config_path, load_config
 from .core.errors import VPError
 from .core.paths import vp_home
@@ -34,6 +35,7 @@ MIN_PY = (3, 12)
 REQUIRED_MODULES = ("yaml",)
 YOUTUBE_MODULES = ("googleapiclient", "google_auth_oauthlib", "google.oauth2", "httplib2")
 VIDEO_ENCODERS = ("libx264", "h264_videotoolbox", "hevc_videotoolbox")
+FFMPEG_FIX = " — check `vp ffmpeg status` and ask before running `vp ffmpeg install`"
 
 
 def _module_ok(name: str) -> bool:
@@ -137,8 +139,8 @@ def checks(home: Path | None = None) -> list[tuple[str, str, str]]:
     ffmpeg = os.environ.get("VP_FFMPEG", "ffmpeg")
     ffprobe = os.environ.get("VP_FFPROBE", "ffprobe")
     fpath, ppath = shutil.which(ffmpeg), shutil.which(ffprobe)
-    add("OK" if fpath else "FAIL", "ffmpeg", fpath or "not found (macOS: ask Claude to run the plugin installer again)")
-    add("OK" if ppath else "FAIL", "ffprobe", ppath or "not found (installed with ffmpeg)")
+    add("OK" if fpath else "FAIL", "ffmpeg", fpath or "not found" + FFMPEG_FIX)
+    add("OK" if ppath else "FAIL", "ffprobe", ppath or "not found (installed with ffmpeg)" + FFMPEG_FIX)
     encoders = _ffmpeg_encoders(fpath) if fpath else None
     if encoders is None:
         add("WARN", "ffmpeg video encoders", "could not list encoders")
@@ -149,7 +151,7 @@ def checks(home: Path | None = None) -> list[tuple[str, str, str]]:
         for f, why in (("subtitles", "burned-in subtitles (ffmpeg built with libass)"),
                        ("drawtext", "cards and thumbnails (ffmpeg built with libfreetype)")):
             add("OK" if f in filters else "FAIL", f"ffmpeg filter {f}",
-                ("present — " if f in filters else "missing — needed for ") + why)
+                "present — " + why if f in filters else "missing — needed for " + why + FFMPEG_FIX)
 
     h = Path(home) if home else vp_home()
     try:
@@ -179,18 +181,15 @@ def checks(home: Path | None = None) -> list[tuple[str, str, str]]:
 
 
 def _design_checks(cfg: dict[str, Any], plugin: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
-    """The add-ons for the design look (installed by default since 0.8): Node, Chrome, the Remotion
+    """The optional add-ons for the design look: Node, Chrome, the Remotion
     project, the Remotion plugin for Claude. A missing one is WARN, never FAIL: without it the videos
     are made in the plain look. Every WARN carries the fix in plain words (ru + en)."""
     from . import extras
-    from .adapters.render_remotion import RemotionWorkspace, find_browser, find_node, remotion_settings
+    from .adapters.render_remotion import find_browser, find_node, remotion_settings, workspace_ready
     rs = remotion_settings(cfg)
     home = cfg.get("vp_home")
     node, chrome = find_node(rs.get("node_bin"), home), find_browser(rs.get("browser_executable"), home)
-    try:
-        ws = RemotionWorkspace(cfg).ready()
-    except Exception:  # noqa: BLE001 — doctor reports, never crashes
-        ws = False
+    ws = workspace_ready(cfg)
     pl = plugin if plugin is not None else extras.claude_plugin_state()
     fix = f" — {extras.FIX_RU} / {extras.FIX_EN}"
     plain = " (until then the videos keep the plain look)"
@@ -295,9 +294,9 @@ def _judge_checks(cfg: dict[str, Any]) -> list[tuple[str, str, str]]:
     if kind == "fake":
         return [("WARN", "judge", f"fake ({src}): canned answers, tests only")]
     if kind == "claude_cli":
-        exe = shutil.which("claude")
+        exe = find_claude()
         return [("INFO" if exe else "FAIL", "judge",
-                 f"claude_cli ({src}): " + (f"{exe} (found, not run)" if exe else "`claude` not on PATH"))]
+                 f"claude_cli ({src}): " + (f"{exe} (found, not run)" if exe else "`claude` not found"))]
     return [("FAIL", "judge", f"unknown judge {kind!r}")]
 
 

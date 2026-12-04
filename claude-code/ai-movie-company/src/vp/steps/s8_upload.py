@@ -41,7 +41,7 @@ from ._package import (DEFAULT_CATEGORY, DEFAULT_LANGUAGE, final_snippet, fragme
                        get_entry, item_meta, load_uploads, platform_video_url, playlist_title,
                        save_entry)
 from . import _quota
-from .base import Ctx, StepSpec, VPError
+from .base import FULL, Ctx, StepSpec, VPError
 from .s5v_visual import planned_render_duration_s
 
 PRIVACY = "private"
@@ -269,6 +269,8 @@ class S8Upload(StepSpec):
 
     def run(self, ctx: Ctx) -> dict:
         job, item = ctx.job, ctx.item
+        if item == FULL and not job.full_recording:
+            raise VPError("data", "unknown item 'full' (request.yaml full_recording: false)")
         render = job.render_mp4(item)
         render_sha = sha256_file(render)
         if render_sha == MISSING:
@@ -399,6 +401,8 @@ def resolve_upload(ctx: Ctx, item: str, decision: str | None = None) -> int:
     (argument or env VP_RESOLVE_DECISION=reupload): then the entry returns to `intent`.
     On a state change the loop guard of S8.<item> is reset so `run` continues.
     """
+    if item == FULL and not ctx.job.full_recording:
+        raise VPError("data", "unknown item 'full' (request.yaml full_recording: false)")
     decision = decision or os.environ.get("VP_RESOLVE_DECISION") or None
     entry = get_entry(ctx.job, item)
     if not entry:

@@ -1222,6 +1222,8 @@ def _dispatch(command: str, args, job: Job, inputs: Inputs, settings: dict, conf
 
 
 def _run_locked(command, inputs, request, settings, config, result, store, plans, long):
+    if long is not None and long["item"] == FULL and not inputs.job.full_recording:
+        raise _data("unknown item 'full' (request.yaml full_recording: false)")
     source, digest, accepted, cues, timing = _source_and_selection(inputs)
     records = _fragments(accepted)
     transcript = inputs.hashes[inputs.job.subtitles_srt]

@@ -1,4 +1,4 @@
-"""Updates of the plugin: the auto-update switch, the reminder schedule, "a newer version is here".
+"""Plugin release checks and explicit updates, with auto-update for legacy Git stores.
 
 Facts (Claude Code docs, checked by the owner's session 2026-11-20): a third-party marketplace does
 not auto-update by default; the switch is `"autoUpdate": true` on the marketplace's entry under
@@ -7,7 +7,11 @@ running session keeps the old version (its folder is kept 14 days); the new one 
 session; quitting Claude kills running background renders — so the "restart" line is shown only
 while the engine is idle (vp.busy).
 
-`vp update auto on|off` writes ONLY `extraKnownMarketplaces.<our marketplace>.autoUpdate` (and the
+The local directory marketplace cannot download changes through Claude's auto-update. Our public
+release check can still offer an update, which refreshes the local store when explicitly accepted.
+
+For legacy Git stores, `vp update auto on|off` writes ONLY
+`extraKnownMarketplaces.<our marketplace>.autoUpdate` (and the
 entry's `source` when the entry does not exist yet, copied from Claude's known_marketplaces.json):
 the file is parsed as JSON and merged, a backup `settings.json.aimc-backup-<UTC>` is written first,
 an unreadable settings file is never overwritten. `on` only after the person's own yes.
@@ -42,7 +46,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -50,6 +54,7 @@ from typing import Any
 PLUGIN = "ai-movie-company"
 OUR_MARKETPLACES = ("krol", "alexeykrol-private")
 DEFAULT_SOURCES = {"krol": {"source": "github", "repo": "alexeykrol/plugins"}}
+LOCAL_AUTO_REASON = "Automatic updates are not supported for a local plugin store. Install offered updates explicitly."
 REMINDER_DAYS = (2, 4, 6, 9, 14)
 MIN_GAP = timedelta(hours=20)
 PUBLISHED_ROOT = "https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/"
@@ -85,6 +90,30 @@ def known_marketplaces() -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _marketplace_source(mkt: str) -> dict[str, Any]:
+    entry = known_marketplaces().get(mkt)
+    if not isinstance(entry, dict):
+        return {}
+    source = entry.get("source")
+    if isinstance(source, dict):
+        return source
+    if isinstance(source, str):
+        return {k: v for k, v in entry.items() if k in ("source", "repo", "url", "path", "ref")}
+    return {}
+
+
+def _folder_marketplace(mkt: str) -> bool:
+    return _marketplace_source(mkt).get("source") == "directory"
+
+
+def _official_folder(mkt: str, source: dict) -> bool:
+    from .store import store_path
+
+    path = source.get("path")
+    return (mkt == "krol" and source.get("source") == "directory"
+            and path == str(store_path().absolute()))
 
 
 def _running_from() -> tuple[str | None, Path | None]:
@@ -139,6 +168,10 @@ def _marketplace_settings(data: dict[str, Any], path: Path, mkt: str) -> tuple[d
 def auto_status(mkt: str | None = None) -> dict[str, Any]:
     mkt = mkt or marketplace()
     path = settings_path()
+    if _folder_marketplace(mkt):
+        return {"marketplace": mkt, "supported": False, "auto_update": None, "offered": False,
+                "entry_exists": None, "settings": str(path), "declined_at": None,
+                "error": None, "reason": LOCAL_AUTO_REASON}
     st = _state()
     entry, auto, error = None, None, None
     try:
@@ -149,7 +182,7 @@ def auto_status(mkt: str | None = None) -> dict[str, Any]:
         auto = value
     except SettingsError as e:
         error = str(e)
-    return {"marketplace": mkt, "auto_update": auto, "entry_exists": isinstance(entry, dict),
+    return {"marketplace": mkt, "supported": True, "auto_update": auto, "entry_exists": isinstance(entry, dict),
             "settings": str(path), "offered": bool(st.get("declined_at") or st.get("enabled_at")),
             "declined_at": st.get("declined_at"), "error": error}
 
@@ -157,6 +190,10 @@ def auto_status(mkt: str | None = None) -> dict[str, Any]:
 def set_auto(on: bool, mkt: str | None = None, now: datetime | None = None) -> dict[str, Any]:
     """Write extraKnownMarketplaces.<mkt>.autoUpdate; returns {"changed", "backup", ...}."""
     mkt = mkt or marketplace()
+    if _folder_marketplace(mkt):
+        if on:
+            raise SettingsError(LOCAL_AUTO_REASON)
+        return {"changed": False, "backup": None, **auto_status(mkt)}
     path = settings_path()
     data = _load_settings(path)
     extra, entry = _marketplace_settings(data, path, mkt)
@@ -164,11 +201,7 @@ def set_auto(on: bool, mkt: str | None = None, now: datetime | None = None) -> d
         if not on:              # off and no entry: already off, nothing to write
             _record_choice(on, now)
             return {"changed": False, "backup": None, **auto_status(mkt)}
-        known = known_marketplaces().get(mkt)
-        source = known.get("source") if isinstance(known, dict) and known.get("source") else None
-        if isinstance(known, dict) and isinstance(source, str):
-            source = {k: v for k, v in known.items() if k in ("source", "repo", "url", "path", "ref")}
-        source = source or DEFAULT_SOURCES.get(mkt)
+        source = _marketplace_source(mkt) or DEFAULT_SOURCES.get(mkt)
         if not source:
             raise SettingsError(f"the source of marketplace {mkt} is unknown; not touched")
         entry = {"source": source}
@@ -245,6 +278,8 @@ def reminder_due(now: datetime | None = None, check_busy: bool = True,
     st = _state()
     if auto_on is None:
         status = auto_status()
+        if not status["supported"]:
+            return {"due": False, "reason": status["reason"]}
         if status["error"]:
             return {"due": False, "reason": "auto-update status is unavailable", "error": status["error"]}
         auto_on = status["auto_update"]
@@ -389,6 +424,9 @@ def _published(mkt: str, now: float | None, *, refresh: bool = False) -> tuple[d
     if mkt != "krol":
         return None, ("private marketplace has no anonymous version check" if mkt == "alexeykrol-private"
                       else "marketplace is not supported")
+    source = _marketplace_source(mkt)
+    if source.get("source") == "directory" and not _official_folder(mkt, source):
+        return None, "local marketplace is not the official plugin store"
     if consent_accepted_at() is None:
         return None, "terms not accepted"
     try:
@@ -478,7 +516,7 @@ def _has_plugin_runtime(root: Path) -> bool:
         return False
 
 
-def _recorded_version(plugin_root: Path) -> str | None:
+def _recorded_version(plugin_root: Path, *, require_path: bool = False) -> str | None:
     """The version Claude loads next time (its own record), or None when the record says nothing.
 
     A newer folder alone is not enough: Claude can leave one on disk while its record still names
@@ -486,13 +524,23 @@ def _recorded_version(plugin_root: Path) -> str | None:
     try:
         data = json.loads((plugin_root.parents[2] / "installed_plugins.json").read_text(encoding="utf-8"))
         entries = data["plugins"][f"{PLUGIN}@{plugin_root.parent.name}"]
-        versions = [e["version"] for e in entries if e.get("scope") == "user"]
-        return versions[0] if versions and _vkey(versions[0]) is not None else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        users = [e for e in entries if e.get("scope") == "user"]
+        if not users or (require_path and len(users) != 1):
+            return None
+        version = users[0]["version"]
+        if require_path:
+            install_path = users[0].get("installPath")
+            if (_strict_version(version) is None or not isinstance(install_path, str)
+                    or not Path(install_path).is_absolute()
+                    or Path(install_path).resolve() != (plugin_root / version).resolve()):
+                return None
+        return version if _vkey(version) is not None else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RuntimeError):
         return None
 
 
-def _installed(plugin_root: Path | None, running: str | None = None) -> dict[str, Any]:
+def _installed(plugin_root: Path | None, running: str | None = None, *,
+               require_record: bool = False) -> dict[str, Any]:
     """The running version against the newest folder of the plugin in Claude's cache. A newer one
     there = downloaded by an update, loads on the next start of Claude.
 
@@ -508,13 +556,17 @@ def _installed(plugin_root: Path | None, running: str | None = None) -> dict[str
     running = running or plugin_version()
     newest = None
     if plugin_root is not None and plugin_root.is_dir():
-        versions = [(k, d.name) for d in plugin_root.iterdir()
-                    if d.is_dir() and (k := _vkey(d.name)) is not None and _has_plugin_runtime(d)]
-        recorded = _recorded_version(plugin_root)
-        if recorded is not None:
-            versions = [v for v in versions if v[0] <= _vkey(recorded)]
-        if versions:
-            newest = max(versions)[1]
+        recorded = _recorded_version(plugin_root, require_path=require_record)
+        if require_record:
+            if recorded and _has_plugin_runtime(plugin_root / recorded):
+                newest = recorded
+        else:
+            versions = [(k, d.name) for d in plugin_root.iterdir()
+                        if d.is_dir() and (k := _vkey(d.name)) is not None and _has_plugin_runtime(d)]
+            if recorded is not None:
+                versions = [v for v in versions if v[0] <= _vkey(recorded)]
+            if versions:
+                newest = max(versions)[1]
     rk, nk = _vkey(running), _vkey(newest) if newest else None
     # the folder's name is the version Claude loads; its build.json says the rest
     theirs = replace(buildinfo.read(plugin_root / newest), version=newest) \
@@ -534,13 +586,14 @@ def check(plugin_root: Path | None = None, running: str | None = None,
 
     if plugin_root is None:
         _, plugin_root = _running_from()
+    mkt = marketplace()
     installed_error = None
     try:
-        local = _installed(plugin_root, running)
+        local = _installed(plugin_root, running, require_record=_folder_marketplace(mkt))
     except OSError:
         local = _installed(None, running)
         installed_error = "installed versions could not be read"
-    release, error = _published(marketplace(), now, refresh=refresh)
+    release, error = _published(mkt, now, refresh=refresh)
     version = release["version"] if release else None
     build = release["build"] if release else None
     published = _strict_version(version)
@@ -560,18 +613,19 @@ def check(plugin_root: Path | None = None, running: str | None = None,
 
 # ---- installing the plugin ----------------------------------------------------------------------
 
-def _own_source(mkt: str) -> bool:
+def _own_git_source(mkt: str, source: dict) -> bool:
     repo = {"krol": "alexeykrol/plugins", "alexeykrol-private": "alexeykrol/ai_moviecompany_plugin"}.get(mkt)
     if repo is None:
-        return False
-    entry = known_marketplaces().get(mkt)
-    source = entry.get("source") if isinstance(entry, dict) else None
-    if not isinstance(source, dict):
         return False
     if source.get("source") == "github":
         return str(source.get("repo", "")).lower() == repo
     url = str(source.get("url", "")).lower()
     return source.get("source") == "git" and url in (f"https://github.com/{repo}", f"https://github.com/{repo}.git")
+
+
+def _own_source(mkt: str) -> bool:
+    source = _marketplace_source(mkt)
+    return _official_folder(mkt, source) if source.get("source") == "directory" else _own_git_source(mkt, source)
 
 
 def _git_available() -> bool:
@@ -597,9 +651,15 @@ def _install_error(output: str, phase: str) -> tuple[str, str]:
     return f"Claude could not {phase}.", "failed"
 
 
+class _InstallError(Exception):
+    """A sanitized failure that also aborts the local-store transaction."""
+
+
 def install(expected: str | None = None) -> dict[str, Any]:
-    """Run Claude's updater once, then prove the expected or a newer runtime is on disk."""
+    """Refresh the store, run Claude's updater, and prove what Claude will load."""
     from . import busy, telemetry
+    from .claude_cli import find_claude
+    from .store import StoreError, refresh_store
 
     def fail(error: str, reason: str = "failed") -> dict[str, Any]:
         return {"ok": False, "error": error, "reason": reason}
@@ -612,6 +672,8 @@ def install(expected: str | None = None) -> dict[str, Any]:
     if telemetry.consent_accepted_at() is None:
         return fail("Accept the terms before updating the plugin.")
     mkt = marketplace()
+    source = _marketplace_source(mkt)
+    folder = source.get("source") == "directory"
     if not _own_source(mkt):
         return fail("The official plugin store is not registered in Claude.")
     _, root = _running_from()
@@ -620,34 +682,51 @@ def install(expected: str | None = None) -> dict[str, Any]:
         with _locked("update-install", wait=False) as (lock, _):
             if lock is None:
                 return fail("A plugin update is already running.")
-            before = _installed(root)
+            before = _installed(root, require_record=folder)
             newest = _strict_version(before["installed_newest"])
             running = _strict_version(before["running"])
             if target and newest and newest >= target:
-                return {"ok": True, **before}  # Claude's auto-update got there first.
-            claude = shutil.which("claude")
+                return {"ok": True, **before}  # Already installed, whether or not this session is current.
+            claude = find_claude()
             if not claude:
                 return fail("Claude Code was not found.", "claude")
-            if not _git_available():
+            if not folder and not _git_available():
                 return fail("Git is not available.", "git")
             if busy.state()["busy"]:
                 return fail("The plugin cannot be updated while work is running.", "busy")
-            with busy.marker("update install"):
+            baseline = max((key for key in (running, newest) if key), default=None)
+            staged_store = refresh_store(DEFAULT_SOURCES["krol"]["repo"], mkt) if folder else nullcontext()
+            with busy.marker("update install"), staged_store as staged:
+                if folder:
+                    candidate = _strict_version(staged)
+                    if not candidate or (baseline and candidate <= baseline) or (target and candidate < target):
+                        raise _InstallError("The store did not contain the requested new plugin version.", "unverified")
                 for args, phase in (
                     (["marketplace", "update", mkt], "refresh the plugin store"),
                     (["update", f"{PLUGIN}@{mkt}", "--scope", "user"], "update the plugin"),
                 ):
-                    result = subprocess.run([claude, "plugin", *args], capture_output=True,
-                                            stdin=subprocess.DEVNULL, text=True, errors="replace",
-                                            shell=False, timeout=INSTALL_TIMEOUT)
+                    try:
+                        result = subprocess.run([claude, "plugin", *args], capture_output=True,
+                                                stdin=subprocess.DEVNULL, text=True, errors="replace",
+                                                shell=False, timeout=INSTALL_TIMEOUT)
+                    except subprocess.TimeoutExpired as e:
+                        raise _InstallError("The plugin update timed out.", "timeout") from e
+                    except FileNotFoundError as e:
+                        raise _InstallError("Claude Code was not found.", "claude") from e
+                    except OSError as e:
+                        raise _InstallError(f"Claude could not {phase}.", "failed") from e
                     if result.returncode:
-                        return fail(*_install_error(result.stdout + result.stderr, phase))
-                after = _installed(root, running=before["running"])
+                        raise _InstallError(*_install_error(result.stdout + result.stderr, phase))
+                after = _installed(root, running=before["running"], require_record=folder)
                 installed = _strict_version(after["installed_newest"])
-                baseline = max((key for key in (running, newest) if key), default=None)
-                if (not installed or (baseline and installed <= baseline) or (target and installed < target)):
-                    return fail("Claude did not leave a verified new plugin version on disk.", "unverified")
-                return {"ok": True, **after}
+                if (not installed or (baseline and installed <= baseline) or (target and installed < target)
+                        or (folder and after["installed_newest"] != staged)):
+                    raise _InstallError("Claude did not leave a verified new plugin version on disk.", "unverified")
+            return {"ok": True, **after}
+    except _InstallError as e:
+        return fail(*e.args)
+    except StoreError:
+        return fail("The local plugin store could not be refreshed.", "store")
     except subprocess.TimeoutExpired:
         return fail("The plugin update timed out.", "timeout")
     except FileNotFoundError:
@@ -693,6 +772,8 @@ def main(argv: list[str]) -> int:
             print(json.dumps(res, ensure_ascii=False))
         elif res["error"]:
             print(f"ERROR {res['error']}")
+        elif not res["supported"]:
+            print(res["reason"])
         else:
             print(f"auto-update for {res['marketplace']}: {'on' if res['auto_update'] else 'off'}"
                   + (f" (backup {res['backup']})" if res.get("backup") else ""))

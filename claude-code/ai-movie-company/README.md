@@ -9,23 +9,21 @@ right) and paste it into the Claude app on your Mac. Claude explains the rest by
 Install the AI Movie Company plugin for me. I am not a technical person; I have a Mac.
 It can only be installed from the Code mode of the Claude app: there you run commands right on my Mac.
 If you are in Chat or Cowork now and cannot run commands right on my Mac (your own sandbox does
-not count), run nothing; explain to me simply, step by step: at the top left of the Claude window
-there are tabs Chat, Cowork and Code — press Code (it needs a paid Claude plan, Pro or higher);
-press "+ New"; paste this same text again (⌘V) and send it (Enter).
-If you are in Code, first warn me in one sentence: you will ask permission to run commands — name
-the button that allows it for good, and say not to press "Deny"; and the Mac may offer Apple's free
-"developer tools" — press "Install", it is safe, and you carry on by yourself.
-Then run (allow up to 10 minutes; running it again is safe, finished steps are kept), and while we
-wait, write briefly that all is going well, so the window is not closed:
-curl -fsSL https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/install.sh | bash
+not count), run nothing. Give me one action at a time. In the Claude app, point to the </> icon
+of the two-icon switch at the top right of the left column. Code needs Claude Pro or higher.
+Next, point to "New" below the switch. Under the input field I need "This computer". In the folder
+picker, have me click "New Folder", name the new folder "Elsa", and open it. If Claude asks whether
+to trust the workspace, have me click the black "Trust workspace" button instead of pressing Return.
+Then have me paste this text using Edit → Paste and press Enter.
+If you are in Code, tell me when Claude asks for permission to run a command and which button to press.
+Then run this command (allow up to 10 minutes). Tell me briefly when a step finishes:
+curl -fsSL https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/ai-movie-company/install.sh | ELSA_LANG=en bash
 The last line says what comes next:
-- STATUS: OK — say in one line that Claude will now close for a few seconds and reopen with a new tab
-  where "Elsa" is already typed — I just press Enter there; then run the command from the RESTART:
-  line yourself. Don't ask me to quit anything. A line ADDONS: PARTIAL is not an error.
-- STATUS: NEED_DEVTOOLS — Apple is still installing: tell me all is well and run the same command
-  again yourself at once, without asking me; up to 5 times (about half an hour).
-- STATUS: FAILED — explain in plain words and ask me with buttons; if it was the internet or a
-  closed Apple window, run the command again. Never ask me to type or run anything.
+- STATUS: OK — if there is a RESTART: line, tell me Claude will close and reopen with "Elsa" already
+  typed, then run that command yourself. If the new tab has no folder selected, help me select the
+  same Elsa folder before I press Enter. If there is no RESTART: line, no restart is needed.
+- STATUS: FAILED — explain the reason and ask with buttons if I need to do something. If the
+  connection dropped, retry once without asking me. Don't ask me to run commands.
 ```
 
 Everything else on this page is for those who are curious.
@@ -37,8 +35,8 @@ Everything is uploaded as **private** drafts; nothing is published until you app
 in the chat.
 
 You do not operate a tool: you talk to **Elsa, the editing director** — a professional with a point of
-view who finds the recording, agrees the task with you, proposes fragments and says where her own
-proposal is weak. The decisions and the channel stay yours.
+view who works with the recording you select, agrees the task with you, proposes fragments and says
+where her own proposal is weak. The decisions and the channel stay yours.
 
 ## Quick start (after the install)
 
@@ -46,13 +44,14 @@ Whatever did not work, Elsa writes down and puts together a report — one file 
 author at support@alexeykrol.com. Stuck anywhere — ask Elsa right in the chat, in words or with a screenshot.
 
 1. Open the Claude app → **Code**, start a new conversation.
-2. For a video from a recording, put the recording in a folder: a video (`.mp4`, `.mov`, `.mkv`)
-   and, if you have them, its subtitles — an `.srt` file. No subtitles — Elsa transcribes the speech
+2. Choose a folder for the project. For a video from a recording, put the video (`.mp4`, `.mov`,
+   `.mkv`) and any `.srt` subtitles in that folder. No subtitles — Elsa transcribes the speech
    first (a paid outside service, ElevenLabs, with your own key; she names the price in advance).
-   For a video from a text, the text is enough.
+   For a video from a text, you can paste the text into the chat.
 3. Write **"Elsa"** (or `/elsa`).
-4. The editing director looks for your recordings herself and asks which one to take. She reads
-   the beginning of the subtitles, proposes a name for the series, and asks **one open question:
+4. Select the project folder when Elsa asks. You can also drag in the exact recording you want her
+   to use. Elsa checks only the project folder you choose and asks which recording to take if there is more than
+   one. She reads the beginning of the subtitles, proposes a name for the series, and asks **one open question:
    what you want from this recording** — who the videos are for, what to look for, what to avoid.
    Your answer is the task the fragments are picked for; "make something" gives the average.
    Lengths, the number of fragments ("one" is fine for a test) and names to spell right — only if
@@ -136,7 +135,7 @@ in the source repository). Remotion has its own license: free for individuals, c
 
 | Command | What it does |
 |---|---|
-| `/ai-movie-company:start [path]` | meet the editing director: she finds the recording, agrees the task with you, writes the request, runs the job |
+| `/ai-movie-company:start [path]` | meet the editing director: you choose the source or folder, she agrees the task with you, writes the request and runs the job |
 | `/ai-movie-company:run <job>` | runs the pipeline to the end or to the next gate; conducts the gates in the dialog |
 | `/ai-movie-company:review <job>` | fragment review (gate 1) |
 | `/ai-movie-company:approve <job>` | publish approval (gate 2) |
@@ -149,8 +148,9 @@ in the source repository). Remotion has its own license: free for individuals, c
 | `/ai-movie-company:doctor` | checks Python, ffmpeg and settings |
 | `/ai-movie-company:vet` | checks outside code (a package, a plugin, a script) before it is installed — the guard calls it by itself |
 
-A **job** is a folder with `request.yaml` and the sources: `_cut.mp4` (video), `_cut.srt`
-(subtitles) and optionally `_cut.json` (word timings). Example `request.yaml`:
+A **job** is the working folder with `request.yaml`. For a new project, it is the `Elsa/` subfolder
+of the project folder you choose. The source video, subtitles and optional word timings stay in the
+project folder. Existing jobs with `request.yaml` and sources together can still run in place. Example `request.yaml`:
 
 ```yaml
 enabled: true
@@ -165,24 +165,24 @@ selection of fragments; changing it re-runs the selection only.
 
 ## Examples
 
-- `/ai-movie-company:run ~/Videos/2026-11-17-agents` — "make reels from this lecture"
+- `/ai-movie-company:run /path/to/2026-11-17-agents/Elsa` — "continue making reels from this lecture"
 - "Show me the fragments of yesterday's lecture one by one" → the review in the chat
 - "Which videos of the agents series are waiting for my approval?" → `/ai-movie-company:approve`
 - "Why did you take this fragment and not the one about pricing?" → she answers with her reason
 
 ## Requirements
 
-- **Claude Code** (terminal) or the **Code tab of the Claude desktop app**, macOS or Linux.
+- **Claude Code** (terminal) or the **Code mode of the Claude desktop app**, macOS or Linux.
   Not for claude.ai Chat or Cowork (the plugin works with local video files and ffmpeg).
   The director's face is a mod — an early-access part of Claude Code, tested on 2.1.325; update
   Claude Code and the desktop app if you do not see it.
-- **Python 3.12 or newer** and **ffmpeg with libass and freetype** — the installer sets them up
-  (see below). Intel Macs are not supported yet (no build of the pinned `cryptography`).
+- **Python 3.12 or newer** — the installer adds it if needed. The Mac installer needs macOS 13 or
+  newer, Apple silicon, and at least 500 MB free.
+- **FFmpeg with subtitles and text drawing** — required for rendering. If it is missing, Elsa asks
+  before installing it when a job first needs it.
 - A YouTube channel. Without connecting it, a job can run as a rehearsal (nothing is uploaded).
-- For the design look (animated captions, drawn cards, video from text) — the animation add-ons:
-  Node.js, a Chrome to draw in, Remotion. The same installer sets them up; if something did not
-  download, `/ai-movie-company:doctor` says what is missing and Elsa adds it when you say "install
-  the add-ons".
+- The design look uses Node.js, a headless Chrome and Remotion. Elsa installs these optional
+  add-ons only when you explicitly ask.
 
 Run `/ai-movie-company:doctor` after installing: it shows what is missing.
 
@@ -192,18 +192,15 @@ How to install is at the top of this page ("How to install"). No Terminal, no pa
 Google Cloud accounts.
 
 **Update** — Elsa offers **Install** when she finds a newer release in the public store and work is
-idle. If Claude has already downloaded it, she offers **Restart Claude** instead. You can still
-rerun the installer to repair an installation.
+idle. She refreshes a local-folder store only when you say yes. If the new release is already on
+disk, she offers **Restart Claude** instead. You can also rerun the installer.
 
-What gets installed (no password, every download checked against a checksum): into `~/.local/bin` —
-the Claude command line, Python 3.13 (via uv), ffmpeg 9.0.2; the plugin itself from the
-`alexeykrol/plugins` store and its engine; the animation add-ons into `~/.ai_video_pipeline` —
-Node.js 24, Chrome Headless Shell (a Chrome without windows, for drawing video), the Remotion project
-from a pinned list of versions — and the Remotion plugin for Claude from the Anthropic Directory.
-Python 3.12+ and ffmpeg with libass that you already have are left alone.
-
-If you live in a terminal: `claude plugin marketplace add alexeykrol/plugins`,
-`claude plugin install ai-movie-company@krol`, then `/ai-movie-company:doctor`.
+The installer uses the Claude command line already on your Mac. If it cannot find it, install
+the Claude app and open its Code tab once. On a fresh install it downloads Elsa from the
+`alexeykrol/plugins` store over HTTPS and registers a local folder at `~/.ai_video_pipeline/store`.
+Git is not required. It adds Python 3.13 via uv if you do not already have Python 3.12 or newer,
+then sets up Elsa's private environment with pinned, hash-checked Python libraries. Nothing else
+is installed by this command.
 
 ## Safety, terms and permission questions
 
@@ -216,7 +213,7 @@ was, vets it (exact name and version, a release at least 14 days old, fresh inci
 install scripts, look-alike names), tells you her verdict and asks **«Ставим» / «Не ставим»**.
 Only after your own «Ставим» does that exact command run, once, within 30 minutes; any other
 command is a new check. The plugin's own pinned installs pass without a stop: the installer from
-this store, `vp extras install` and `npm ci --ignore-scripts` of its own lockfile. The guard
+this store, `vp ffmpeg install`, `vp extras install` and `npm ci --ignore-scripts` of its own lockfile. The guard
 works in **every Claude session where the plugin is enabled** — any folder, any task, not only
 while Elsa makes a video.
 
@@ -237,12 +234,14 @@ cloned and built by hand, a program that downloads more code by itself after it 
 **The terms.** On the first start Elsa shows a short summary of [TERMS.md](TERMS.md) (Russian:
 [TERMS.ru.md](TERMS.ru.md)) with three buttons: «Принимаю» / «Прочитать полностью» / «Не сейчас».
 The version and date of your acceptance are stored only on your computer
-(`~/.ai_video_pipeline/consent.json`). Until you accept, the plugin installs nothing and uploads
-or publishes nothing (a rehearsal works). The terms are a **draft** until a lawyer has read them.
+(`~/.ai_video_pipeline/consent.json`). Elsa and her Python runtime are already installed at this
+point. Until you accept, Elsa does not install FFmpeg or upload or publish anything. The terms
+are a **draft** until a lawyer has read them.
 
-**Fewer permission questions — only in Elsa's folder.** If your session asks before every command
-(the Manual mode), Elsa offers once to stop asking for her own commands in her folder
-`~/Movies/AI Movie Company`. On your yes she writes `~/Movies/AI Movie Company/.claude/settings.json`
+**Fewer permission questions — only in the folder you choose.** If your session asks before every
+command (the Manual mode), Elsa can offer to reduce prompts for her own commands after you accept
+the terms and choose the project folder.
+Only after you say yes does she write `<project folder>/.claude/settings.json`
 (`defaultMode: acceptEdits` and allow rules for the plugin's engine), and the guard hook lets a
 plain call of the plugin's engine through there without Claude's card. Your global
 `~/.claude/settings.json` and your mode selector are never touched. "Put it back" (`vp mode undo`)
@@ -271,16 +270,20 @@ handles token renewal, but does not store your tokens. The tokens are saved only
 (`~/.ai_video_pipeline/`), and files upload directly from your Mac to YouTube. Until YouTube is
 connected, `doctor` reports that YouTube is not ready, and a rehearsal still works.
 
-If you already have your own Google Desktop client, you can use it instead. It takes precedence
+If you already have your own Google Desktop client, you can use it instead. Drag its JSON file into
+the chat or give Elsa the exact file path. Elsa does not look for it in other folders. It takes precedence
 over Elsa's service when configured under `youtube.client_secrets_path` in
 `~/.ai_video_pipeline/config.yaml`. Existing connections made with your own client keep working.
 
 ## What it writes to disk
 
 - **`~/Applications/Elsa.app`**, only if you turn notifications on.
-- **The job folder** you point it at: proofread subtitles, `script.md`, fragment lists, review and
-  approval files, rendered clips, thumbnails, metadata, `report.md`, a status journal. Source files
-  are never modified.
+- **`<project folder>/Elsa/`** for new projects: proofread subtitles, `script.md`, fragment lists,
+  review and approval files, rendered clips, thumbnails, metadata, `report.md`, a status journal.
+  Your sources stay in the project folder unchanged. Existing jobs stay where they are.
+- **No default project search or output folder.** Elsa does not browse or use Movies, Downloads,
+  Desktop, Documents, Pictures, Music or the root of your home folder by default. Choose the folder
+  for each project. Elsa remembers folders you have already chosen.
 - **CapCut's drafts folder** (`~/Movies/CapCut/User Data/Projects/com.lveditor.draft`), only when
   you ask for a CapCut project (`vp capcut export <job> [clip ...]`, CapCut closed): a NEW project
   folder per clip (a copy of the cut — CapCut is sandboxed and cannot read the job folder — on a
@@ -298,13 +301,12 @@ over Elsa's service when configured under `youtube.client_secrets_path` in
   design tools, ~500 MB) and, in the job folder, `design.yaml`, `previews/design/` and
   `clips/<id>/layers/`.
 - **The feedback report**, only when you ask for it: one Markdown file in
-  `~/Movies/AI Movie Company/Feedback/` (not the Desktop: macOS asks permission for the Desktop);
-  a Finder window opens with the file selected. While the installer waits for Apple's developer
-  tools it keeps one small marker file in `~/.ai_video_pipeline/install/` and removes it after.
+  `<project folder>/Elsa/feedback/`. If there is no current project, Elsa asks which folder to use.
+  A Finder window opens with the file selected.
 - **Safety records** in `~/.ai_video_pipeline/`: `consent.json` (the version and date of the
   accepted terms), `guard/` (the install guard's stops, one-time approvals, vet reports, its
   on/off setting, a log), `mode.json` (whether "fewer questions" is on, and a byte copy of the
-  settings file it replaced); with "fewer questions" on — `~/Movies/AI Movie Company/.claude/settings.json`.
+  settings file it replaced); with "fewer questions" on — `<project folder>/.claude/settings.json`.
   The guard hook also notes this session's permission mode (`session_modes.json` in the plugin
   data folder).
 - **The plugin data folder** (`${CLAUDE_PLUGIN_DATA}`, else `~/.ai_video_pipeline/runtime`): a
@@ -322,25 +324,24 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
 
 ## What it sends to the network
 
-- **At install**: claude.ai (the Claude command line), github.com (uv and Python 3.13),
-  ffmpeg.martin-riedl.de (ffmpeg) and the `alexeykrol/plugins` store on GitHub — only what you do
-  not have yet; every file is checked against a checksum.
-- **PyPI** (pypi.org), on the first run only: downloads the pinned, hash-checked packages listed
-  in `requirements.lock`.
-- **The animation add-ons — once, at install** (or when you say "install the add-ons"):
-  nodejs.org (Node.js 24), storage.googleapis.com (Google's Chrome Headless Shell), the Anthropic
-  plugin directory through the Claude command line (the Remotion plugin for Claude) — every file
-  checksum-checked, into `~/.ai_video_pipeline/extras/`.
-- **npm registry** (registry.npmjs.org), at the same time, once: the pinned Remotion packages from `remotion/package-lock.json` (integrity-checked, install scripts
-  off) into `~/.ai_video_pipeline/remotion/`. Remotion's own telemetry is switched off and its
-  local servers listen on 127.0.0.1 only.
+- **At install**: GitHub for uv and Python if needed, and the public Elsa store over HTTPS.
+- **PyPI** (pypi.org), when setting up Elsa's private Python environment: pinned, hash-checked
+  packages from `requirements.lock`.
+- **FFmpeg** (ffmpeg.martin-riedl.de), only after you accept the terms and agree to install it.
+  The downloads are checked against pinned checksums.
+- **The animation add-ons**, only when you ask: Node.js from nodejs.org and Chrome Headless Shell
+  from storage.googleapis.com, both checksum-checked. The Remotion plugin for Claude comes from
+  the Anthropic plugin directory.
+- **npm registry** (registry.npmjs.org), for the same optional install: pinned Remotion packages
+  with integrity checks and install scripts off. Remotion's telemetry is off and its local
+  servers listen only on 127.0.0.1.
 - **YouTube Data API** (Google), only with `publisher: youtube`: uploads private videos,
   captions, thumbnails, playlists; publishes what you approved.
 - **Elsa's YouTube sign-in service** (api.alexeykrol.com), for Google sign-in and token renewal
   unless you use your own Desktop client. It does not store your tokens or receive any videos.
 - **Telegram Bot API**, only if you switch `notifier: telegram` on (off by default).
 - **The authors' receiver** (api.alexeykrol.com), during the test period: usage logs and errors
-  (installer log, engine steps, errors, timings, dead-end notes; keys and tokens removed), kept in
+  (engine steps, errors, timings, dead-end notes; keys and tokens removed), kept in
   `~/.ai_video_pipeline/telemetry/` and sent in the background; the same address gives messages
   from the authors. `AIMC_TELEMETRY=off` turns the sending off.
 - **Published version check** for the public `krol` store, after you accept the terms: reads fixed
@@ -355,6 +356,9 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
   catalogue of cases and scenarios, hints, word lists. A pack is signed and checked against a closed
   schema; it can never bring instructions, commands or new skills — those come only with a plugin
   update. After an update you see «Knowledge updated to vN». Off today (no terms allow it yet).
+- **Elsa's Telegram bot** (aikrol.questtales.com), used to redeem an invite after accepting
+  the terms, send start and ready milestones once linked, and unlink. No project content or
+  telemetry install ID is sent there.
 - Nothing else. Model judgment runs in your own Claude session. The full list of hosts is in
   `network.hosts` of `.claude-plugin/plugin.json`.
 

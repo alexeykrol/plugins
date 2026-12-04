@@ -70,12 +70,12 @@ def fragment_record(ctx: Ctx) -> dict[str, Any]:
     in_ms/out_ms | start/end (seconds as number, or "h:m:s"); title | name; thesis.
     For "full": [0, source duration), title from request.yaml `title` (may be empty).
     """
+    kind = item_kind(ctx)
     if ctx.item == FULL:
         req = ctx.job.request()
         return {"id": FULL, "kind": "full", "start_ms": 0,
                 "end_ms": media.duration_ms(ctx.job.source_video),
                 "title": str(req.get("title") or ""), "thesis": str(req.get("thesis") or "")}
-    kind = item_kind(ctx)
     data = read_yaml(ctx.job.fragments_yaml, default={}) or {}
     frag = next(f for f in data.get("fragments") or [] if str(f.get("id")) == ctx.item)
     if "start_ms" in frag:

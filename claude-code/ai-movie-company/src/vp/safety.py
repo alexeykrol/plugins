@@ -21,8 +21,8 @@ Three small command groups; the hook `hooks/guard.py` enforces what they record.
                                   `permission_mode`), whether it asks before commands, Elsa's
                                   workspace, and whether to offer "fewer questions" now
   vp mode offer                   stamps the moment Elsa asks (the human gate of `enable`)
-  vp mode enable [--workspace D]  after the person's own «Да»: writes ONLY <D>/.claude/settings.json
-                                  (default D = ~/Movies/AI Movie Company): defaultMode acceptEdits +
+  vp mode enable --workspace D    after the person's own «Да»: writes ONLY <D>/.claude/settings.json
+                                  in the folder they chose: defaultMode acceptEdits +
                                   allow rules for the plugin's engine; the hook then lets a plain
                                   engine call in D through without Claude's card. Never the global
                                   ~/.claude/settings.json.
@@ -48,11 +48,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .core.paths import vp_home
+from .core.errors import VPError
+from .core.paths import checked_subfolder, vp_home
 from .gates import human
 from .gates._common import UserInputRequired
 
-TERMS_VERSION = "2026-12-02-alpha1"      # keep in sync with hooks/guard.py and TERMS*.md
+TERMS_VERSION = "2026-12-03-alpha1"      # keep in sync with hooks/guard.py and TERMS*.md
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_TTL = timedelta(minutes=30)
 RC_NOT_ACCEPTED = 5
@@ -72,11 +73,13 @@ SUMMARY_RU = """\
 - Автоматически, и только после вашего согласия, уходит техническая телеметрия: команды, шаги,
   коды ошибок, время, версии — без путей, имён, текстов и содержимого. Посмотреть: vp telemetry
   show; выключить в любой момент: vp telemetry off. Если вы включили уведомления, уходят ещё
-  адрес Mac, язык и версия Эльзы. Всё остальное вы присылаете нам сами.
+  адрес Mac, язык и версия Эльзы.
+- Если вы пришли по приглашению, Эльза ещё сообщает своему боту в Telegram, что установлена, что вы
+  начали проект и что видео готово. Всё остальное вы присылаете нам сами.
 - YouTube, ElevenLabs, стоки и Claude работают через ваши аккаунты и ключи, по их условиям
   (для YouTube — условия YouTube: https://www.youtube.com/t/terms). Отключить YouTube: vp youtube
   disconnect. Публикация — только после вашего «ок»; за свой контент отвечаете вы.
-- Не пользуетесь личной ссылкой на установку 7 дней — место может перейти следующему. Возраст 18+.
+- Возраст 18+.
 - Полные условия: alexeykrol.com/elsa/terms/ · приватность: alexeykrol.com/elsa/privacy/ ·
   support@alexeykrol.com"""
 
@@ -91,12 +94,13 @@ SIMovie alpha terms in short — the AI Movie Company plugin with editing direct
 - Automatically, and only after you agree, technical telemetry is sent: commands, steps, error
   codes, timings, versions — no paths, names, text or content. See it: vp telemetry show; turn it
   off any time: vp telemetry off. If you turned notifications on, the Mac's address and Elsa's
-  language and version are sent too. Anything else, you send us yourself.
+  language and version are sent too.
+- If you came by invitation, Elsa also tells its Telegram bot that it is installed, that you started
+  a project and that a video is ready. Anything else, you send us yourself.
 - YouTube, ElevenLabs, stock sites and Claude run under your own accounts and keys and their terms
   (for YouTube, YouTube's Terms: https://www.youtube.com/t/terms). Disconnect YouTube: vp youtube
   disconnect. Publishing only after your "ok"; you're responsible for your content.
-- Don't use your personal install link within 7 days and your place may go to the next person.
-  Age 18+.
+- Age 18+.
 - Full terms: alexeykrol.com/elsa/terms/ · privacy: alexeykrol.com/elsa/privacy/ ·
   support@alexeykrol.com"""
 
@@ -229,6 +233,8 @@ def consent_main(argv: list[str]) -> int:
         c.update({"version": TERMS_VERSION, "accepted_at": _iso()})
         c.pop("later_at", None)
         _write(path, c)
+        from .link import start_pending
+        start_pending()
         print(f"ACCEPTED terms {TERMS_VERSION}")
         return 0
     if a.cmd == "later":
@@ -338,10 +344,6 @@ def guard_main(argv: list[str]) -> int:
 
 # ---- permission mode ----------------------------------------------------------------------------
 
-def workspace_default() -> Path:
-    return Path.home() / "Movies" / "AI Movie Company"
-
-
 def allow_rules() -> list[str]:
     """Rules for the plugin's engine in any installed version. Per the docs an allow rule does
     not match past an arbitrary leading `VAR=value` (code.claude.com/docs/en/permissions), so the
@@ -362,25 +364,22 @@ def session_mode() -> dict[str, Any]:
             "source": source if rec else "unknown"}
 
 
-def _within(path: str | None, ws: Path) -> bool:
-    if not path:
+def _within(path: str | None, ws: Path | None) -> bool:
+    if not path or ws is None:
         return False
-    try:
-        here, w = Path(path).expanduser().resolve(), ws.expanduser().resolve()
-    except OSError:
-        return False
-    return here == w or w in here.parents
+    # Status reports saved state. It does not probe the old workspace or the session directory.
+    return Path(os.path.normpath(path)).is_relative_to(ws)
 
 
 def mode_state() -> dict[str, Any]:
     m = _read(mode_path())
     ses = session_mode()
-    ws = Path(m.get("workspace") or workspace_default())
+    ws = Path(m["workspace"]) if m.get("workspace") else None
     asks = ses["mode"] in ASKING_MODES if ses["mode"] else None
     offer = bool(asks) and not m.get("enabled") and not m.get("declined_at")
     return {"session": ses, "asks_before_commands": asks, "enabled": bool(m.get("enabled")),
-            "workspace": str(ws), "in_workspace": _within(ses.get("cwd"), ws),
-            "settings_file": str(ws / ".claude" / "settings.json"),
+            "workspace": str(ws) if ws is not None else None, "in_workspace": _within(ses.get("cwd"), ws),
+            "settings_file": m.get("settings_file"),
             "offered_at": m.get("offered_at"), "declined_at": m.get("declined_at"),
             "enabled_at": m.get("enabled_at"), "offer_now": offer}
 
@@ -399,8 +398,8 @@ def mode_main(argv: list[str]) -> int:
         st = mode_state()
         _out(st, a.json, [f"session mode: {st['session']['mode'] or 'unknown'} "
                           f"({'asks before commands' if st['asks_before_commands'] else 'no routine asking' if st['asks_before_commands'] is False else 'not recorded yet'})",
-                          f"fewer questions in {st['workspace']}: "
-                          f"{'on' if st['enabled'] else 'off'}"])
+                          f"fewer questions in {st['workspace']}: {'on' if st['enabled'] else 'off'}"
+                          if st["workspace"] else "fewer questions: no workspace selected"])
         return 0
     if a.cmd == "offer":
         m["offered_at"] = _iso()
@@ -414,15 +413,31 @@ def mode_main(argv: list[str]) -> int:
         return 0
     if a.cmd == "undo":
         return _undo(m)
+    if not a.workspace:
+        print("PROJECT_FOLDER_REQUIRED: choose a project folder and pass --workspace")
+        return RC_REFUSED
     try:
         human.require_user_after([("mode", m.get("offered_at"))])
     except UserInputRequired as e:
         return _refused(e)
-    ws = Path(a.workspace).expanduser() if a.workspace else workspace_default()
+    ws = Path(a.workspace).expanduser().resolve()
+    if not ws.is_dir():
+        print(f"REFUSED not-a-project-folder: {ws}")
+        return RC_REFUSED
     if m.get("enabled"):
-        _undo(m, quiet=True)
-        m = _read(mode_path())
-    settings = ws / ".claude" / "settings.json"
+        if m.get("workspace") == str(ws):
+            print(f"ALREADY ENABLED fewer questions in {ws}")
+            return 0
+        print("REFUSED already-enabled: undo the previous setting explicitly before changing folders")
+        return RC_REFUSED
+    try:
+        settings = checked_subfolder(ws / ".claude") / "settings.json"
+    except VPError as e:
+        print(f"REFUSED {e}")
+        return RC_REFUSED
+    if settings.is_symlink():
+        print(f"REFUSED linked-settings: {settings}")
+        return RC_REFUSED
     existed = settings.exists()
     before = settings.read_text(encoding="utf-8") if existed else None
     try:
@@ -442,7 +457,6 @@ def mode_main(argv: list[str]) -> int:
         if r not in allow:
             allow.append(r)
     created_dir = not settings.parent.exists()
-    ws.mkdir(parents=True, exist_ok=True)
     _write(settings, doc)
     m.update({"enabled": True, "workspace": str(ws), "settings_file": str(settings),
               "existed_before": existed, "backup": before, "created_claude_dir": created_dir,

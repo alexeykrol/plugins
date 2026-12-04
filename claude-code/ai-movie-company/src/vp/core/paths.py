@@ -15,22 +15,31 @@ FULL = "full"  # item id of the full video
 ELSA_DIR = "Elsa"
 
 
-def job_folder_for(path: str | os.PathLike) -> Path:
+def checked_subfolder(path: Path) -> Path:
+    """Do not follow a generated folder out of the project through a symlink."""
+    if path.is_symlink():
+        raise VPError("data", f"the workspace must not be a symlink: {path}")
+    if path.exists() and not path.is_dir():
+        raise VPError("data", f"the workspace must be a folder: {path}")
+    return path
+
+
+def job_folder_for(path: str | os.PathLike, *, project: bool = False) -> Path:
     """Resolve a source folder, a single source file, or an explicitly named workspace."""
     given = Path(path).expanduser()
-    if given.name == ELSA_DIR and given.is_symlink():
+    if project and not given.is_dir():
+        raise VPError("data", f"not a project folder: {given}")
+    if given.name == ELSA_DIR and not project and given.is_symlink():
         raise VPError("data", f"the workspace must not be a symlink: {given}")
     folder = (given.parent if given.is_file() else given).resolve()
-    if folder.name == ELSA_DIR:
+    if folder.name == ELSA_DIR and not project:
         return folder
     workspace = folder / ELSA_DIR
-    if (workspace / "request.yaml").is_file() or not (folder / "request.yaml").is_file():
-        if workspace.is_symlink():
-            raise VPError("data", f"the workspace must not be a symlink: {workspace}")
-        if workspace.exists() and not workspace.is_dir():
-            raise VPError("data", f"the workspace must be a folder: {workspace}")
+    if not workspace.is_symlink() and (workspace / "request.yaml").is_file():
         return workspace
-    return folder
+    if (folder / "request.yaml").is_file():
+        return folder
+    return checked_subfolder(workspace)
 
 
 def vp_home() -> Path:
@@ -169,6 +178,7 @@ class Job:
     def design_texts(self, item: str) -> Path: return self.item_dir(item) / "design_texts.yaml"
     def render_mp4(self, item: str) -> Path: return self.item_dir(item) / "render.mp4"
     def render_manifest(self, item: str) -> Path: return self.item_dir(item) / "render.manifest.yaml"
+    def finished_state(self, item: str) -> Path: return self.item_dir(item) / "finished.yaml"
     def final_srt(self, item: str) -> Path: return self.item_dir(item) / "final.srt"
     def meta_yaml(self, item: str) -> Path: return self.item_dir(item) / "meta.yaml"
     def thumb_png(self, item: str) -> Path: return self.item_dir(item) / "thumb.png"
@@ -183,6 +193,13 @@ class Job:
         """Parsed request.yaml ({} if missing). Never modified by the pipeline."""
         data = read_yaml(self.request_yaml, default={})
         return data if isinstance(data, dict) else {}
+
+    @property
+    def full_recording(self) -> bool:
+        enabled = self.request().get("full_recording", True)
+        if type(enabled) is not bool:
+            raise VPError("data", "request.yaml full_recording must be a boolean (true or false)")
+        return enabled
 
     @property
     def design_yaml(self) -> Path: return self.root / "design.yaml"
@@ -230,10 +247,12 @@ class Job:
 
     # ---- items ----------------------------------------------------------------------------
     def items(self) -> list[str] | None:
-        """Item ids = fragment ids of fragments.yaml + "full"; None before fragments.yaml exists.
+        """Item ids = fragment ids of fragments.yaml, plus "full" when requested.
 
         When whole_recording.kind is `reel`, its only fragment is the whole source.
+        None before fragments.yaml exists.
         """
+        include_full = self.full_recording
         data = read_yaml(self.fragments_yaml, default=None)
         if data is None:
             return None
@@ -246,7 +265,7 @@ class Job:
             self.item_dir(fid)  # validates
             ids.append(fid)
         whole = data.get("whole_recording") if isinstance(data, dict) else None
-        if isinstance(whole, dict) and whole.get("kind") == "reel":
+        if not include_full or (isinstance(whole, dict) and whole.get("kind") == "reel"):
             return ids
         return ids + [FULL]
 

@@ -13,14 +13,14 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
      an interpreter, a download followed by running it, a macOS `installer -pkg`. The reason tells
      Claude to vet it with the plugin's `vet` skill and to explain the stop to the person.
      Let through without a stop: the plugin's own engine (`.../scripts/vp …`, incl. `vp extras
-     install`), the plugin's own installer from the official store URL piped into bash/sh, and
+     install` and `vp ffmpeg install`), the plugin's own installer from the official store URL piped into bash/sh, and
      `npm ci --ignore-scripts` in the Remotion workspace (<vp_home>/remotion/…) whose
      package-lock.json is byte-equal to the plugin's own.
   2. A stopped command passes ONCE after the person approved it: `vp guard approve <id>` (needs
      the person's own answer after the stop — vp.gates.human) writes a single-use approval tied to
      the sha256 of the exact command, valid 30 minutes; this hook consumes it.
-  3. TERMS: installs and publishing (the installer, `vp extras install`, an approved install,
-     `vp approve set`, `vp run`/`vp stage` of a job that uploads) wait for the accepted terms
+  3. TERMS: installs and publishing (the installer, `vp extras install`, `vp ffmpeg install`, an
+     approved install, `vp approve set`, `vp run`/`vp stage` of a job that uploads) wait for the accepted terms
      (<vp_home>/consent.json, version TERMS_VERSION; `vp consent …`).
   4. PROTECTED state: Claude's tools may not write the guard's own files (consent, approvals,
      guard settings, mode, the user-input record) — only the plugin's engine does, behind the
@@ -67,7 +67,8 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-TERMS_VERSION = "2026-12-02-alpha1"      # keep in sync with vp.consent.TERMS_VERSION (a test checks)
+TERMS_VERSION = "2026-12-03-alpha1"      # keep in sync with vp.consent.TERMS_VERSION (a test checks)
+INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")
 APPROVAL_TTL_S = 30 * 60
@@ -382,6 +383,8 @@ def vp_needs_terms(args: list[str], cwd: str) -> str | None:
     cmd = args[0]
     if cmd == "extras" and len(args) > 1 and args[1] == "install":
         return "install the design add-ons"
+    if args[:2] == ["ffmpeg", "install"]:
+        return "install FFmpeg and FFprobe"
     if cmd == "approve" and len(args) > 1 and args[1] == "set":
         return "publish a video"
     if cmd in ("run", "stage") and len(args) > 1 and not is_rehearsal(args[1], cwd):
@@ -515,7 +518,16 @@ def _is_installer_pipe(down: list[str], shell: list[str]) -> bool:
     d = unwrap(down)
     if not d or os.path.basename(d[0]) != "curl":
         return False
-    if shell not in (["bash"], ["sh"]):      # no env, no flags, no wrapper on the shell side
+    # Before the shell only the install page's own two values, once each, in exact form: the language
+    # and the invitation code. No other variable, no flags, no wrapper.
+    seen: set[str] = set()
+    while len(shell) > 1:
+        name = shell[0].split("=", 1)[0]
+        if name in seen or not INSTALLER_ENV.fullmatch(shell[0]):
+            return False
+        seen.add(name)
+        shell = shell[1:]
+    if shell not in (["bash"], ["sh"]):
         return False
     urls = [a for a in d[1:] if a.startswith("http")]
     flags = [a for a in d[1:] if not a.startswith("http")]
@@ -531,6 +543,11 @@ def classify(command: str, cwd: str = "", depth: int = 0) -> Finding | None:
     for i, (op, words) in enumerate(segs):
         w = unwrap(words)
         if not w:
+            # `curl … | X=$(id) bash`: the substitution cuts the words, so the shell is out of sight
+            if op in ("|", "|&") and i > 0 and words:
+                prev = unwrap(segs[i - 1][1])
+                if prev and os.path.basename(prev[0]) in DOWNLOADERS:
+                    return Finding("pipe-to-shell", "a download piped into a command that cannot be read")
             continue
         prog = os.path.basename(w[0])
         # a download piped into a shell or an interpreter

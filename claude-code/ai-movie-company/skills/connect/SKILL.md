@@ -88,7 +88,7 @@ Run `vp youtube authorize` (it waits for the browser up to ten minutes). Then `v
   what it shows; try what the screenshot suggests (another Google account, the test channel). If
   Google still refuses this account, it is not the person's fault: say so, record a dead end
   (`vp journal note - --kind deadend --text "..."`, with what the page said), offer the report
-  for Alexey with one form («Собрать отчёт» / «Не сейчас» → `vp feedback pack --reveal`) and a rehearsal
+  for Alexey using the help skill's feedback flow and a rehearsal
   meanwhile. Never "ask whoever gave you the plugin".
 - Timed out, or they say something looks different → ask for a screenshot of the browser and
   guide from what you see; when they are past it, the form «Готово» / «Не получается» /
@@ -101,12 +101,11 @@ Run `vp youtube authorize` (it waits for the browser up to ten minutes). Then `v
 ## Optional own client (advanced)
 
 An existing Google Desktop client configured by the person takes precedence over Elsa's service.
-Only if the person explicitly wants to use their own client, offer
-`vp youtube client-install "<path>"` for their existing file, then return to step 2. If they ask
-for help locating that file, `vp youtube client-find --scan` looks in Downloads, Desktop and
-Documents, and macOS may ask for access to each of those folders. Explain that before running it
-(the contract, "Permissions"). Without `--scan` it never looks there. Do not send ordinary users
-to Google Cloud or ask them to download, share or paste credentials.
+Only if the person explicitly wants to use their own client, ask for the existing JSON file's
+exact path. They can drag the file from Finder to supply its path, or choose it with
+`vp pick file --types json --json`. Do not search for the file, open it in the dialog, or ask them
+to paste its contents. Run `vp youtube client-install "<path>"` for that file only, then return
+to step 2. Do not send ordinary users to Google Cloud or ask them to download credentials.
 
 ## ElevenLabs key — one key for speech recognition, voice and music
 

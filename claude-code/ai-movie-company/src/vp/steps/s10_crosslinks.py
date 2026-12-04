@@ -203,14 +203,24 @@ class S10Crosslinks(StepSpec):
 
     def inputs(self, ctx: Ctx) -> list[Path]:
         j = ctx.job
-        out = [j.fragments_yaml, j.render_manifest(FULL)]
-        for it in j.items() or []:
+        items = j.items() or []
+        out = [j.fragments_yaml]
+        if j.full_recording:  # also for a whole-recording reel: its saved manifest lists it
+            out.append(j.render_manifest(FULL))
+        for it in items:
             out += [j.meta_yaml(it), j.render_mp4(it)]
         return out
 
-    def config(self, ctx: Ctx) -> dict:
+    def prompt(self, ctx: Ctx) -> str:
         prompt = PROMPT_PATH.read_text(encoding="utf-8")
-        return {"prompt_sha": sha256_bytes(prompt), "max_links": _max_links(ctx),
+        if not ctx.job.full_recording:
+            prompt += ("\nThis series contains only the listed fragments. There is no item [0] "
+                       "and no automatic link to the full recording. Use only listed numbers "
+                       "and the kinds next, prev, or related.\n")
+        return prompt
+
+    def config(self, ctx: Ctx) -> dict:
+        return {"prompt_sha": sha256_bytes(self.prompt(ctx)), "max_links": _max_links(ctx),
                 "description_max": _limits.DESCRIPTION_MAX}
 
     def outputs(self, ctx: Ctx) -> list[Path]:
@@ -223,11 +233,9 @@ class S10Crosslinks(StepSpec):
         missing = [it for it in nums.values() if it not in ids]
         if missing:
             raise VPError("data", f"S10: not uploaded yet: {missing}")
-        standalone_reel = len(nums) == 1 and 0 not in nums
         links = []
-        if not standalone_reel:
-            prompt = PROMPT_PATH.read_text(encoding="utf-8")
-            raw = ctx.judge.run(TASK, prompt, {"items": items_text(ctx, nums)}, "output.json", ctx)
+        if 0 in nums or len(nums) > 1:
+            raw = ctx.judge.run(TASK, self.prompt(ctx), {"items": items_text(ctx, nums)}, "output.json", ctx)
             links = parse_links(raw, nums, _max_links(ctx))
         per_item = build_lines(ctx, nums, links, ids)
         reels = reel_items(ctx, nums)

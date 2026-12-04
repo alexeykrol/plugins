@@ -12,8 +12,12 @@ Launcher (use exactly this prefix for every engine command; judgment is done by 
 VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/scripts/vp" <command> ...
 ```
 
-If `$ARGUMENTS` is empty, or `vp job-folder <path> --json` returns `exists: false`, follow guided
-start (`commands/start.md`). Otherwise use the returned absolute `job_folder` in every command,
+Use an exact job folder the person named or already selected in this dialog. If no job is known
+and `$ARGUMENTS` is empty or names only a source file, follow guided start
+(`commands/start.md`) so the person can choose the project folder. Do not probe the current
+directory or the file's parent on your own. For a chosen folder, resolve it as in "Source and
+job folders". If it returns `exists: false`, follow guided start with that folder remembered.
+Otherwise use the returned absolute `job_folder` in every command,
 and tell the person where the results are saved in plain words ("Source and job folders" in the
 skill). Keep job notes in its files through the engine. For a request with `kind: montage`,
 follow "Montage path" instead of the recording loop. Otherwise run `vp status <job> --json` and use `position`

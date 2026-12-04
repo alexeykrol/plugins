@@ -290,6 +290,11 @@ def extract_still(src: str | os.PathLike, at_ms: int, out_png: str | os.PathLike
                                 "-update", "1", "-f", "image2", "-c:v", "png"])
 
 
+# signalstats only ever gets 8-bit frames: FFmpeg before 9.1 writes out of bounds on crafted 9-14 bit
+# video (CVE-2026-135738), whatever FFmpeg the person has. It also keeps the luma scale 0-255, which
+# every threshold assumes. Formats that are 8-bit already pass through unchanged.
+SIGNALSTATS = "format=yuv420p|yuvj420p|yuv422p|yuvj422p|yuv444p|yuvj444p,signalstats"
+
 _BLACK_RE = re.compile(r"black_start:([\d.]+)\s+black_end:([\d.]+)")
 
 
@@ -304,7 +309,7 @@ def black_frames(src: str | os.PathLike, min_duration_s: float = 0.1,
 def is_black_frame(png_or_video: str | os.PathLike, at_ms: int = 0) -> bool:
     """True if the frame at `at_ms` is (almost) black."""
     proc = run_ffmpeg(["-ss", _sec(at_ms), "-i", str(png_or_video), "-frames:v", "1", "-vf",
-                       "signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"])
+                       f"{SIGNALSTATS},metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"])
     m = re.search(r"lavfi\.signalstats\.YAVG=([\d.]+)", proc.stderr)
     return bool(m and float(m.group(1)) < 20.0)
 

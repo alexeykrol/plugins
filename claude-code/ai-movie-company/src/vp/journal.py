@@ -11,18 +11,15 @@ Two sources, both JSON lines on the person's disk, nothing sent anywhere:
     With a job: <job>/journal.jsonl; without (`-`, or a folder that has no request.yaml yet):
     the global day file, with the folder name when supplied.
 
-`vp feedback pack` gathers the last 14 days (global journal + notes of every registered project +
-`vp doctor` + versions) into ONE Markdown file to send to the owner:
-~/Movies/AI Movie Company/Feedback/Elsa-feedback-<date>.md (<VP_HOME>/feedback/ when there is no
-~/Movies). Not the Desktop: on macOS the Desktop is privacy-protected and the first write there pops
-"Claude would like to access files in your Desktop folder"; ~/Movies is not protected, and the text
-projects already live in ~/Movies/AI Movie Company. `--reveal` then shows the file selected in a
-Finder window (`open -R`), so the person drags it into a message without looking for it. It never reads .env or token files, and everything that looks like a key or a token is
-replaced by [redacted].
+`vp feedback pack` gathers the last 14 days (global journal, notes of the selected project,
+`vp doctor` and versions) into one Markdown file at <project folder>/Elsa/feedback/.
+Without a project folder, it asks for one instead of looking for a place to put the file.
+`--reveal` shows the selected file in a Finder window (`open -R`). Everything that looks like
+a key or a token is replaced by [redacted].
 
 CLI:  vp journal note <job|-> --kind deadend|surprise|feedback --text "..." [--json]
       vp journal show [--days N] [--job J] [--json]
-      vp feedback pack [--days N] [--out DIR] [--reveal] [--json]
+      vp feedback pack --project <folder> [--days N] [--reveal] [--json]
 """
 from __future__ import annotations
 
@@ -40,7 +37,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .core.errors import VPError
-from .core.paths import vp_home
+from .core.paths import ELSA_DIR, checked_subfolder, job_folder_for, vp_home
 
 NOTE_KINDS = ("deadend", "surprise", "feedback")
 KINDS = ("prompt",) + NOTE_KINDS
@@ -53,7 +50,7 @@ SECRET_PATTERNS = (
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
     r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}",
     r"(?i)\b(api[_-]?key|token|secret|password|passwd|pwd|client[_-]?secret|refresh[_-]?token|"
-    r"access[_-]?token|authorization)\b(\s*[:=]\s*)[\"']?[^\s\"']{6,}",
+    r"access[_-]?token|link[_-]?key|authorization)\b(\s*[:=]\s*)[\"']?[^\s\"']{6,}",
     r"\bsk[-_][A-Za-z0-9_-]{16,}",
     r"\bxi-[A-Za-z0-9]{16,}",
     r"\bAIza[0-9A-Za-z_-]{30,}",
@@ -63,6 +60,7 @@ SECRET_PATTERNS = (
     r"\b\d{8,10}:[A-Za-z0-9_-]{30,}",
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}\b",
+    r"(?ai)(?<![a-z0-9])(?:[a-hjkmnp-z2-9][\s-]*){7}[a-hjkmnp-z2-9](?![a-z0-9])",
 )
 _COMPILED = [re.compile(p) for p in SECRET_PATTERNS]
 
@@ -276,13 +274,6 @@ def doctor_text() -> str:
     return buf.getvalue()
 
 
-def feedback_dir() -> Path | None:
-    """~/Movies/AI Movie Company/Feedback — outside macOS's protected folders (Desktop, Documents,
-    Downloads), next to the text projects; None when there is no ~/Movies."""
-    movies = Path.home() / "Movies"
-    return movies / "AI Movie Company" / "Feedback" if movies.is_dir() else None
-
-
 def reveal(path: Path) -> bool:
     """Show the file selected in a Finder window (macOS `open -R`); False when it cannot."""
     if sys.platform != "darwin":
@@ -296,17 +287,18 @@ def reveal(path: Path) -> bool:
 
 def _free_path(d: Path, stem: str) -> Path:
     p, n = d / f"{stem}.md", 2
-    while p.exists():
+    while p.exists() or p.is_symlink():
         p, n = d / f"{stem}-{n}.md", n + 1
     return p
 
 
 def build_pack(days: int = PACK_DAYS, today: date | None = None,
-               doctor: str | None = None, vers: dict[str, str] | None = None) -> str:
+               doctor: str | None = None, vers: dict[str, str] | None = None, *,
+               job: Path | None = None) -> str:
     today = today or _now().date()
-    evts = events(days, today=today)
-    from .projects import list_projects
-    projects = list_projects()
+    evts = events(days, today=today, job=str(job) if job else None, all_projects=False)
+    from .projects import job_title
+
     notes = [e for e in evts if e.get("kind") in NOTE_KINDS]
     v = vers if vers is not None else versions()
     lines = [f"# Elsa feedback — {today.isoformat()}", "",
@@ -317,13 +309,12 @@ def build_pack(days: int = PACK_DAYS, today: date | None = None,
     lines += ["", "## Dead ends, surprises, feedback", ""]
     if notes:
         for e in notes:
-            job = f" ({Path(e['job']).name})" if e.get("job") else ""
-            lines.append(f"- {e['at']} **{e['kind']}**{job}: {_one_line(e['text'], 1000)}")
+            label = f" ({Path(e['job']).name})" if e.get("job") else ""
+            lines.append(f"- {e['at']} **{e['kind']}**{label}: {_one_line(e['text'], 1000)}")
     else:
         lines.append("(none recorded)")
-    lines += ["", "## Projects", ""]
-    lines += [f"- {p['last_activity'] or '?'} — {p['state']} — {p['kind']} — {p['title']}"
-              for p in projects] or ["(none)"]
+    if job is not None:
+        lines += ["", "## Project", "", job_title(job)]
     lines += ["", "## Dialog journal", "", "```"]
     lines += digest_lines(evts, limit=600)
     lines += ["```", "", "## Doctor", "", "```"]
@@ -332,14 +323,20 @@ def build_pack(days: int = PACK_DAYS, today: date | None = None,
     return redact("\n".join(lines))
 
 
-def feedback_pack(days: int = PACK_DAYS, out_dir: str | Path | None = None,
-                  today: date | None = None, doctor: str | None = None,
-                  vers: dict[str, str] | None = None) -> Path:
+def feedback_pack(days: int = PACK_DAYS, today: date | None = None, doctor: str | None = None,
+                  vers: dict[str, str] | None = None, *, project: str | Path) -> Path:
     today = today or _now().date()
-    d = Path(out_dir).expanduser() if out_dir else (feedback_dir() or vp_home() / "feedback")
+    root = Path(project).expanduser().resolve()
+    if not root.is_dir():
+        raise VPError("data", f"not a project folder: {root}")
+    workspace = checked_subfolder(root / ELSA_DIR)
+    d = checked_subfolder(workspace / "feedback")
+    job = job_folder_for(root, project=True)
     d.mkdir(parents=True, exist_ok=True)
     path = _free_path(d, f"Elsa-feedback-{today.isoformat()}")
-    path.write_text(build_pack(days, today, doctor, vers), encoding="utf-8")
+    body = build_pack(days, today, doctor, vers, job=job)
+    with path.open("x", encoding="utf-8") as f:
+        f.write(body)
     return path
 
 
@@ -375,11 +372,15 @@ def feedback_main(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pack", help="one Markdown file with the journal, notes, doctor, versions")
     p.add_argument("--days", type=int, default=PACK_DAYS)
-    p.add_argument("--out", help="folder for the file (default: ~/Movies/AI Movie Company/Feedback)")
+    p.add_argument("--project", help="the folder the person chose (writes Elsa/feedback inside it)")
     p.add_argument("--reveal", action="store_true", help="show the file in a Finder window (macOS)")
     p.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    path = feedback_pack(a.days, a.out)
+    if not a.project:
+        res = {"status": "project_folder_required", "file": None, "revealed": False}
+        print(json.dumps(res) if a.json else "PROJECT_FOLDER_REQUIRED: choose a project folder")
+        return 2
+    path = feedback_pack(a.days, project=a.project)
     shown = reveal(path) if a.reveal else False
     from . import telemetry
     try:

@@ -174,7 +174,7 @@ def _strip(side: str, area: Rect, W: int, H: int) -> Rect:
 def strip_luma(path: str | os.PathLike, t_ms: int, r: Rect) -> float | None:
     """90th-percentile luma of rectangle `r` in the frame at t_ms (None if unreadable)."""
     proc = media.run_ffmpeg(["-ss", f"{t_ms / 1000:.3f}", "-i", str(path), "-an", "-frames:v", "1",
-                             "-vf", f"crop={r.w}:{r.h}:{r.x}:{r.y},signalstats,metadata=print",
+                             "-vf", f"crop={r.w}:{r.h}:{r.x}:{r.y},{media.SIGNALSTATS},metadata=print",
                              "-f", "null", "-"])
     found = _YHIGH_RE.findall(proc.stderr or "")
     return float(found[-1]) if found else None
@@ -256,7 +256,7 @@ def _reel_area(path: str | os.PathLike, start_ms: int, end_ms: int, W: int, H: i
         r = _strip(side, area, W, H)
         source = f"[in_{side}]" if len(candidates) > 1 else f"[0:v]{_REEL_BAR_FPS},"
         graph.append(f"{source}crop={r.w}:{r.h}:{r.x}:{r.y}:exact=1,"
-                     f"signalstats,metadata@{side}=print[out_{side}]")
+                     f"{media.SIGNALSTATS},metadata@{side}=print[out_{side}]")
     maps = [arg for side in candidates for arg in ("-map", f"[out_{side}]")]
     log = media.run_ffmpeg([
         *args, "-filter_complex", ";".join(graph), *maps, "-f", "null", "-",

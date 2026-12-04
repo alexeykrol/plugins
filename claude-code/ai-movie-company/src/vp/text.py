@@ -116,7 +116,8 @@ def is_text_job(folder: str | Path) -> bool:
     return isinstance(req, dict) and str(req.get("kind") or "").lower() == KIND
 
 
-def new_job(folder: str | Path, text_file: str | Path, title: str | None = None) -> dict[str, Any]:
+def new_job(folder: str | Path, text_file: str | Path, title: str | None = None, *,
+            scenario: str | None = None) -> dict[str, Any]:
     """Create a text job, pointing at its original source. Never overwrite an existing job."""
     folder = job_folder_for(folder)
     src = Path(text_file).expanduser().resolve()
@@ -132,10 +133,15 @@ def new_job(folder: str | Path, text_file: str | Path, title: str | None = None)
         folder.parent.name if folder.name == ELSA_DIR else folder.name)
     write_yaml(folder / "request.yaml", {"kind": KIND, "title": title, "enabled": False,
                                          "created_at": now_iso(), "source": {"text": str(src)}})
+    from . import runsignal
     from .projects import safe_touch
     safe_touch(folder)
-    return {"folder": str(folder), "title": title, "source": str(src),
-            "estimate": estimate_job(folder)}
+    result = {"folder": str(folder), "title": title, "source": str(src),
+              "estimate": estimate_job(folder)}
+    if scenario:
+        result["scenario_stored"] = runsignal.set_scenario(folder, scenario)
+    runsignal.link_milestone("project_started", runsignal.ROUTE_TEXT, folder)
+    return result
 
 
 def source_path(folder: Path) -> Path:
@@ -690,13 +696,19 @@ def master(folder: str | Path, version: str | None = None,
     from . import runsignal
     from .asks import VERSION_REMINDER
     folder = _text_folder(folder)
+    first_ready = False
     with runsignal.step(folder, "master"):
         res = _master(folder, version, chat_max_bytes)
         done = res.get("version") or version
         if done:                      # first successful master of this version = its finish time
             stamp = folder / "renders" / f"{done}.timing.json"
             if not stamp.exists():
+                with contextlib.suppress(OSError):
+                    first_ready = not any(re.fullmatch(r"v\d+\.timing\.json", p.name)
+                                          for p in stamp.parent.glob("*.timing.json"))
                 write_json(stamp, {"finished_at": now_iso()})
+    if first_ready:
+        runsignal.link_milestone("video_ready", runsignal.ROUTE_TEXT, folder)
     runsignal.video_ready(folder)
     return {**res, "asks_reminder": VERSION_REMINDER}
 
@@ -912,9 +924,7 @@ def _main(a: argparse.Namespace) -> int:
         return 0
 
     if a.cmd == "new":
-        res = new_job(a.job, a.file, a.title)
-        if a.scenario:
-            res["scenario_stored"] = runsignal.set_scenario(res["folder"], a.scenario)
+        res = new_job(a.job, a.file, a.title, scenario=a.scenario)
         if a.json:
             print(json.dumps(res, ensure_ascii=False, indent=1))
         else:

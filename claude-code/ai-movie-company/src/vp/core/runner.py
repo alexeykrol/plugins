@@ -70,12 +70,18 @@ def prepare_config(job: Job, config: dict[str, Any] | None, *,
 
 def _recording_route(job: Job, cfg: dict[str, Any],
                      whole_recording: str | None = None) -> dict[str, Any]:
+    include_full = job.full_recording
+    if whole_recording == "full" and not include_full:
+        raise VPError("data", "--whole-recording full conflicts with request.yaml full_recording: false")
     fragments = read_yaml(job.fragments_yaml, default=None)
     whole = fragments.get("whole_recording") if isinstance(fragments, dict) else None
     saved = whole.get("kind") if isinstance(whole, dict) else None
     if not job.fragments_yaml.exists():
         saved = ((read_manifest(job, "S3a") or {}).get("config") or {}).get("whole_recording")
     if saved in ("full", "reel"):
+        if saved == "full" and not include_full:
+            raise VPError("data", "the saved whole-recording route conflicts with "
+                                  "request.yaml full_recording: false; use a new job for fragments")
         if whole_recording and whole_recording != saved:
             raise VPError("data", f"the single clip is already set to {saved}; use a new job folder "
                                   f"for --whole-recording {whole_recording}")
@@ -568,12 +574,18 @@ class Runner:
     def _run_tracked(self, inst: Instance, spec: StepSpec, ctx: Ctx, fr: Any,
                      items: list[str] | None) -> str:
         inputs = fr.inputs
+        first_intake = (inst.step == "S0" and fr.manifest is None
+                        and not self.job.status_yaml.exists() and not self.job.job_yaml.exists())
         if inst.item is None and inst.step in adoption.STAGES:
             inputs = {**inputs, **hash_files(self.job, adoption.existing_inputs(self.job))}
         self._mark_stale(inst, fr.manifest is not None, fr.reason, items)
         prev = self._last_meaningful(inst)
         if not (prev and prev["state"] in _WAIT_STATES):
             self.status.append(inst.step, inst.item, "running", metadata={"reason": fr.reason})
+            if first_intake:
+                from .. import runsignal
+
+                runsignal.recording_started(self.job)
         started = now_iso()
         t0 = time.monotonic()
         ctx.log.event("step_start", step=inst.step, item=inst.item, reason=fr.reason)
@@ -750,8 +762,8 @@ def run(job: Job, *, steps: Iterable[StepSpec] | None = None, config: dict[str, 
             return EXIT_OK
         out(f"job folder: {job.root}")
         try:
-            adoption.adopt(job)
             cfg = _recording_route(job, prepare_config(job, config), whole_recording)
+            adoption.adopt(job)
             specs = list(steps) if steps is not None else _load_default_steps()
         except VPError as e:
             out(f"ERROR {e}")
@@ -780,6 +792,8 @@ def run_stage(job: Job, stage: str, item: str | None = None, *, force: bool = Fa
             out("LOCKED")
             return EXIT_OK
         try:
+            if reset and item == "full" and not job.full_recording:
+                raise VPError("data", "unknown item 'full' (request.yaml full_recording: false)")
             adoption.adopt(job)
             if reset:
                 Status(job).reset(stage, item)
@@ -810,7 +824,7 @@ def unlock(job: Job, out: Out = print) -> int:
 def status_report(job: Job) -> str:
     """Human-readable summary of status.yaml: current state + last state of each instance."""
     st = Status(job)
-    data = st.load()
+    data = active_status(job)
     failures = caption_failures(job)
     if failures:
         data["current_stage"] = f"S5.{next(iter(failures))}"
@@ -821,7 +835,10 @@ def status_report(job: Job) -> str:
     if h is not None:
         lines.append(f"locked by pid {h.get('pid')} on {h.get('host')} since {h.get('at')}")
     last: dict[tuple, dict] = {}
+    include_full = job.full_recording
     for e in data["history"]:
+        if not include_full and e.get("item") == "full":
+            continue
         last[(e.get("stage"), e.get("item"))] = e
     for (stage, item), e in last.items():
         key = stage if item is None else f"{stage}.{item}"
@@ -831,3 +848,14 @@ def status_report(job: Job) -> str:
         if ("S5", item) not in last:
             lines.append(f"  {f'S5.{item}':<20} failed")
     return "\n".join(lines)
+
+
+def active_status(job: Job) -> dict[str, Any]:
+    """Keep the append-only history, but don't present an excluded full item as active."""
+    data = Status(job).load()
+    if not job.full_recording and str(data.get("current_stage")).endswith(".full"):
+        last = next((e for e in reversed(data["history"]) if e.get("item") != "full"), {})
+        stage, item = last.get("stage"), last.get("item")
+        data.update(current_stage=f"{stage}.{item}" if item else stage,
+                    current_state=last.get("state"))
+    return data

@@ -68,6 +68,8 @@ from .base import Ctx, StepSpec, VPError, item_kind
 from .s4_cut import (fragment_record, key_overlay, key_waivers, picture_key_settings,
                      waived_checks, written_key_config)
 
+# Both compared durations are rounded to whole milliseconds: up to 0.5 ms of error each.
+ROUNDING_MS = 1.0
 CAPTION_QA_DEFAULTS: dict[str, Any] = {"transcribe": "auto", "p90_ms": align_words.SYNC_P90_MS,
                                        "max_ms": align_words.SYNC_MAX_MS,
                                        "min_words": DEFAULTS["caption_qa"]["min_words"],
@@ -100,6 +102,11 @@ REMOTION_KEY_DEFAULTS = {
 }
 TRANSCRIBE_MODES = ("auto", "always", "off")
 BURNED_KINDS = ("reel",)              # kinds whose captions are burned into the picture
+
+
+def same_length(a_ms: int, b_ms: int, frame_ms: float) -> bool:
+    """Within one frame, allowing for both values being rounded."""
+    return abs(a_ms - b_ms) <= frame_ms + ROUNDING_MS
 
 
 def final_cues(clip_cues: list[Cue], intro_ms: int, clip_ms: int) -> list[Cue]:
@@ -742,7 +749,7 @@ class S5Render(StepSpec):
     def config(self, ctx: Ctx) -> dict:
         kind = item_kind(ctx)
         from ..adapters.render_remotion import effective_renderer
-        # The renderer that will really draw (remotion falls back to ffmpeg without Node/Chrome),
+        # The renderer that will really draw (ffmpeg when the optional design tools are missing),
         # so installing the tools later re-renders the items made in the plain look.
         written = written_key_config(ctx.config)
 
@@ -867,9 +874,9 @@ class S5Render(StepSpec):
         frame_ms = 1000.0 / (clip_info["fps"] or 25.0)
         duration_ms = media.duration_ms(inspected)
         expected = clip_ms + intro_ms + outro_ms
-        if abs(duration_ms - expected) > frame_ms + 0.5:
+        if not same_length(duration_ms, expected, frame_ms):
             raise VPError("data", f"{item}: render is {duration_ms} ms, expected clip+cards {expected} ± 1 frame")
-        if res.get("duration_ms") is not None and abs(int(res["duration_ms"]) - duration_ms) > frame_ms + 0.5:
+        if res.get("duration_ms") is not None and not same_length(int(res["duration_ms"]), duration_ms, frame_ms):
             raise VPError("contract", f"{item}: renderer reported {res['duration_ms']} ms, file is {duration_ms} ms")
         if not media.has_audio(inspected):
             raise VPError("data", f"{item}: render has no audio")

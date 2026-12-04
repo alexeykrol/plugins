@@ -156,14 +156,18 @@ button:enabled:hover { background: var(--subtle); }
   border-color: var(--accent);
 }
 
-.tabs {
+.header-actions, .tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
+}
+
+.header-actions {
+  justify-content: space-between;
   padding: 3px 8px 7px;
 }
 
-.tabs button {
+.tabs [role="tab"] {
   padding-inline: 6px;
   color: var(--muted);
   background: transparent;
@@ -172,7 +176,11 @@ button:enabled:hover { background: var(--subtle); }
   white-space: nowrap;
 }
 
-.tabs button[aria-selected="true"] { color: var(--text); background: var(--accent-soft); border-color: var(--border); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--text); background: var(--accent-soft); border-color: var(--border); }
+
+@media (max-width: 350px) {
+  #pin, .tabs [role="tab"] { padding-inline: 4px; }
+}
 
 main { padding: 14px 12px 24px; }
 [role="tabpanel"] { min-width: 0; }
@@ -188,29 +196,18 @@ main { padding: 14px 12px 24px; }
 .side-open main, #side { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 #side { flex: 1; }
 #side > :not(#chat-log) { flex-shrink: 0; }
-.sample-card {
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-}
-
-.sample-note { margin-bottom: 10px; color: var(--muted); font-size: 0.9rem; }
-.sample-grid {
+.training-note { margin-bottom: 10px; color: var(--muted); font-size: 0.9rem; }
+.training-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
   gap: 8px;
 }
-.sample-card { display: grid; grid-template-rows: auto 1fr auto; gap: 6px; overflow-wrap: anywhere; }
-.sample-card h2 { font-size: 1rem; line-height: 1.3; }
-.sample-card p { color: var(--muted); font-size: 0.9rem; }
-.sample-card span {
-  justify-self: start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--muted);
-  font-size: 0.78rem;
+.training-card {
+  padding: 14px;
+  border-radius: 12px;
+  text-align: start;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 .message-text, .feedback { white-space: pre-wrap; overflow-wrap: anywhere; }
 .primary, .primary:enabled:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -297,4 +294,5 @@ main { padding: 14px 12px 24px; }
 @media (max-height: 460px) {
   .side-open main { padding-block: 8px; }
   .chat-controls { margin-bottom: 6px; }
+  #chat-keys { display: none; }
 }

@@ -139,7 +139,8 @@ def scan(root: str | os.PathLike, depth: int = 4) -> list[Path]:
         if level >= depth or d.name.casefold() == ELSA_DIR.casefold():
             return
         try:
-            entries = sorted(e for e in d.iterdir() if e.is_dir() and not e.name.startswith("."))
+            entries = sorted(e for e in d.iterdir()
+                             if not e.name.startswith(".") and not e.is_symlink() and e.is_dir())
         except OSError:
             return
         for e in entries:
@@ -197,7 +198,7 @@ def job_has_video(folder: Path, req: dict[str, Any] | None = None) -> bool:
         if job_kind(req) == "text":
             from .text import renders
             return bool(renders(folder))
-        if (folder / "full" / "render.mp4").is_file():
+        if req.get("full_recording", True) is not False and (folder / "full" / "render.mp4").is_file():
             return True
         clips = folder / "clips"
         return clips.is_dir() and any((d / "render.mp4").is_file() for d in clips.iterdir()

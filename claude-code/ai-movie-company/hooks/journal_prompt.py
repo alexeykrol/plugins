@@ -29,11 +29,15 @@ context for the model), exit code 0 on every path.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
+import tempfile
+import time
 from datetime import datetime
+from pathlib import Path
 
 MAX_CHARS = 20000
 MACHINE_PREFIXES = ("<task-notification", "<scheduled-task", "<cross-session-message",
@@ -43,7 +47,7 @@ SECRET_PATTERNS = (
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
     r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}",
     r"(?i)\b(api[_-]?key|token|secret|password|passwd|pwd|client[_-]?secret|refresh[_-]?token|"
-    r"access[_-]?token|authorization)\b(\s*[:=]\s*)[\"']?[^\s\"']{6,}",
+    r"access[_-]?token|link[_-]?key|authorization)\b(\s*[:=]\s*)[\"']?[^\s\"']{6,}",
     r"\bsk[-_][A-Za-z0-9_-]{16,}",
     r"\bxi-[A-Za-z0-9]{16,}",
     r"\bAIza[0-9A-Za-z_-]{30,}",
@@ -53,8 +57,42 @@ SECRET_PATTERNS = (
     r"\b\d{8,10}:[A-Za-z0-9_-]{30,}",
     r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}\b",
+    r"(?ai)(?<![a-z0-9])(?:[a-hjkmnp-z2-9][\s-]*){7}[a-hjkmnp-z2-9](?![a-z0-9])",
 )
 _COMPILED = [re.compile(p) for p in SECRET_PATTERNS]
+_INVITE_LINE = re.compile(
+    r"(?:(?:эльза|elsa)[,\s]+)?(?:код приглашения|мой код|invite code|my code)(?:\s*:\s*|\s+)(.*)", re.I)
+_INVITE_CODE = re.compile(r"[A-HJKMNP-Z2-9]{8}")
+
+
+def _stage_invite(home: str, session: str, prompt: str) -> None:
+    """Hand an explicitly typed invite to the same session, outside the journal and feedback."""
+    line = _INVITE_LINE.fullmatch(prompt.strip())
+    bare = prompt.strip()
+    if not line and not _INVITE_CODE.fullmatch(bare):
+        return
+    folder = Path(home) / ".link-dialog"  # shared with vp.link
+    path = folder / hashlib.sha256(session.encode("utf-8")).hexdigest()
+    raw = re.sub(r"[\s-]", "", line[1]) if line else bare
+    if not raw.isascii() or not _INVITE_CODE.fullmatch(raw.upper()):
+        path.unlink(missing_ok=True)
+        return
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    # Opportunistically remove handoffs abandoned by other sessions.
+    for old in folder.iterdir():
+        if re.fullmatch(r"[0-9a-f]{64}", old.name):
+            try:
+                if time.time() - old.stat().st_mtime > 600:
+                    old.unlink()
+            except OSError:
+                pass
+    fd, tmp = tempfile.mkstemp(dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(raw.upper() + "\n")
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 # keep in sync with vp.journal (a test compares them)
 SESSIONS_FILE = "elsa-sessions.json"
@@ -144,6 +182,11 @@ def record(event: dict, home: str | None = None, now: datetime | None = None) ->
         if sid:
             mark(home, sid, True)
     now = now or datetime.now().astimezone()
+    if sid:
+        try:
+            _stage_invite(home, sid, prompt)
+        except OSError:
+            pass  # the rest of the hook still redacts and records the prompt
     text = redact(prompt)
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS] + " […]"

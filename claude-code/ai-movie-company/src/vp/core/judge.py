@@ -231,7 +231,11 @@ def pending_tasks(job: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     if not root.is_dir():
         return out
+    include_full = job.full_recording
     for d in sorted(p for p in root.iterdir() if p.is_dir()):
+        if not include_full and d.name in ("s6a.full", "s5v.full", "s7.full", "s6b.full",
+                                          "s9.nuance.full"):
+            continue
         meta = read_yaml(d / "task.yaml", default=None)
         if not isinstance(meta, dict) or not meta.get("output"):
             continue

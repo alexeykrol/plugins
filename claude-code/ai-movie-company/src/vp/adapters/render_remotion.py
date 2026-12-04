@@ -368,13 +368,20 @@ def missing_tools(config: dict[str, Any] | None) -> list[str]:
                                bool(rs.get("allow_browser_download")), str(home) if home else None))
 
 
+def missing_design_tools(config: dict[str, Any] | None) -> list[str]:
+    """Check the optional runtime without installing anything; Node and Chrome alone aren't enough."""
+    miss = list(missing_tools(config))
+    if not workspace_ready(config):
+        miss.append("the Remotion packages")
+    return miss
+
+
 def effective_renderer(config: dict[str, Any] | None) -> tuple[str, str | None]:
-    """Pick a renderer from the local Node/Chrome prerequisites without installing anything.
-    The renderer factory prepares the workspace during execution and can still fall back then."""
+    """Pick a renderer from tools and packages that are already installed."""
     kind = (config or {}).get("renderer", "ffmpeg")
     if kind != "remotion":
         return kind, None
-    miss = missing_tools(config)
+    miss = missing_design_tools(config)
     if not miss:
         return "remotion", None
     return "ffmpeg", ("the design look needs the extra pack (missing here: " + ", ".join(miss)
@@ -503,8 +510,8 @@ class RemotionWorkspace:
             shutil.copytree(self.source / d, dst / d)
         (dst / CODE_MARK).write_text(code_hash(self.source) + "\n")
 
-    def ensure(self, log=print) -> Path:
-        """Install the workspace if needed (network, ~1–2 min the first time); refresh the code.
+    def ensure(self, log=print, *, install: bool = False) -> Path:
+        """Refresh the workspace code. Only the explicit add-on installer may install its packages.
         Waits for running renders (shared lock holders) before changing any file."""
         if self.current():
             return self.dir
@@ -514,6 +521,8 @@ class RemotionWorkspace:
             if self.ready():
                 self._copy_code(self.dir)
                 return self.dir
+            if not install:
+                raise VPError("data", "the Remotion packages are not installed — `vp extras install`")
             return self._install(log)
 
     def _install(self, log) -> Path:

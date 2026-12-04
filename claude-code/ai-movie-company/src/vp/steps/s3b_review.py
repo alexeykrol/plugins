@@ -485,6 +485,8 @@ class S3bReview(StepSpec):
         meta: dict[str, Any] = {"fragments": len(fragments), "verdicts": counts,
                                 "verdict_lines_appended": added_lines, "knowledge_version": kv,
                                 "full_scan": res.full_scan}
+        if not job.full_recording:
+            meta["full_recording"] = False
         kind = "full_scan" if res.full_scan else "review"
         if res.started_at and res.finished_at:
             meta["human_time_reported"] = {"opened_at": res.started_at, "closed_at": res.finished_at,

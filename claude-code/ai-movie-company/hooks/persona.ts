@@ -79,7 +79,7 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.12.1'
+export const VERSION = '0.12.2'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -551,25 +551,36 @@ const GREETINGS: readonly string[] = [
 /** The spellings of the name a message may call her by. */
 const NAMES: readonly string[] = ['эльза', 'эльзочка', 'elsa']
 
-/** The two normalized RESTART drafts printed by install.sh, without the keystroke hint. */
+/** The RESTART drafts printed by install.sh, without the keystroke hint. */
 const INSTALLER_CALLS: readonly string[] = [
-  'эльза привет плагин установлен начнём',
-  'эльза плагин обновился продолжим мой проект с того места где остановились',
+  'Эльза, привет! Плагин установлен — начнём.',
+  'Эльза, плагин обновился — продолжим мой проект с того места, где остановились.',
+  "Elsa, hi! The plugin is installed. Let's start.",
+  "Elsa, the plugin is updated. Let's go on with my project from where we stopped.",
 ]
-const INSTALLER_ENTER_HINT = 'нажмите enter чтобы отправить'
+const INSTALLER_ENTER_HINTS: readonly string[] = [
+  '(👉 Нажмите Enter, чтобы отправить)',
+  '(👉 Press Enter to send)',
+]
+
+function nameCallWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\s]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
 
 /**
  * Whether a message calls Elsa for guided start: just her name and an optional greeting, or one
  * of the installer's own restart drafts. Ignore case and punctuation, but not extra words.
  */
 export function isNameCall(text: string): boolean {
-  const words = text
-    .toLowerCase()
-    .replace(/[^\p{L}\s]+/gu, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
-
-  if (INSTALLER_CALLS.some(call => words === call || words === `${call} ${INSTALLER_ENTER_HINT}`)) {
+  const words = nameCallWords(text)
+  if (INSTALLER_CALLS.some(call =>
+    words === nameCallWords(call) ||
+    INSTALLER_ENTER_HINTS.some(hint => words === nameCallWords(`${call} ${hint}`)),
+  )) {
     return true
   }
 

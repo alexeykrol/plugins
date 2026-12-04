@@ -26,6 +26,7 @@ chapter_min_gap_s: 10, category_id: "27", language: "ru"}.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -48,9 +49,11 @@ DEFAULTS: dict[str, Any] = {"description_reserve": 600, "tags_reserve": 20, "min
                             "max_hashtags": 3}
 
 
-def metadata_prompt(kind: str) -> str:
+def metadata_prompt(kind: str, *, full_recording: bool = True) -> str:
     prompt = load_prompt(PROMPT)
     if kind != "reel":
+        if not full_recording:
+            prompt += "\nThe full recording is not part of this job. Do not promise or promote it.\n"
         return prompt
     start = prompt.index("2. `description`")
     stop = prompt.index("3. `tags`", start)
@@ -233,12 +236,31 @@ class S6bMetadata(StepSpec):
         fields = author_fields(ctx.job.request(), ctx.item)
         return {"fragment": {k: rec[k] for k in ("id", "kind", "title", "thesis")},
                 "author": fields_as_config({n: f for n, f in fields.items() if n in META_FIELDS}),
-                "s6b": s6b_settings(ctx.config), "prompt": sha256_bytes(metadata_prompt(rec["kind"]))[:16]}
+                "s6b": s6b_settings(ctx.config),
+                "prompt": sha256_bytes(metadata_prompt(rec["kind"],
+                                                       full_recording=ctx.job.full_recording))[:16]}
 
     def accepts_completed_config(self, saved: dict, current: dict) -> bool:
         return (current.get("fragment", {}).get("kind") == "reel"
                 and {k: v for k, v in saved.items() if k != "prompt"}
                 == {k: v for k, v in current.items() if k != "prompt"})
+
+    def on_fresh(self, ctx: Ctx, outputs: Mapping[str, str], *, report_result: bool = False) -> str | None:
+        from ..core import finished
+        from ..core.graph import FreshCheckFailed
+        from ._package import item_meta
+
+        # The filename comes from the same chosen/author-locked title as the upload package.
+        # Use the hook also for completed jobs, without rerendering or regenerating titles.
+        try:
+            if finished.predates_exports(ctx.job, ctx.item):
+                return None  # upgrading must not reopen a job that was already reported
+            digest = finished.checked_digest(ctx)
+            if digest:
+                finished.save(ctx.job, ctx.item, item_meta(ctx.job, ctx.item)["title"], digest)
+        except (OSError, VPError) as exc:
+            raise FreshCheckFailed(f"{ctx.item}: could not save the finished video: {exc}") from exc
+        return None
 
     def outputs(self, ctx: Ctx) -> list[Path]:
         return [ctx.job.meta_yaml(ctx.item)]
@@ -263,7 +285,8 @@ class S6bMetadata(StepSpec):
                                   "tags_max_total_chars": tags_budget,
                                   "chapters": rec["kind"] in ("long", "full")}, ensure_ascii=False),
         }
-        raw = ctx.judge.run(task, metadata_prompt(rec["kind"]), inputs, "output.json", ctx)
+        raw = ctx.judge.run(task, metadata_prompt(rec["kind"], full_recording=j.full_recording),
+                            inputs, "output.json", ctx)
         meta = build_meta(parse_json_object(raw, task), rec, fields, cues, int(manifest["duration_ms"]),
                           settings, task)
 

@@ -25,7 +25,7 @@ from .core.paths import vp_home
 from .update import _store, _strict_version
 
 # Only terms versions whose text names the notifications.
-TERMS_ALLOWING_PUSH: frozenset[str] = frozenset({"2026-12-02-alpha1"})
+TERMS_ALLOWING_PUSH: frozenset[str] = frozenset({"2026-12-02-alpha1", "2026-12-03-alpha1"})
 BASE_URL = "https://api.alexeykrol.com/elsa/push"
 BUNDLE_ID = "com.alexeykrol.ai-movie-company.panel"
 TEAM = "2G56XLDUYS"

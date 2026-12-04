@@ -30,8 +30,9 @@ The run number, the route and the scenario are attached to events here, but
 (telemetry.TERMS_ALLOWING_RUN, empty today); under the published terms a step event carries the
 step name, the outcome and the duration only.
 
-Nothing here raises into the caller, and nothing is written (no run.json, no event) while
-telemetry is off or the terms are not accepted.
+Nothing here raises into the caller, and anonymous telemetry does not write run.json or record
+events while telemetry is off or the terms are not accepted. The two linked Telegram milestones
+share workflow boundaries, but use vp.link independently of telemetry.
 """
 from __future__ import annotations
 
@@ -175,6 +176,26 @@ def video_ready(folder: str | os.PathLike) -> bool:
     return record(folder, READY, "end", outcome="done", state="done")
 
 
+def link_milestone(kind: str, route: str, folder: str | os.PathLike) -> None:
+    """Hand a genuine workflow transition to the Telegram link, never to telemetry."""
+    try:
+        from .link import emit
+        emit(kind, route, folder)
+    except Exception:  # noqa: BLE001 - this optional signal cannot stop the job
+        pass
+
+
+def recording_started(job: Any) -> None:
+    """Called after the runner commits the first real intake start, not on planning or resume."""
+    try:
+        req = job.request()
+        route = str(req.get("kind") or ROUTE_RECORDING).strip().lower()
+        if req.get("enabled") is True and route == ROUTE_RECORDING:
+            link_milestone("project_started", ROUTE_RECORDING, job.root)
+    except Exception:  # noqa: BLE001 - this optional signal cannot stop the job
+        pass
+
+
 def observe_text(folder: str | os.PathLike) -> list[str]:
     """Text route: report the stages that appeared on disk since the last look (the brief, the
     screenplay and the sketches are written in the dialog; a music file may be the person's own).
@@ -203,12 +224,40 @@ def observe_text(folder: str | os.PathLike) -> list[str]:
         return []
 
 
+def _already_ready(history: list[dict[str, Any]], items: set[str]) -> bool:
+    """Recover an earlier completion from append-only history, even after a rebuild."""
+    expected_count = None
+    passed: set[str] = set()
+    for entry in history:
+        step, item, outcome = entry.get("stage"), entry.get("item"), entry.get("state")
+        if step in ("S10", "S9", "PUB", "S11") and outcome in _DONE_STATES:
+            return True  # these job-wide steps depend on every clip passing S5v
+        if step == "S3b" and outcome in _DONE_STATES:
+            meta = entry.get("metadata") or {}
+            count = meta.get("fragments")
+            # The clip set may have changed since that review. Its saved count includes the
+            # selected fragments, with a full video only when that route included one.
+            if type(count) is int and count >= 0:
+                expected_count = count + (meta.get("whole_recording") != "reel"
+                                          and meta.get("full_recording") is not False)
+                passed.clear()
+        if step != "S5v" or not isinstance(item, str):
+            continue
+        if outcome in _DONE_STATES:
+            passed.add(item)
+            if (items <= passed if expected_count is None else len(passed) >= expected_count):
+                return True
+        else:
+            passed.discard(item)
+    return False
+
+
 def after_recording_step(job: Any, step_id: str, outcome: str) -> bool:
     """Recording route, called by the runner after a step instance ends: when the visual check
     (S5v) of the LAST clip has passed — every item's S5v is done or skipped — the videos are
-    ready. A later re-render that ends the same way reports it again. Never raises."""
+    ready. A later re-render reports anonymous telemetry again, but does not notify Telegram."""
     try:
-        if step_id != "S5v" or outcome not in _DONE_STATES or not telemetry.can_send():
+        if step_id != "S5v" or outcome not in _DONE_STATES:
             return False
         from .core.status import Status
         status = Status(job)
@@ -219,6 +268,11 @@ def after_recording_step(job: Any, step_id: str, outcome: str) -> bool:
             last = status.last("S5v", it)
             if not last or last.get("state") not in _DONE_STATES:
                 return False
-        return video_ready(job.root)
+        history = status.history()
+        if (history and history[-1].get("stage") == step_id
+                and history[-1].get("state") == outcome
+                and not _already_ready(history[:-1], set(items))):
+            link_milestone("video_ready", ROUTE_RECORDING, job.root)
+        return video_ready(job.root) if telemetry.can_send() else False
     except Exception:  # noqa: BLE001
         return False

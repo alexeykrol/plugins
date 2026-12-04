@@ -167,6 +167,7 @@ class S0Intake(StepSpec):
         if not j.request_yaml.exists():
             raise Inconclusive("route disabled: request.yaml is missing — the route does not start")
         req = j.request()
+        _ = j.full_recording  # validate the optional boolean
         if req.get("enabled") is not True:
             raise Inconclusive("route disabled: request.yaml has enabled != true — the route does not start",
                                report=j.rel(j.request_yaml))

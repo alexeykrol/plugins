@@ -14,7 +14,10 @@ Voice: in a dialog you speak as the editing director of this plugin (the page "E
 director is switched off or has left: a plain neutral voice, same rules.
 
 Launcher: `CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/scripts/vp"`.
-Resolve `$ARGUMENTS` with `vp job-folder <path> --json` and use the absolute `job_folder`.
+Use the person's exact job folder or the project folder they already chose. If no folder is
+known, ask them to choose one ("Source and job folders" in the `pipeline` skill). Do not guess;
+the session directory counts only after the person's yes to it. Resolve a chosen project folder with
+`vp job-folder <folder> --project --json` and use the absolute `job_folder`.
 If no job exists, say there is nothing to review yet. For a text or montage job, follow
 its own review flow in the skill rather than the recording gate. For recordings, use
 `review show <job> --json`, `review preview <job> <frag>`, `review set ...`, `review add ...`,

@@ -755,10 +755,9 @@ def fill_channel_handle(cfg: dict[str, Any], handle: Any, *,
 
 
 # ---- the Google client file, for people who never edited a settings file -----------------------
-# Code does the bookkeeping (find, check, copy, permissions); the model only talks to the person.
+# Code checks and installs only the named file; it never searches personal folders.
 # The file's secret is never printed.
 
-CLIENT_SEARCH_DIRS = ("Downloads", "Desktop", "Documents")
 CLIENT_MAX_BYTES = 64 * 1024
 
 
@@ -804,25 +803,6 @@ def client_kind(path: Any) -> str | None:
     return _read_client(path)[0] if path else None
 
 
-def find_clients(home: Path | None = None) -> list[dict[str, Any]]:
-    """Google client files in ~/Downloads, ~/Desktop, ~/Documents (top level only), newest first."""
-    base = home or Path.home()
-    found: list[dict[str, Any]] = []
-    for d in CLIENT_SEARCH_DIRS:
-        folder = base / d
-        try:
-            entries = list(folder.iterdir())
-        except OSError:
-            continue
-        for f in entries:
-            if f.suffix.lower() != ".json" or "client" not in f.name.lower():
-                continue
-            kind = client_kind(f)
-            if kind:
-                found.append({"path": str(f), "kind": kind, "mtime": f.stat().st_mtime})
-    return sorted(found, key=lambda x: -x["mtime"])
-
-
 def install_client(cfg: dict[str, Any], src: Any, out: Callable[[str], None] = print) -> int:
     """Copy a Desktop-app client file to youtube.client_secrets_path (owner-only permissions)."""
     from ..core.config import YOUTUBE_CLIENT_FILE
@@ -858,22 +838,16 @@ def main(argv: list[str] | None = None) -> int:
     cv.add_argument("pickle_path")
     sub.add_parser("status", help="check the signed-in channel online (read-only, 1 quota unit)")
     sub.add_parser("disconnect", help="revoke the login at Google and delete the local token")
-    cf = sub.add_parser("client-find", help="is an optional own Desktop client in place? With --scan: list "
-                                            "client files in Downloads/Desktop/Documents")
-    cf.add_argument("--scan", action="store_true",
-                    help="also look in Downloads/Desktop/Documents (macOS asks the person for "
-                         "access to each of these folders; announce it first)")
-    ci = sub.add_parser("client-install", help="copy a Desktop-app client file into place")
-    ci.add_argument("path")
+    sub.add_parser("client-find", help="check only the configured Desktop client file")
+    ci = sub.add_parser("client-install", help="install a Desktop client from an explicit JSON file path")
+    ci.add_argument("path", help="path to the Google Desktop client JSON (quote paths with spaces, "
+                                 "or drag the file into the terminal)")
     args = ap.parse_args(argv)
     cfg = load_config()
     if args.cmd == "client-find":
         here = (cfg.get("youtube") or {}).get("client_secrets_path")
         installed = client_kind(here) == "installed"
         print(f"in place: {here}" if installed else "not needed")
-        if args.scan:
-            for item in find_clients():
-                print(f"{item['kind']}\t{item['path']}")
         return 0
     if args.cmd == "client-install":
         return install_client(cfg, args.path)

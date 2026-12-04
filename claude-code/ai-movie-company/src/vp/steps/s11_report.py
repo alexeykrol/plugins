@@ -55,7 +55,7 @@ def costs(ctx: Ctx) -> dict[str, Any]:
 
 
 def item_outcomes(ctx: Ctx) -> list[dict[str, Any]]:
-    return [{k: v for k, v in o.items() if k != "entry"} for o in _results.outcomes(ctx.job)]
+    return [{k: v for k, v in o.items() if k != "entry"} for o in _results.outcomes(ctx.job, ctx.config)]
 
 
 REHEARSAL_BANNER = "> **РЕПЕТИЦИЯ — на YouTube ничего не загружено.** Ссылки ниже — локальные файлы."
@@ -81,14 +81,16 @@ def render_report(ctx: Ctx) -> str:
               f"с нарушениями: {n['violations']}, возвращено на одобрение: {n['revoked']}, "
               f"отложено: {n['deferred']}, не загружено: {n['not_uploaded']}, без решения: {n['waiting']}.",
               "", "## Ролики", "",
-              "| Ролик | Тип | Название | Итог | Публикация | " + ("Файл |" if fake else "Ссылка |"),
-              "|---|---|---|---|---|---|"]
+              "| Ролик | Тип | Название | Итог | Публикация | Готовый файл |"
+              + ("" if fake else " Ссылка |"),
+              "|---|---|---|---|---|---|" + ("" if fake else "---|")]
     for r in rows:
         title = (r["title"] or "").replace("|", "/")
         state = r["state"] + (rh if r["state"] in ("published", "scheduled") else "")
-        where = _where(ctx, r, fake)
+        path = (r["finished_path"] or _render(ctx, r, fake)).replace("|", r"\|")
         lines.append(f"| {r['item']} | {r['kind'] or ''} | {title} | {state} | "
-                     f"{r['published_at'] or ''} | {where} |")
+                     f"{r['published_at'] or ''} | {path} |"
+                     + ("" if fake else f" {r['url'] or ''} |"))
     bad = [r for r in rows if r["why"]]
     lines += ["", "## Не опубликовано и почему", ""]
     lines += [f"- {r['item']}: {r['state']} — {r['why']}" for r in bad] or ["- нет"]
@@ -105,21 +107,17 @@ def render_report(ctx: Ctx) -> str:
               + (f" (прокси в {rv['proxy']} из {rv['gates']} гейтов)" if rv["proxy"] else ""),
               f"- full_scan (обучение, отдельно): {ht['full_scan']['minutes']} мин",
               f"- candidate_eval (обучение, отдельно): {ht['candidate_eval']['minutes']} мин"]
-    if fake:
-        files = [(r["item"], _where(ctx, r, True)) for r in rows]
-        lines += ["", "## Файлы (репетиция)", ""] + [f"- {i}: {w}" for i, w in files if w]
-    else:
+    if not fake:
         links = [r for r in rows if r["url"]]
         lines += ["", "## Ссылки", ""] + [f"- {r['item']}: {r['url']}" for r in links]
     lines += asks_lines(ctx.job)
     return "\n".join(lines) + "\n"
 
 
-def _where(ctx: Ctx, row: dict[str, Any], fake: bool) -> str:
-    if not fake:
-        return row["url"] or ""
+def _render(ctx: Ctx, row: dict[str, Any], fake: bool) -> str:
+    # Jobs from before finished files: a rehearsal still has to say where its videos are.
     p = ctx.job.render_mp4(row["item"])
-    return str(p.resolve()) if p.exists() else ""
+    return str(p.resolve()) if fake and p.exists() else ""
 
 
 class S11Report(StepSpec):
@@ -127,7 +125,8 @@ class S11Report(StepSpec):
 
     def inputs(self, ctx: Ctx) -> list[Path]:
         j = ctx.job
-        return [j.uploads_yaml, j.approval_yaml, j.review_yaml, j.crosslinks_yaml, j.asks_yaml]
+        return [j.uploads_yaml, j.approval_yaml, j.review_yaml, j.crosslinks_yaml, j.asks_yaml,
+                *(j.finished_state(it) for it in j.items() or [] if j.finished_state(it).is_file())]
 
     def outputs(self, ctx: Ctx) -> list[Path]:
         return [ctx.job.report_md]

@@ -349,7 +349,7 @@ export flush forget generate get import install install-seed key layers list mak
 observe off offer on pack picture plan poll preview purge quit reminder render replay restart-claude
 rollback say scan scenes search services set setup show show-id snapshot splits stage status
 studio undo version accept later withdraw run activate verify export-eval import-eval timeline
-due shown request confirm master samples
+due shown request confirm master samples redeem
 """.split())
 
 
@@ -360,7 +360,7 @@ def _known_commands() -> frozenset[str]:
     except Exception:  # noqa: BLE001
         names = set()
     return frozenset(names | {"run", "status", "stage", "unlock", "approve-ingest", "judge-pending",
-                              "resolve-upload"})
+                              "resolve-upload", "link"})
 
 
 _SCENARIOS: frozenset[str] | None = None

@@ -10,10 +10,11 @@ from __future__ import annotations
 from typing import Any
 
 from ..adapters.publisher import FAKE_URL_PREFIX, fake_video_url, studio_url, youtube_video_url
+from ..core.finished import current_paths
 from ..core.manifest import read_manifest
 from ..core.paths import FULL, Job
 from ..core.io import read_yaml
-from ._package import (current_decision, fragment_info, load_approval, load_uploads,
+from ._package import (current_decision, fragment_info, item_meta, load_approval, load_uploads,
                        read_package, series_items)
 
 STATES = ("published", "scheduled", "uploaded", "rejected", "violations", "revoked", "deferred",
@@ -40,7 +41,8 @@ def job_publisher(job: Job, config: dict[str, Any] | None = None) -> str:
     """"fake" if any upload of the job was a rehearsal, "youtube" if uploads were real; without
     uploads the job's configured publisher (request.yaml overrides config.yaml)."""
     uploads = load_uploads(job)["items"]
-    kinds = {entry_publisher(job, it, e) for it, e in uploads.items() if isinstance(e, dict)}
+    kinds = {entry_publisher(job, it, e) for it, e in uploads.items()
+             if isinstance(e, dict) and (it != FULL or job.full_recording)}
     kinds.discard(None)
     if "fake" in kinds:
         return "fake"
@@ -52,7 +54,7 @@ def job_publisher(job: Job, config: dict[str, Any] | None = None) -> str:
     return str((config or {}).get("publisher") or "youtube")
 
 
-def outcomes(job: Job) -> list[dict[str, Any]]:
+def outcomes(job: Job, config: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Per item in series order: item, kind, title, state (S11 vocabulary: published, scheduled,
     rejected, violations, revoked, deferred, not_uploaded, waiting), why, url, video_id,
     published_at, knowledge_version, entry."""
@@ -60,6 +62,7 @@ def outcomes(job: Job) -> list[dict[str, Any]]:
     review = (read_yaml(job.review_yaml, default={}) or {}).get("items") or {}
     approvals = load_approval(job)
     info = fragment_info(job)
+    finished = current_paths(job, config)
     out = []
     for it in series_items(job):
         e = uploads.get(it) or {}
@@ -83,9 +86,11 @@ def outcomes(job: Job) -> list[dict[str, Any]]:
             state, why = "deferred", f"расписание {e['publish_pending'].get('choice')} — не поддержано в v1"
         else:
             state, why = "waiting", "нет решения"
-        title = ((pkg.get("metadata") or {}).get("title")) or (info.get(it) or {}).get("title", "")
+        title = (item_meta(job, it)["title"] if it in finished else
+                 (pkg.get("metadata") or {}).get("title") or (info.get(it) or {}).get("title", ""))
         out.append({"item": it, "kind": "full" if it == FULL else (info.get(it) or {}).get("kind"),
-                    "title": title, "state": state, "why": why, "url": e.get("url"),
+                    "title": title, "finished_path": finished.get(it),
+                    "state": state, "why": why, "url": e.get("url"),
                     "video_id": e.get("video_id"), "published_at": pub.get("published_at"),
                     "knowledge_version": e.get("knowledge_version"), "entry": e})
     return out
@@ -104,7 +109,7 @@ def results(job: Job, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """The `vp results --json` document (shape fixed, relied on by the plugin skills)."""
     kind = job_publisher(job, config)
     items = []
-    for o in outcomes(job):
+    for o in outcomes(job, config):
         it, e = o["item"], o["entry"]
         vid = o["video_id"] if e.get("state") == "uploaded" else None
         fake = (entry_publisher(job, it, e) or kind) == "fake"
@@ -123,6 +128,7 @@ def results(job: Job, config: dict[str, Any] | None = None) -> dict[str, Any]:
             "state": "uploaded" if o["state"] == "waiting" else o["state"],
             "privacy": privacy, "url": url, "studio_url": studio,
             "render_path": str(render.resolve()) if render.exists() else None,
+            "finished_path": o["finished_path"],
             "thumb_path": str(thumb.resolve()) if thumb.exists() else None,
             "publish_at": pub.get("published_at") or None})
     doc = {"job": job.job_id, "publisher": kind, "items": items}
@@ -141,7 +147,7 @@ def text_table(doc: dict[str, Any]) -> str:
         dur = f"{r['duration_s']:.0f} s" if r["duration_s"] is not None else "-"
         state = r["state"] + (" (rehearsal)" if doc["publisher"] == "fake"
                               and r["state"] in ("published", "scheduled", "uploaded") else "")
-        where = (r["render_path"] if doc["publisher"] == "fake" else
+        where = (r["finished_path"] or r["render_path"] if doc["publisher"] == "fake" else
                  r["studio_url"] if r["state"] == "uploaded" else r["url"]) or "-"
         when = f" at {r['publish_at']}" if r["publish_at"] and r["state"] == "scheduled" else ""
         lines.append(f"  {r['id']:<6} {r['kind'] or '-':<5} {dur:>7}  {state}{when}  "

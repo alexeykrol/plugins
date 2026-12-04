@@ -2,7 +2,7 @@
 
 # SIMovie — terms of use (closed alpha)
 
-Version: **2026-12-02-alpha1**
+Version: **2026-12-03-alpha1**
 
 Full Terms of Service: https://alexeykrol.com/elsa/terms/ · Privacy Policy:
 https://alexeykrol.com/elsa/privacy/
@@ -19,8 +19,8 @@ Until you accept, the plugin installs nothing and uploads or publishes nothing.
 - It runs inside Claude Code (the Code tab of the Claude desktop app, or the terminal) on your Mac.
 - It **reads** the recordings, subtitles and texts you point it to. It is designed never to change
   your source files.
-- It **writes** only: the job folder you choose (subtitles, fragment lists, rendered videos,
-  thumbnails, reports); `~/Movies/AI Movie Company/` (its own folder, feedback packs);
+- It **writes** only: the project folder you choose (subtitles, fragment lists, rendered videos,
+  thumbnails, reports; feedback packs go in `Elsa/feedback` inside it);
   `~/Movies/CapCut/…` (a new CapCut project, only when you ask for one); `~/.ai_video_pipeline/`
   (settings, its knowledge of your choices, journals, the design add-ons); the plugin's data folder
   inside Claude's configuration; `~/.local/bin` (the tools listed below);
@@ -34,8 +34,8 @@ Until you accept, the plugin installs nothing and uploads or publishes nothing.
   plugin, a script downloaded and run at once — is stopped. Elsa explains what it was, checks it
   (name, version, age, known incidents) and runs it only once, and only if you say yes. You can turn
   this check off with an explicit setting (README, "Safety").
-- With your agreement it can write a settings file **only in its own folder**
-  (`~/Movies/AI Movie Company/.claude/settings.json`) so that Claude asks fewer permission questions
+- With your agreement it can write a settings file **only in the project folder
+  you chose** (`.claude/settings.json`) so that Claude asks fewer permission questions
   there. It never changes Claude's global settings. "Put it back" undoes it.
 
 ## 2. What it installs and from where
@@ -85,6 +85,11 @@ rights.
   and Elsa news. Apple delivers the notifications. This data does not contain your name, email or
   videos. You can turn notifications off at any time: write "Elsa, turn off notifications", and we
   delete the address. If the Mac is not in touch for 180 days, the address is deleted automatically.
+- **Elsa in Telegram.** If your invitation contained a code, Elsa connects to its Telegram bot by itself
+  after you accept, and tells it that Elsa is installed, when and which version, that you started a
+  project and that a video is ready, with the time and sequence number of the event and the kind of
+  project. Not your videos, texts, titles, file names, conversations or the install ID. Turn it off:
+  tell Elsa "turn off Telegram", or send the bot /unlink.
 - Nothing else: no analytics, no advertising, no hidden recipients. The animation tools' telemetry
   is switched off and their local servers listen on your Mac only (127.0.0.1).
 
@@ -127,8 +132,6 @@ availability guarantee. You can write to support@alexeykrol.com; we may or may n
 - **Indemnity.** As far as the law allows, you are responsible for, and will defend and indemnify
   us against, claims arising from content you create or publish with the plugin (including on
   YouTube), or from your breach of these terms or of a third-party service's terms.
-- **Invites.** If you don't use your personal install link within 7 days, we may give your place to
-  the next person.
 - **Age.** You must be at least 18 years old.
 - **No warranty, limited liability.** The plugin's code is free and open under the MIT licence
   ([LICENSE](LICENSE)), which governs your rights in the code. The plugin and the alpha are provided

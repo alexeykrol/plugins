@@ -33,6 +33,8 @@ __all__ = ["StepSpec", "Ctx", "Job", "FULL", "VPError", "WaitingHuman", "Judgmen
 def item_kind(ctx: Ctx) -> str:
     """'full' for the full video, else the fragment type from fragments.yaml (reel|long)."""
     if ctx.item == FULL:
+        if not ctx.job.full_recording:
+            raise VPError("data", "unknown item 'full' (request.yaml full_recording: false)")
         return "full"
     from ..core.io import read_yaml
     data = read_yaml(ctx.job.fragments_yaml, default={}) or {}

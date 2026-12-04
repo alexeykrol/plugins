@@ -30,8 +30,8 @@ SETTLED = ("waiting_human", "waiting_judgment", "inconclusive", "failed", "aband
 
 def _config_for(job: Job) -> dict[str, Any]:
     try:
-        from .core.config import load_config, resolve_job_config
-        return resolve_job_config(load_config(), job.request())
+        from .core.runner import prepare_config
+        return prepare_config(job, None, read_only=True)
     except Exception:  # noqa: BLE001 — results must work even with a broken config
         return {}
 
