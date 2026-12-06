@@ -79,7 +79,7 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.12.8'
+export const VERSION = '0.12.9'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -649,6 +649,51 @@ export function clockText(ms: number): string {
   const seconds = String(total % 60).padStart(2, '0')
 
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`
+}
+
+// The progress bar under the working line (owner, LESSONS 9.9 and field lesson 2026-12-05: a
+// timer alone for six minutes is not calming; a bar that visibly moves is).
+
+/** A step shorter than this gets no bar: the line and its clock are enough. */
+export const ESTIMATE_AFTER_MS = 5000
+/** How long a step is assumed to take when nothing says more. */
+export const ESTIMATE_DEFAULT_MS = 180_000
+/** An estimated bar never passes this until the step ends. */
+export const ESTIMATE_CAP = 0.9
+
+/**
+ * The share an estimated bar shows after `elapsedMs` of a step expected to take `expectedMs`:
+ * quick at first, slower later, creeping towards ESTIMATE_CAP and never reaching it (about 78% at
+ * the expected time, 88% at twice it).
+ */
+export function estimatedFraction(elapsedMs: number, expectedMs: number = ESTIMATE_DEFAULT_MS): number {
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
+    return 0
+  }
+  const expected = Number.isFinite(expectedMs) && expectedMs > 0 ? expectedMs : ESTIMATE_DEFAULT_MS
+
+  return Math.min(ESTIMATE_CAP * (1 - Math.exp((-2 * elapsedMs) / expected)), ESTIMATE_CAP)
+}
+
+
+/**
+ * The cells of a bar `width` wide at `fraction`: [lit, track]. The lit part ends in a partial cell;
+ * both parts together are always `width` cells. Below 1 the last cell stays dark: full only at exactly 1.
+ */
+export function barCells(fraction: number, width: number): [string, string] {
+  const share = Number.isFinite(fraction) ? Math.min(Math.max(fraction, 0), 1) : 0
+  // Whole cells only: a partial block (▏…▉) is drawn flush left in its cell and leaves a gap
+  // before the track in Desktop's font (VM check 2026-12-06).
+  const whole = share >= 1 ? width : Math.min(Math.floor(share * width), width - 1)
+
+  return ['█'.repeat(whole), '━'.repeat(width - whole)]
+}
+
+/** «4 из 10 · ещё ~2 мин» — the position of Elsa's own loop, with the time left when known. */
+export function ownProgressText(words: DirectorLang, done: number, total: number, etaS: number | null): string {
+  const count = words === 'ru' ? `${done} из ${total}` : `${done} of ${total}`
+
+  return etaS === null || !Number.isFinite(etaS) ? count : `${count} · ${etaText(words, etaS)}`
 }
 
 /** «Эльза думает» — a turn runs and no tool or task says more. */

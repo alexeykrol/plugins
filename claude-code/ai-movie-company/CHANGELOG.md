@@ -9,6 +9,17 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.9 alpha — build 61 — 2026-12-06 07:06 UTC
+
+- A progress bar on Elsa's band under the working line, on every step longer than a few seconds.
+  It shows the real share when the work reports it, and otherwise keeps moving.
+- Kling video clips: Elsa saves your Kling key, names the price of a clip before making it, and
+  makes one clip only after your «Сгенерировать». She picks a model your Kling package covers.
+- A finished file is shown in Finder and named by its full path, so the link always opens.
+- Material without a folder of its own (a text pasted into the chat) goes to `~/Elsa`, never into a
+  folder with someone's code.
+- The disk space is stated honestly: about 1 GB for Elsa herself with the animation kit.
+
 ## 0.12.8 alpha — build 59 — 2026-12-06 00:35 UTC
 
 Fewer permission cards for a newcomer (found on a clean Mac in Claude's standard mode).

@@ -13,6 +13,21 @@ from .io import read_yaml, sha256_obj
 
 FULL = "full"  # item id of the full video
 ELSA_DIR = "Elsa"
+DEFAULT_PROJECT = "~/Elsa"  # where work without a folder of its own goes (owner, 2026-12-05)
+
+
+def in_code_project(folder: str | os.PathLike) -> bool:
+    """True when the folder or a parent below the home folder is a git checkout: someone's code,
+    not a place for videos (a text pasted in a session opened in ~/Code/operations once landed
+    its whole project in that repository)."""
+    here = Path(folder).expanduser().resolve()
+    home = Path.home().resolve()
+    for d in (here, *here.parents):
+        if d == home or d == d.parent:
+            break
+        if (d / ".git").exists():
+            return True
+    return False
 
 
 def checked_subfolder(path: Path) -> Path:

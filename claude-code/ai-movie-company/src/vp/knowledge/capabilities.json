@@ -79,13 +79,13 @@
       "free": false,
       "detect": {
         "env": [
-          "RUNWAYML_API_SECRET",
-          "FAL_KEY",
-          "GEMINI_API_KEY",
-          "LUMAAI_API_KEY"
+          "KLING_API_KEY"
+        ],
+        "keys": [
+          "kling"
         ]
       },
-      "note": "provisional lookup: no video adapter yet"
+      "note": "`vp keys set kling --from-clipboard` (Kling's single API key; the person's own account)"
     },
     "stock": {
       "name": {
@@ -313,12 +313,14 @@
       },
       "group": "video",
       "providers": [
-        "Veo",
-        "Kling",
-        "Runway",
-        "ElevenLabs video"
+        "Kling API (your key)",
+        "Veo (later)",
+        "Runway (later)",
+        "ElevenLabs video (later)"
       ],
-      "status": "planned"
+      "status": "built",
+      "command": "vp kling price --job <job> --prompt-file <prompt-file> --out <clip.mp4> --json",
+      "note": "Show the price from `vp kling price --job ...` and get the person's yes; then vp kling generate <job> --quote <quote_id> with the same options."
     },
     "avatar": {
       "code": "А",

@@ -38,6 +38,12 @@ The person already picked one folder in Claude's own window: the session directo
 home folder or one of the system folders named above, offer it first, by name, before opening the
 chooser: «Работаем в папке „<название>“?» with **«Да, в этой папке»** and **«Выбрать другую»**.
 Do not read or write it before their yes; that yes is the choice of the project folder.
+Never offer a code checkout: when `vp job-folder <session folder> --project --json` reports
+`code_project: true` (the folder sits in a git repository — someone's code, not a place for
+videos), do not offer it and write nothing there. Material with no folder of its own (a text
+pasted into the chat) then goes to `default_project` (`~/Elsa`): «Сохраню проект в папке «Elsa» в
+вашей домашней папке?» with **«Да, туда»** and **«Выбрать другую»**; on yes run
+`vp job-folder ~/Elsa --project --create --json` and use its `job_folder`.
 
 Resolve the chosen source folder with `vp job-folder <folder> --project --json`. It reports the
 absolute `job_folder` and whether its request already `exists`; it does not create the folder.
@@ -820,6 +826,16 @@ as the background run has finished.
 Judgment tasks are done by you in this session — post a line every few tasks instead
 ("Вычитка субтитров: часть 5 из 12").
 
+**Your own long loops report to the band.** When you write a loop yourself (cutting a video into
+pieces, searching frames for a face, batch renders, any run over many items), the loop calls
+`vp progress set --stage "<what runs, in the person's language>" --done <N> --total <M> [--eta <S>]`
+before the first item (done 0) and after each one, and `vp progress clear` when it ends (also on
+failure: `trap 'vp progress clear' EXIT`). The band under the chat then draws a real progress bar
+with the time left; without it the person sees only a timer and an estimate. Prefer short calls or
+a background run you check with `vp progress` between short calls over one blocking multi-minute
+call: a blocked turn cannot post progress lines. Never explain any of this to the person — they
+see the bar, not the mechanics.
+
 ## Recording without subtitles — speech recognition
 
 A newcomer often brings only a video. The run then stops with `INCONCLUSIVE S0: NEED_TRANSCRIPT`
@@ -1192,7 +1208,8 @@ The person brings only a text (a post, an article, a script) — «я хочу �
 сама с этим разбираешься». You do the rest: brief → screenplay → **storyboard sketches she
 approves** → voice → music → animation by code (Remotion) → render → CapCut project; then a new
 version on every change she asks for. Graphics are drawn by code (kinetic type, simple
-infographics, symbols); no generated video. Needs the extras pack ("Extras").
+infographics, symbols); no generated video unless she wants it ("Generated clips" below). Needs
+the extras pack ("Extras").
 
 **Stock + graphics.** Licensed stock footage is allowed when she asks for it («со стока», «живые
 кадры», «как у кинокомпании») or agrees when you offer it in the brief. It needs a stock key:
@@ -1207,6 +1224,26 @@ CGI where a real place is meant; otherwise pick another. Graphics are drawn on t
 end card credits the stock sources (`attribution` from the provenance). Only own material or
 licensed stock — never a clip downloaded from YouTube or another site; questions about rights and
 law are not yours to answer: say so in one line.
+
+**Generated clips (Kling).** Offer a generated clip only where neither stock nor code graphics can
+show the scene (an imagined place, a moving product shot), or when she asks — one clip per scene
+that needs it, never the whole video. It needs her own Kling key: `vp keys status --json` —
+no `kling` → she copies a new API key in the Kling console (Developer Platform → API Keys), then
+`vp keys set kling --from-clipboard` (the key never goes through the chat) and `vp keys check
+kling --json`. Read its `packs` before choosing the model: a pack names the models it covers (e.g.
+"all models except Kling 4.0 and Kling 4.0 Flash"); while an online pack has units left, pick a
+model it covers (`--model kling-3.0` rather than the default 4.0 Flash) and say the clip is paid
+from her pack; a model outside every pack is paid in money at the listed price. Price first: write the prompt (English: subject, action, camera, light; no text on
+screen) to `<job>/clips/<name>.txt`, run `vp kling price --job <job> --prompt-file <that file>
+--out "<job>/clips/<name>.mp4" --duration <scene length> [--aspect 9:16 | --image <picture>]
+--json`, and say the price in plain words from `usd` («клип 5 секунд — около 47 центов»), with the
+form **«Сгенерировать»** / **«Без клипа»**. Only after her own «Сгенерировать», in the background:
+`vp kling generate <job> --quote <quote_id>` with exactly the same options; one call, never
+repeated to retry. `processing` → it is still being made at Kling: later `vp kling status <job>
+--out <file> --json` (free) fetches it; `failed` → say the reason in one line and offer another
+prompt (a new price, a new yes). `REFUSED user-input-required` → show the price and ask first.
+`NEED_CREDITS:kling` → the account needs a top-up; nothing was made. Look at a frame of every clip
+before it goes in, as with stock.
 
 Engine side (bookkeeping is code, never you): `vp text new <job> --file <text>` makes the job,
 `vp text status <job>` shows versions and the same `position` as `vp status <job>`, and

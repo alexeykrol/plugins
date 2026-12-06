@@ -15,6 +15,16 @@ removed when the instance ends. The same record, with the job folder added, is m
 `<VP_HOME>/progress-live.json` (LIVE_NAME) for the plugin's progress band, which cannot know
 which job folder is running; it is removed with the instance too. Finer reporters find the tracker through a context variable, so
 nothing has to be passed down the call chain; without an active tracker `report()` is a no-op.
+
+Own work (`<VP_HOME>/progress-own.json`, OWN_NAME): the progress of work Elsa runs herself outside
+an engine step (her own loop cutting pieces, searching frames, batch renders). It belongs to no job
+folder; her loop calls `vp progress set --stage "…" --done N --total M [--eta S]` each iteration
+and `vp progress clear` at the end. Shape (stable, read by the plugin's band and `vp busy`):
+  {"stage": str, "done": number, "total": number, "percent": number, "eta_s": number|null,
+   "started_at": ISO, "started_done": number, "updated_at": ISO}
+`started_at`/`started_done` stay while the stage keeps its name and `done` does not go back;
+without `--eta` the time left is extrapolated from them (eta_s null until a second position). A reader ignores the file when it is older than STALE_S (a loop
+that died) or finished (done >= total): stale data never lingers on the band.
 """
 from __future__ import annotations
 
@@ -195,3 +205,105 @@ def describe(rec: dict[str, Any] | None) -> str:
         detail = f"{_num(float(rec.get('done') or 0))}/{_num(float(rec.get('total') or 0))} items"
         return f"{head}: {detail}, {pct_s} ({fmt_eta(rec.get('eta_s'))})"
     return f"{head}: {pct_s} ({fmt_eta(rec.get('eta_s'))})"
+
+
+# ---- own work: Elsa's own loops (`vp progress set|clear`) ------------------------------------
+
+OWN_NAME = "progress-own.json"
+MAX_STAGE = 80
+
+
+def own_path() -> Path:
+    from .paths import vp_home
+    return vp_home() / OWN_NAME
+
+
+def _age_s(rec: dict[str, Any], key: str, now: float) -> float | None:
+    try:
+        return now - parse_iso(str(rec[key])).timestamp()
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def set_own(stage: str, done: float, total: float, eta_s: float | None = None, *,
+            path: Path | None = None, now: float | None = None) -> dict[str, Any]:
+    """Record the position of Elsa's own long work; returns the record written."""
+    stage = " ".join(str(stage).split())[:MAX_STAGE]
+    if not stage:
+        raise ValueError("stage must not be empty")
+    total = float(total)
+    if total <= 0:
+        raise ValueError("total must be positive")
+    done = min(max(float(done), 0.0), total)
+    if eta_s is not None and float(eta_s) < 0:
+        raise ValueError("eta must not be negative")
+    p = Path(path) if path is not None else own_path()
+    t = time.time() if now is None else now
+    stamp = _iso(t)
+    held = _read_quiet(p)
+    started, from_done = stamp, done
+    try:
+        if isinstance(held, dict) and held.get("stage") == stage \
+                and float(held.get("done") or 0) <= done and isinstance(held.get("started_at"), str) \
+                and (_age_s(held, "updated_at", t) or 1e9) <= STALE_S:
+            started, from_done = held["started_at"], float(held.get("started_done") or 0)
+    except (TypeError, ValueError):
+        pass
+    elapsed = max(_age_s({"started_at": started}, "started_at", t) or 0.0, 0.0)
+    if eta_s is None:
+        left = eta(done - from_done, total - from_done, elapsed) if done < total else 0.0
+    else:
+        left = round(float(eta_s), 1)
+    rec = {"stage": stage, "done": _num(done), "total": _num(total),
+           "percent": round(100.0 * done / total, 1), "eta_s": left,
+           "started_at": started, "started_done": _num(from_done), "updated_at": stamp}
+    write_json(p, rec)
+    return rec
+
+
+def clear_own(path: Path | None = None) -> bool:
+    """The work ended: remove the file. True if there was one."""
+    p = Path(path) if path is not None else own_path()
+    try:
+        p.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def read_own(path: Path | None = None, now: float | None = None) -> dict[str, Any] | None:
+    """The running own work, or None: no file, unreadable, stale (> STALE_S) or finished."""
+    p = Path(path) if path is not None else own_path()
+    rec = _read_quiet(p)
+    if not isinstance(rec, dict) or not isinstance(rec.get("stage"), str):
+        return None
+    age = _age_s(rec, "updated_at", time.time() if now is None else now)
+    if age is None or age > STALE_S:
+        return None
+    try:
+        if float(rec.get("done") or 0) >= float(rec.get("total") or 0):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return rec
+
+
+def describe_own(rec: dict[str, Any] | None) -> str:
+    """One line, e.g. "cutting pieces: 4/10, 40% (~2 min left)"; "idle" without a record."""
+    if not rec:
+        return "idle"
+    pct = float(rec.get("percent") or 0)
+    return (f"{rec.get('stage')}: {_num(float(rec.get('done') or 0))}/{_num(float(rec.get('total') or 0))}, "
+            f"{pct:.0f}% ({fmt_eta(rec.get('eta_s'))})")
+
+
+def _read_quiet(p: Path) -> Any:
+    try:
+        return read_json(p, default=None)
+    except (OSError, ValueError):
+        return None   # a half-written or foreign file: no progress, never an error
+
+
+def _iso(t: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")

@@ -4,7 +4,8 @@ Signals:
   * busy markers: <VP_HOME>/busy/<pid>-<n>.json, written by long-running commands (`with
     marker(...)`: `vp run`, `vp stage`, text renders, exports, uploads) and removed in `finally`;
     a marker whose process is gone (same host, dead pid) is stale and is removed when read;
-  * the progress mirror <VP_HOME>/progress-live.json updated within progress.STALE_S.
+  * the progress mirror <VP_HOME>/progress-live.json updated within progress.STALE_S;
+  * Elsa's own long work, <VP_HOME>/progress-own.json (`vp progress set`), fresh and unfinished.
 
 The mod asks `vp busy --json` before it shows a message from the authors (an update notice must
 never ask for a restart in the middle of a render). Approval gates are known to the mod itself
@@ -110,7 +111,11 @@ def state() -> dict[str, Any]:
     what = [m.get("what") for m in ms]
     if live:
         what.append(f"step {live.get('step')}")
-    return {"busy": bool(ms or live), "what": what,
+    from .core import progress
+    own = progress.read_own()
+    if own:
+        what.append(f"own {own.get('stage')}")
+    return {"busy": bool(ms or live or own), "what": what,
             "jobs": sorted({m["job"] for m in ms if m.get("job")})}
 
 

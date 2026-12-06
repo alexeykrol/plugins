@@ -35,6 +35,32 @@ export type TurnWork = {
   label: string | null
   /** The model's task list, as it last wrote it. */
   tasks: WorkTask[]
+  /** When the current step began: her running tool call, or her thinking since the last one. */
+  stepAt?: number | null
+  /** When a long step (one that showed a bar) last ended: its bar shows full for a moment. */
+  stepEndedAt?: number | null
+  /** When the last background work ended: its bar shows full for a moment, never just vanishes. */
+  behindEndedAt?: number | null
+}
+
+/**
+ * Elsa's own long work (her loop cutting pieces, searching frames), as read from
+ * <VP_HOME>/progress-own.json, which her loop writes with `vp progress set`.
+ */
+export type OwnProgress = {
+  /** What runs, in her words. */
+  stage: string
+  done: number
+  total: number
+  percent: number
+  etaS: number | null
+  /** When the file was last written (ms). */
+  updated: number
+  /** When the work was seen to end (cleared, finished or gone stale); null while it runs. */
+  endedAt: number | null
+  /** After its full moment: kept only so the step it belonged to stays full instead of falling
+   * back to an estimate; draws no row of its own. */
+  faded?: boolean
 }
 
 /**
@@ -145,6 +171,8 @@ declare module 'claude-code' {
       beat: number
       /** The model's own work in the conversation (turns, tool calls, task list). */
       work: TurnWork
+      /** Elsa's own long work outside the engine's steps, or null when none runs. */
+      own: OwnProgress | null
       /** The work still running after her turn ended (background agents, shells, monitors). */
       background: BackgroundTask[]
       /** The document in the pane beside the chat, or null before the first one was shown. */

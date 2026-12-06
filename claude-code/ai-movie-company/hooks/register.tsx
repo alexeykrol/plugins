@@ -57,6 +57,7 @@ import type {
   DirectorLang,
   DirectorMood,
   LiveProgress,
+  OwnProgress,
   PendingRestart,
   TurnWork,
   WelcomeCard,
@@ -90,7 +91,10 @@ import {
   docInstructionText,
   docSentText,
   backgroundText,
+  barCells,
   clockText,
+  ESTIMATE_AFTER_MS,
+  estimatedFraction,
   ELSA_TEXT,
   etaText,
   HERE_TEXT,
@@ -98,6 +102,7 @@ import {
   isNameCall,
   LEAVE,
   OPEN_PANEL,
+  ownProgressText,
   LEFT_NOTE,
   LEFT_TEXT,
   LEFT_TOAST,
@@ -153,6 +158,7 @@ const progress = atom({ plugin: 'ai-movie-company', key: 'progress' } as const, 
 const mood = atom({ plugin: 'ai-movie-company', key: 'mood' } as const, 'idle')
 const beat = atom({ plugin: 'ai-movie-company', key: 'beat' } as const, 0)
 const work = atom({ plugin: 'ai-movie-company', key: 'work' } as const, IDLE_WORK)
+const own = atom({ plugin: 'ai-movie-company', key: 'own' } as const, null as OwnProgress | null)
 const background = atom({ plugin: 'ai-movie-company', key: 'background' } as const, [] as BackgroundTask[])
 const doc = atom({ plugin: 'ai-movie-company', key: 'doc' } as const, null)
 const notice = atom({ plugin: 'ai-movie-company', key: 'notice' } as const, null)
@@ -234,6 +240,10 @@ const STORE_RESTART_SHOWN = 'restart-shown'
 const LIVE_FILE = 'progress-live.json'
 /** A mirror older than this belongs to a run that died: nothing is running. */
 const STALE_MS = 120_000
+/** Elsa's own long work, written by `vp progress set` in her loops (vp.core.progress OWN_NAME). */
+const OWN_FILE = 'progress-own.json'
+/** How long a bar stays full after its step ended, before it goes. */
+const END_FLASH_MS = 1500
 
 type PositionSnapshot = {
   state: string
@@ -783,6 +793,54 @@ async function followProgress($: EngineInterface, at: number): Promise<void> {
   })
 }
 
+/** Elsa's own loop as its file says it, or null: no file, unreadable, stale or finished. */
+async function readOwn($: EngineInterface, at: number): Promise<Omit<OwnProgress, 'endedAt'> | null> {
+  const home = await pipelineHome($)
+
+  if (home === undefined) {
+    return null
+  }
+  try {
+    const rec = asRecord(JSON.parse(await $.fs.read(`${home}/${OWN_FILE}`)))
+    const updated = typeof rec.updated_at === 'string' ? Date.parse(rec.updated_at) : NaN
+    const { done, total } = rec
+
+    if (typeof rec.stage !== 'string' || rec.stage.trim() === '' || typeof done !== 'number' || typeof total !== 'number' ||
+        !Number.isFinite(done) || !Number.isFinite(total) || total <= 0 || done >= total ||
+        !Number.isFinite(updated) || at - updated > STALE_MS) {
+      return null
+    }
+    const etaS = typeof rec.eta_s === 'number' && Number.isFinite(rec.eta_s) && rec.eta_s >= 0 ? rec.eta_s : null
+
+    return { stage: clip(rec.stage), done: Math.max(done, 0), total, percent: (100 * Math.max(done, 0)) / total, etaS, updated }
+  } catch {
+    return null
+  }
+}
+
+/** On the band's clock: Elsa's own loop; once it ends its bar shows full for a moment and goes. */
+async function followOwn($: EngineInterface, at: number): Promise<void> {
+  const signal = await readOwn($, at)
+
+  await update($, own, held => {
+    let next: OwnProgress | null
+
+    if (signal !== null) {
+      next = { ...signal, endedAt: null }
+    } else if (held === null) {
+      next = null
+    } else if (held.endedAt === null) {
+      next = { ...held, done: held.total, percent: 100, etaS: 0, endedAt: at }
+    } else if (held.faded === true) {
+      next = held
+    } else {
+      next = at - held.endedAt >= END_FLASH_MS ? { ...held, faded: true } : held
+    }
+
+    return JSON.stringify(next) === JSON.stringify(held) ? held : next
+  })
+}
+
 /** Recognize direct engine invocations, including those without a literal job argument. */
 function dialogEngine($: EngineInterface, command: string): (() => string) | null {
   const prefix = command.trimStart().replace(/^(?:[A-Za-z_][\w]*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>`]+)[ \t]+)*/, '')
@@ -1060,6 +1118,11 @@ async function tick($: EngineInterface): Promise<void> {
     // Bookkeeping only: the engine's bar is looked at all the same.
   }
   await followProgress($, at)
+  try {
+    await followOwn($, at)
+  } catch {
+    // Her own loop's bar is a courtesy: the engine's band goes on without it.
+  }
   await requestPosition($)
   panelRefresh($)
 }
@@ -1570,7 +1633,9 @@ function tasksAfter(
 /** Before a tool runs: what she is doing now, and whether she waits for the person. */
 async function noteToolStart($: EngineInterface, tool: string, input: Record<string, unknown>, isMain: boolean) {
   const label = toolLabel(tool, input, await read($, lang))
-  await update($, work, held => ({ ...held, label }))
+  // Her own call starts a step of its own: the bar under the line measures that step.
+  const at = isMain ? await nowOf($) : null
+  await update($, work, held => (at === null ? { ...held, label } : { ...held, label, stepAt: at }))
 
   if (isMain) {
     await setMood($, tool === 'AskUserQuestion' ? 'waiting' : 'working')
@@ -1587,6 +1652,19 @@ async function noteToolEnd(
 ) {
   const failed = result.isError === true
   const text = typeof result.text === 'string' ? result.text : ''
+
+  if (isMain) {
+    const at = await nowOf($)
+
+    if (at !== null) {
+      // A long step that showed a bar ends: it shows full for a moment. Her thinking is the next step.
+      await update($, work, held => ({
+        ...held,
+        stepAt: at,
+        stepEndedAt: held.stepAt != null && at - held.stepAt >= ESTIMATE_AFTER_MS ? at : held.stepEndedAt ?? null,
+      }))
+    }
+  }
 
   if (!failed && result.deny === undefined) {
     const held = await read($, work)
@@ -1608,12 +1686,15 @@ function workBar(
   held: TurnWork,
   isWorking: boolean,
   now: number | null,
-): { label: string; value?: number; max?: number; valueText: string } | null {
+): { label: string; value?: number; max?: number; valueText: string; since: number | null; endedAt: number | null } | null {
   if (!held.isRunning && !isWorking) {
     return null
   }
   const elapsed = held.startedAt === null || now === null ? '' : clockText(now - held.startedAt)
   const open = held.tasks.filter(one => one.status !== 'completed')
+  // The step the bar measures; none once her turn ended (the host may still say it works).
+  const since = held.isRunning ? held.stepAt ?? held.startedAt : null
+  const endedAt = held.stepEndedAt ?? null
 
   if (held.tasks.length > 0 && open.length > 0) {
     const current = held.tasks.find(one => one.status === 'in_progress') ?? open[0]
@@ -1625,10 +1706,12 @@ function workBar(
       value: step,
       max: held.tasks.length,
       valueText: elapsed === '' ? `${step}/${held.tasks.length}` : `${step}/${held.tasks.length} · ${elapsed}`,
+      since,
+      endedAt,
     }
   }
 
-  return { label: held.label ?? THINKING_LIVE[words], valueText: elapsed === '' ? '…' : elapsed }
+  return { label: held.label ?? THINKING_LIVE[words], valueText: elapsed === '' ? '…' : elapsed, since, endedAt }
 }
 
 // Background work: what Elsa left running after her turn (a subagent launched with
@@ -1720,6 +1803,14 @@ async function setBackground($: EngineInterface, next: BackgroundTask[]): Promis
     return
   }
   await update($, background, () => next)
+
+  if (now.length > 0 && next.length === 0) {
+    const at = await nowOf($)
+
+    if (at !== null) {
+      await update($, work, held => ({ ...held, behindEndedAt: at }))
+    }
+  }
 
   try {
     const id = await $.session.id()
@@ -1920,13 +2011,13 @@ function backgroundBar(
   words: DirectorLang,
   held: readonly BackgroundTask[],
   now: number | null,
-): { label: string; valueText: string } | null {
+): { label: string; valueText: string; since: number } | null {
   if (held.length === 0) {
     return null
   }
   const first = Math.min(...held.map(one => one.startedAt))
 
-  return { label: backgroundText(words, held.length), valueText: now === null ? '…' : clockText(now - first) }
+  return { label: backgroundText(words, held.length), valueText: now === null ? '…' : clockText(now - first), since: first }
 }
 
 /** A bar that moves: a lit span sweeping back and forth across a dim track, one cell a beat. */
@@ -3063,7 +3154,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       const startedAt = await nowOf($)
-      await update($, work, held => ({ ...held, isRunning: true, startedAt, label: null }))
+      await update($, work, held => ({ ...held, isRunning: true, startedAt, label: null, stepAt: startedAt, stepEndedAt: null }))
       await setMood($, 'working')
       if (await read($, onStage)) {
         // Another session without Elsa may have cleared the look meanwhile: put hers back.
@@ -3184,6 +3275,8 @@ export const register: Register = on => {
         ...held,
         isRunning: false,
         label: null,
+        stepAt: null,
+        stepEndedAt: null,
         tasks: isFinished(held.tasks) ? [] : held.tasks,
       }))
       const current = await read($, mood)
@@ -3450,8 +3543,9 @@ export const register: Register = on => {
       : null
     // A bar on the band: the host's Progress draws its words in the theme's default and dimmed
     // colours (white and pale grey in dark mode, unreadable on the pastel), so the band draws its own.
-    const bandBar = (label: string, valueText: string, fraction: number | null) => {
-      const filled = fraction === null ? 0 : Math.round(Math.min(1, Math.max(0, fraction)) * BAR_WIDTH)
+    // The working line stays as it was; the bar goes under it, with an optional note after it.
+    const bandBar = (label: string, valueText: string, fraction: number | null, note = '') => {
+      const [lit, track] = barCells(fraction ?? 0, BAR_WIDTH)
 
       return (
         <BarBox flexDirection="column">
@@ -3460,12 +3554,40 @@ export const register: Register = on => {
           </LiveText>
           {fraction === null ? null : (
             <LiveText color={band.soft}>
-              <LiveText color={band.edge}>{'█'.repeat(filled)}</LiveText>
-              {'━'.repeat(BAR_WIDTH - filled)}
+              <LiveText color={band.edge}>{lit}</LiveText>
+              {track}
+              {note === '' ? '' : `  ${note}`}
             </LiveText>
           )}
         </BarBox>
       )
+    }
+    // Elsa's own loop (`vp progress set`): a real fraction and the time left; full for a moment at its end.
+    const ownRead = await read($, own)
+    // A faded loop draws nothing, but the step it ran in stays full instead of falling back.
+    const ownHeld = ownRead !== null && ownRead.faded === true ? null : ownRead
+    const ownDoneAt = ownRead !== null && ownRead.faded === true ? ownRead.endedAt : null
+    const ownShare = ownHeld === null ? null : ownHeld.endedAt === null ? ownHeld.percent / 100 : 1
+    const ownNote = ownHeld === null || ownHeld.endedAt !== null ? ''
+      : `${ownHeld.stage} · ${ownProgressText(words, ownHeld.done, ownHeld.total, ownHeld.etaS)}`
+    // Otherwise a step longer than a few seconds gets an estimated bar that always moves and never
+    // fills before the step ends; a step that just ended shows full for a moment.
+    // A question open to the person is not work: no bar while she waits for the answer.
+    const isWaiting = (await read($, mood)) === 'waiting'
+    const barShare = (since: number | null, endedAt: number | null): number | null => {
+      if (ownShare !== null) {
+        return ownShare
+      }
+      if (clockNow === null || isWaiting) {
+        return null
+      }
+      if (endedAt !== null && clockNow - endedAt < END_FLASH_MS) {
+        return 1
+      }
+      if (since !== null && ownDoneAt !== null && ownDoneAt >= since) {
+        return 1
+      }
+      return since === null || clockNow - since < ESTIMATE_AFTER_MS ? null : estimatedFraction(clockNow - since)
     }
     const engineBar =
       running === null ? null : bandBar(
@@ -3478,11 +3600,25 @@ export const register: Register = on => {
     }
     // Desktop and mobile: the label and the clock, no bar while the end is unknown. The terminal reads
     // the beat only for an open-ended row, so that row and its elapsed time redraw on the sweep's clock.
-    const openBar = async (label: string, valueText: string) => {
+    const openBar = async (label: string, valueText: string, share: number | null) => {
       if (e.surface !== 'terminal') {
-        return bandBar(label, valueText, null)
+        return bandBar(label, valueText, share, ownNote)
       }
+      // The beat is read either way: the terminal redraws this row and its clock on the sweep's clock.
       const [before, lit, after] = sweepParts(await read($, beat))
+
+      if (share !== null) {
+        // The same one-line row, with the sweep's cells filled to the share instead.
+        const [done, rest] = barCells(share, SWEEP_WIDTH)
+
+        return (
+          <LiveText color={band.soft}>
+            <LiveText color={band.edge}>{done}</LiveText>
+            {rest} <LiveText color={band.ink}>{`${label} · ${valueText}`}</LiveText>
+            {ownNote === '' ? '' : `  ${ownNote}`}
+          </LiveText>
+        )
+      }
 
       return (
         <LiveText color={band.soft}>
@@ -3492,13 +3628,26 @@ export const register: Register = on => {
         </LiveText>
       )
     }
+    // The engine's own measured bar leads: under it the turn's line keeps no second bar.
     const turnBar =
       turn === null ? null : turn.value === undefined ? (
-        await openBar(turn.label, turn.valueText)
+        await openBar(turn.label, turn.valueText, running === null ? barShare(turn.since, turn.endedAt) : null)
       ) : (
-        bandBar(turn.label, turn.valueText, turn.max ? turn.value / turn.max : turn.value)
+        ownShare !== null && running === null
+          ? bandBar(turn.label, turn.valueText, ownShare, ownNote)
+          : bandBar(turn.label, turn.valueText, turn.max ? turn.value / turn.max : turn.value)
       )
-    const behindBar = behind === null ? null : await openBar(behind.label, behind.valueText)
+    const behindEnd = (await read($, work)).behindEndedAt ?? null
+    const behindFlash = behind === null && running === null && turn === null && behindEnd !== null
+      && clockNow !== null && clockNow - behindEnd < END_FLASH_MS
+    const behindBar = behind !== null
+      ? await openBar(behind.label, behind.valueText, barShare(behind.since, null))
+      : behindFlash ? bandBar(backgroundText(words, 1), '', 1) : null
+    // Her loop goes on while nothing else is on the band (a shell left running out of sight).
+    const ownBar = ownHeld === null || running !== null || turnBar !== null || behindBar !== null || ownShare === null
+      ? null
+      : bandBar(ownHeld.stage, ownHeld.endedAt === null ? ownProgressText(words, ownHeld.done, ownHeld.total, ownHeld.etaS) : '',
+        ownShare)
 
     if (e.surface === 'terminal') {
       const { Box, Button, Text } = $.ui.resolve(e)
@@ -3521,6 +3670,7 @@ export const register: Register = on => {
           {engineBar}
           {turnBar}
           {behindBar}
+          {ownBar}
         </Box>
       )
     }
@@ -3553,6 +3703,7 @@ export const register: Register = on => {
         {engineBar}
         {turnBar}
         {behindBar}
+        {ownBar}
       </Box>
     )
   })

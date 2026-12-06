@@ -135,7 +135,7 @@
     "ai_video_gate": {"title": {"ru": "смета на видеогенерацию → «Утверждаю»", "en": "AI video estimate → «Утверждаю»"},
                       "executor": "human_gate", "command": null, "needs": ["video_gen"], "optional": true},
     "ai_video": {"title": {"ru": "сгенерированные видеоклипы", "en": "generated video clips"},
-                 "executor": "service:video_gen", "command": "planned:video_gen", "needs": ["video_gen"], "optional": true,
+                 "executor": "service:video_gen", "command": "vp kling generate <job> --quote <quote_id> --prompt-file <prompt-file> --out <clip.mp4> --json", "needs": ["video_gen"], "optional": true,
                  "cost": {"qty": "ai_video_s", "factors": ["ai_video_usd_per_s", "ai_video_retakes"]},
                  "fallback": {"title": {"ru": "сток или неподвижные кадры с движением камеры", "en": "stock or stills with a camera move"},
                               "executor": "code", "command": "vp text status <job>", "needs": ["remotion"], "level": "degraded"}},

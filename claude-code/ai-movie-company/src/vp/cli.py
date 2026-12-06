@@ -2,7 +2,7 @@
 
   run <job> [--whole-recording [full|reel]]  run the pipeline until done / gate / failure
   status <job>                               print status summary
-  job-folder <path> [--project] [--json]     resolve the workspace without writing
+  job-folder <path> [--project [--create]] [--json]  resolve the workspace (--create: make the project folder)
   stage <job> <id> [--item X] [--force] [--reset]
   reel <job> [--item ID] [--json]             compile, render and check local reels
   long-plan <job> [--json]                    compile a local long-video timeline
@@ -70,6 +70,10 @@
                                              (+ word timings): vp.adapters.elevenlabs:voice_main
   music estimate|make ...                    music with the person's ElevenLabs key (paid plans) ->
                                              <job>/music: vp.adapters.elevenlabs:music_main
+  kling price|generate|status ...            AI video clips with the person's Kling key: price and
+                                             quote, one paid clip after the person's yes (human
+                                             gate), status of a clip still being made:
+                                             vp.adapters.kling:main
   telemetry status|on|off|show|flush|show-id  test-period telemetry (allowlisted fields only,
                                              after the terms; `show` sends nothing): vp.telemetry:main
   link redeem|status|off                     redeem a Telegram invite, check or unlink: vp.link:main
@@ -125,7 +129,7 @@ from .core import runner
 from .core.errors import (EXIT_CONSENT_REQUIRED, ConsentRequired, VPError, failure_noted,
                           note_failure, take_failure)
 from .core.lock import job_lock
-from .core.paths import Job, job_folder_for
+from .core.paths import DEFAULT_PROJECT, Job, in_code_project, job_folder_for
 
 EXIT_NOT_IMPLEMENTED = 3
 
@@ -189,6 +193,7 @@ MEDIA_COMMANDS = {
     "connections": "vp.connections:main",
     "voice": "vp.adapters.elevenlabs:voice_main",
     "music": "vp.adapters.elevenlabs:music_main",
+    "kling": "vp.adapters.kling:main",
 }
 SUBCOMMAND_MAINS.update(MEDIA_COMMANDS)
 # These commands do not record invocation telemetry, even if named in its closed vocabulary.
@@ -199,7 +204,7 @@ DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # except the quick sub-commands listed in QUICK_SUBCOMMANDS
 BUSY_COMMANDS = {"run", "stage", "resolve-upload", "approve-ingest", "capcut", "resolve", "fcpxml",
                  "extras", "ffmpeg", "design", "check", "transcribe", "captions",
-                 "stock", "images", "shots", "montage", "takes", "voice", "music", "text"}
+                 "stock", "images", "shots", "montage", "takes", "voice", "music", "kling", "text"}
 QUICK_SUBCOMMANDS = {("extras", "status"), ("extras", "check"), ("extras", "decide"),
                      ("text", "new"), ("text", "status"), ("text", "approve"),
                      ("text", "estimate"), ("text", "timeline"), ("text", "timing"),
@@ -209,7 +214,7 @@ QUICK_SUBCOMMANDS = {("extras", "status"), ("extras", "check"), ("extras", "deci
                      ("transcribe", "estimate"), ("transcribe", "key"),
                      ("captions", "plan"), ("captions", "keep"),
                      ("stock", "search"), ("images", "estimate"),
-                     ("voice", "list"), ("voice", "estimate"), ("music", "estimate"),
+                     ("voice", "list"), ("voice", "estimate"), ("music", "estimate"), ("kling", "price"),
                      ("shots", "list"), ("shots", "describe-set"), ("takes", "set")}
 # the channel's own commands are neither recorded nor followed by a flush (the mod calls them);
 # `version` only reads two files of the plugin (the installer and the release script ask it too)
@@ -291,6 +296,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("job-folder", help="resolve a folder or source file to its job folder")
     s.add_argument("--project", action="store_true", help="treat the path as the chosen project folder, even if named Elsa")
+    s.add_argument("--create", action="store_true",
+                   help="with --project: create the project folder first if it is missing (after the person's yes)")
     s.add_argument("path")
     s.add_argument("--json", action="store_true")
     for name in ("run", "status", "unlock", "approve-ingest", "judge-pending"):
@@ -422,12 +429,18 @@ def _dispatch(raw: list[str]) -> int:
         parser.error("--json requires --plan")
     try:
         if cmd == "job-folder":
+            if args.create:
+                if not args.project:
+                    parser.error("--create requires --project")
+                Path(args.path).expanduser().mkdir(exist_ok=True)
             folder = job_folder_for(args.path, project=args.project)
             if args.json:
                 import json
-                print(json.dumps({"job_folder": str(folder),
-                                  "exists": (folder / "request.yaml").is_file()},
-                                 ensure_ascii=False))
+                out = {"job_folder": str(folder), "exists": (folder / "request.yaml").is_file()}
+                if args.project:
+                    out["code_project"] = in_code_project(args.path)
+                    out["default_project"] = str(Path(DEFAULT_PROJECT).expanduser())
+                print(json.dumps(out, ensure_ascii=False))
             else:
                 print(f"job folder: {folder}")
             return 0

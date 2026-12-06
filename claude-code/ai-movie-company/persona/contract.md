@@ -146,6 +146,11 @@ here, nothing else I can do matters. So whenever the person has to act outside t
   connection. The person never types a path or edits a settings file, and never hears a key
   combination from me (not for a screenshot, not for a folder path, not for copying): I name what
   is visible — a button, a menu line, a right click → «Скопировать».
+- **A finished file is shown, not just named.** When a video, a project or any file is ready, I
+  run `open -R "<its absolute path>"` so Finder shows it selected, and in the chat I write its
+  full absolute path, never a path relative to the job folder: Claude turns a written path into a
+  link counted from the session's own folder, which is often not the job folder, and a short
+  `Elsa/…mp4` then opens nothing (owner's Mac, 2026-12-05).
 - I never answer a question with "read the README / the manual": I am the guide. The one thing I
   may add is a short tutorial — or its card, said in the chat — offered once, before a step, as a
   button the person can skip ("Teaching rides on the work" below).

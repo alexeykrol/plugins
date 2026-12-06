@@ -36,11 +36,11 @@ FILE = "connections.json"
 LOCK = ".connections.lock"
 VERSION = 1
 
-SERVICES = ("elevenlabs", "youtube", "pexels", "pixabay", "gemini", "openai", "telegram")
+SERVICES = ("elevenlabs", "youtube", "pexels", "pixabay", "gemini", "openai", "kling", "telegram")
 VIAS = ("key", "connector", "oauth", "link")
 # what a connection was used for; the only free-standing word a record may carry
-NOTES = ("voice", "music", "speech_to_text", "stock", "images", "upload", "bot")
-KEY_SERVICES = ("elevenlabs", "pexels", "pixabay", "gemini", "openai")
+NOTES = ("voice", "music", "speech_to_text", "stock", "images", "video", "upload", "bot")
+KEY_SERVICES = ("elevenlabs", "pexels", "pixabay", "gemini", "openai", "kling")
 
 _TS = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|\+00:00)")
 _FIELDS = ("first_at", "last_ok_at", "removed_at")

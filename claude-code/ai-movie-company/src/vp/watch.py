@@ -9,6 +9,12 @@
                                 changes (progress.json finished/removed or replaced by another
                                 step, status.yaml gets a waiting/failed/done entry, the run ends)
                                 or N seconds pass, then prints the same line. Exit 0.
+  progress [--json]             without a job: Elsa's own long work (<VP_HOME>/progress-own.json)
+                                in one line, or "idle"
+  progress set --stage "…" --done N --total M [--eta S]
+                                Elsa's own loop reports its position (call it every iteration);
+                                the band under the chat draws it as a progress bar
+  progress clear                the own work ended: the band's bar fills and goes
 """
 from __future__ import annotations
 
@@ -90,15 +96,45 @@ def wait_for_change(job: Job, timeout_s: float, *, sleep: Callable[[float], None
     return False
 
 
+def own_main(argv: list[str]) -> int:
+    """`vp progress set|clear`: the progress of Elsa's own long work, for the band."""
+    if argv and argv[0] == "clear":
+        ap = argparse.ArgumentParser(prog="vp progress clear", description="own long work ended")
+        ap.parse_args(argv[1:])
+        P.clear_own()
+        print("cleared")
+        return 0
+    ap = argparse.ArgumentParser(prog="vp progress set",
+                                 description="report the position of Elsa's own long work")
+    ap.add_argument("--stage", required=True, help="what runs, in the person's language")
+    ap.add_argument("--done", type=float, required=True, help="pieces done so far")
+    ap.add_argument("--total", type=float, required=True, help="pieces in all")
+    ap.add_argument("--eta", type=float, default=None, metavar="S", help="seconds left, if known")
+    a = ap.parse_args(argv[1:])
+    try:
+        rec = P.set_own(a.stage, a.done, a.total, a.eta)
+    except ValueError as e:
+        ap.error(str(e))
+    print(P.describe_own(rec))
+    return 0
+
+
 def progress_main(argv: list[str]) -> int:
+    if argv and argv[0] in ("set", "clear"):
+        return own_main(argv)
     ap = argparse.ArgumentParser(prog="vp progress", description="current long step of a job")
-    ap.add_argument("job")
+    ap.add_argument("job", nargs="?", help="job folder; without it: Elsa's own long work")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--wait", type=float, default=0.0, metavar="N",
                     help=f"block up to N seconds (max {int(MAX_WAIT_S)}) until the state changes")
     a = ap.parse_args(argv)
     if a.wait < 0 or a.wait > MAX_WAIT_S:
         ap.error(f"--wait must be between 0 and {int(MAX_WAIT_S)} seconds")
+    if a.job is None:
+        own = P.read_own()
+        print(json.dumps(own if own else {"idle": True}, ensure_ascii=False) if a.json
+              else P.describe_own(own))
+        return 0
     job = Job(a.job)
     if a.wait:
         wait_for_change(job, a.wait)

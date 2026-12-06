@@ -8,11 +8,12 @@ how they are looked up, how they get there without passing through the chat.
   vp keys forget <service>                        delete the stored key file
 
 Services: elevenlabs (speech recognition, voice and music — one key for all three), pexels,
-pixabay (stock), gemini, openai (image generation).
+pixabay (stock), gemini, openai (image generation), kling (AI video clips: Kling's single API key
+"for all models", sent as a Bearer token — the older AccessKey + SecretKey pair is not used).
 
 Lookup order (the same pattern the Telegram notifier uses — env var first): the environment
 variable (ELEVENLABS_API_KEY or XI_API_KEY, PEXELS_API_KEY, PIXABAY_API_KEY, GEMINI_API_KEY or
-GOOGLE_API_KEY, OPENAI_API_KEY), then the file <vp_home>/keys/<service>.key (folder 0700, file
+GOOGLE_API_KEY, OPENAI_API_KEY, KLING_API_KEY), then the file <vp_home>/keys/<service>.key (folder 0700, file
 0600, outside every job folder and outside the repository). A key kept in an older place
 (ElevenLabs: <vp_home>/elevenlabs_api_key, written by `vp transcribe key set` before 2026-11-21)
 is moved into keys/ on its first read. Keys are never printed, logged or put into errors: status shows only where a key
@@ -42,6 +43,7 @@ SERVICES: dict[str, dict[str, Any]] = {
     "pixabay": {"env": ("PIXABAY_API_KEY",), "what": "stock video and photos (Pixabay)"},
     "gemini": {"env": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "what": "image generation (Google Gemini)"},
     "openai": {"env": ("OPENAI_API_KEY",), "what": "image generation (OpenAI)"},
+    "kling": {"env": ("KLING_API_KEY",), "what": "AI video clips (Kling)"},
 }
 
 MIN_LEN, MAX_LEN = 16, 400
@@ -197,6 +199,8 @@ def status(home: str | os.PathLike | None = None,
 #   pixabay GET https://pixabay.com/api/?key=…&per_page=3
 #   gemini  GET https://generativelanguage.googleapis.com/v1beta/models  (model list)
 #   openai  GET https://api.openai.com/v1/models                         (model list)
+#   kling   GET https://api-singapore.klingai.com/account/costs          (resource packs; free,
+#           read-only — vp.adapters.kling.check)
 CHECK_URLS = {
     "pexels": "https://api.pexels.com/v1/curated?per_page=1",
     "pixabay": "https://pixabay.com/api/?per_page=3",
@@ -223,7 +227,7 @@ def auth_request(service: str, url: str, key: str) -> tuple[str, dict[str, str]]
         return f"{url}{sep}key={quote(key, safe='')}", {}
     if service == "gemini":
         return url, {"x-goog-api-key": key}
-    if service == "openai":
+    if service in ("openai", "kling"):
         return url, {"Authorization": f"Bearer {key}"}
     raise VPError("internal", f"no auth scheme for {service}")
 
@@ -273,6 +277,9 @@ def check(service: str, home: str | os.PathLike | None = None, opener: Callable 
         return {"service": service, "result": "no_key", "code": f"NEED_KEY:{service}"}
     if service == "elevenlabs":
         return _check_elevenlabs(key, opener)
+    if service == "kling":
+        from .adapters import kling
+        return kling.check(key, opener=opener, environ=environ)
     url, headers = auth_request(service, CHECK_URLS[service], key)
     try:
         webapi.request_json("GET", url, headers=headers, opener=opener, secrets=(key,),
@@ -362,6 +369,9 @@ def main(argv: list[str] | None = None, *, opener: Callable | None = None,
             print(f"{a.service}: {res['result']}" + (f" — {res['detail']}" if res.get("detail") else ""))
             for row in res.get("checks", {}).values():
                 print(f"  {row['endpoint']}: {row['result']} — {row['detail']}")
+            for pk in res.get("packs") or ():
+                print(f"  pack {pk['name'] or '?'}: {pk['status']}, left {pk['remaining']} of "
+                      f"{pk['total']}" + (f" ({pk['models']})" if pk.get("models") else ""))
             if res.get("not_checked"):
                 print("  not checked: text-to-speech, speech-to-text or music permissions/runtime, "
                       "or plan eligibility for the Music API")
