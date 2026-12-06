@@ -53,6 +53,20 @@ def launcher_command(root: str, data: str) -> str:
     return " ".join(parts)
 
 
+# VM test 2026-12-05 (Н2, Н4, С3): calls written another way got a permission card each, even
+# with "fewer questions" on (hooks/guard.py `own_calls_only` allows only the literal form);
+# `"$V" $c` broke in zsh; system python3 opens Apple's install window on a fresh Mac; English
+# descriptions showed on the band and on the cards. Keep in sync with the launcher rule in
+# skills/pipeline/SKILL.md and commands/start.md (a test checks).
+CALL_RULES = (
+    "How to write engine calls: each call is this launcher written out literally, followed by "
+    "the command. Never put the launcher (or any part of it) in a shell variable, never `export`, "
+    "never loops. To run several engine calls in one go, join them only with `;` or `&&`. "
+    "Never pipe or parse the output with system `python3`, `jq` or other tools: ask for `--json` "
+    "and read the output yourself. Write the Bash tool's `description` in the person's language "
+    "(Russian: «Проверяю, готов ли бриф»): Claude shows it on the band and on its permission cards.")
+
+
 def context(root: str, data: str) -> str:
     return (
         "ai-movie-company: the engine launcher for this session is\n"
@@ -60,7 +74,7 @@ def context(root: str, data: str) -> str:
         "Wherever the plugin's commands, skills or the editing director's contract write `vp ...`, "
         "run exactly this launcher with that command. `vp` is not on PATH: never call it by name. "
         "The launcher already knows the plugin's data folder; never search the home folder for "
-        "the plugin's files.")
+        "the plugin's files.\n" + CALL_RULES)
 
 
 def main() -> int:

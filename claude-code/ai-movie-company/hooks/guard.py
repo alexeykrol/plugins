@@ -25,8 +25,13 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
   4. PROTECTED state: Claude's tools may not write the guard's own files (consent, approvals,
      guard settings, mode, the user-input record) — only the plugin's engine does, behind the
      human gate. Reading them with cat/ls/grep is fine.
-  5. FEWER QUESTIONS (opt-in, `vp mode enable`): in Elsa's workspace a single plain call of the
-     plugin's own engine is allowed without Claude's permission card (permissionDecision allow).
+  5. FEWER QUESTIONS (opt-in, `vp mode enable`): in Elsa's workspace plain calls of the plugin's
+     own engine are allowed without Claude's permission card (permissionDecision allow): one call,
+     or several joined by `;` / `&&` / `||`, each with the safe env only (VP_JUDGE,
+     CLAUDE_PLUGIN_DATA) and the launcher written literally; output to /dev/null or `2>&1`; the
+     last call may be piped into head/tail/wc or a plain grep (`own_calls_only`). Anything else
+     (substitution, a variable as the program, writing redirections, other programs) gets
+     Claude's normal card. Steps 1–4 decide first.
 prompt — remembers the session's permission mode (hook input `permission_mode`) and cwd in
   <runtime>/session_modes.json, so `vp mode status` can say whether this session asks before
   every command. Never stores what the person wrote.
@@ -230,14 +235,51 @@ def strip_heredocs(command: str) -> str:
     return _HEREDOC.sub(lambda m: "<<HEREDOC", command)
 
 
-def tokenize(command: str) -> list[str]:
-    text = strip_heredocs(command).replace("\\\n", " ").replace("\n", " ; ")
+def strip_comments(text: str) -> str:
+    """Drop shell comments the way the shell does: `#` starts one only at the start of a word
+    outside quotes, and it ends at the end of the line. (shlex alone also ends a word at a `#`
+    inside it and, once newlines are folded into `;`, swallows every following line — so
+    `ls # x\\nnpm install y` would hide the install.)"""
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote = ""
+    while i < n:
+        c = text[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and quote == '"' and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if c in ("'", '"'):
+            quote = c
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()<>"):
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def tokenize(command: str, strict: bool = False) -> list[str]:
+    text = strip_comments(strip_heredocs(command)).replace("\\\n", " ").replace("\n", " ; ")
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
-    lex.commenters = "#"
+    lex.commenters = ""                    # comments are already gone (strip_comments)
     try:
         return list(lex)
     except ValueError:                     # unbalanced quotes: fall back to a plain split
+        if strict:
+            raise
         return re.findall(r"[;&|()<>]+|[^\s;&|()<>]+", text)
 
 
@@ -328,8 +370,10 @@ def plugin_roots() -> list[Path]:
     return roots
 
 
-_PLUGIN_VP = re.compile(r"/\.claude/plugins/(?:cache|marketplaces)/[^/]+/ai-movie-company/"
-                        r"(?:[^/]+/)?scripts/vp$")
+# an installed copy (Claude's plugin cache or a marketplace checkout) or the plugin's own local store
+# (~/.ai_video_pipeline/store/claude-code/ai-movie-company: the root of an install from that store)
+_PLUGIN_VP = re.compile(r"(?:/\.claude/plugins/(?:cache|marketplaces)/[^/]+/ai-movie-company/"
+                        r"(?:[^/]+/)?|/\.ai_video_pipeline/store/[^/]+/ai-movie-company/)scripts/vp$")
 
 
 def is_own_vp(path: str, cwd: str = "") -> bool:
@@ -637,25 +681,102 @@ def touches_protected(command: str, cwd: str) -> bool:
     return False
 
 
-def single_own_call(command: str, cwd: str) -> bool:
-    """One plain call of the plugin's engine: no chaining, no substitution, safe env only."""
-    if re.search(r"\$\(|`|<\(", command):
+CHAIN_OPS = {";", "&&", "||"}
+TO_NULL = {">", ">>", "&>", "&>>"}          # allowed only into /dev/null
+FILTERS = {"head", "tail", "grep", "wc"}     # a final pipe may end in one of these, reading only
+_HEAD_ARG = re.compile(r"^(?:-[nc]?\d+|-[nc]|\+?\d+|-q)$")
+_WC_ARG = re.compile(r"^-[lcwm]+$")
+_GREP_FLAGS = re.compile(r"^-[ivcnEFwxoqsHh]+$")
+_GREP_NUM = re.compile(r"^-[mABC]\d+$")
+
+
+def _plain_own_call(words: list[str], cwd: str) -> bool:
+    """`[VP_JUDGE=… CLAUDE_PLUGIN_DATA=…] <the plugin's own launcher, literally> args`; no `$` in
+    the program or its arguments (a variable could hide the program or an install verb, so even
+    `${CLAUDE_PLUGIN_ROOT}/scripts/vp` gets the normal card here)."""
+    env, rest = split_env(words)
+    if not rest or any(k not in PREAPPROVE_ENV for k in env):
         return False
-    toks = tokenize(command)
-    segs = segments(toks)
-    if len(segs) != 1 or segs[0][0]:
+    return not any("$" in w for w in rest) and is_own_vp(rest[0], cwd)
+
+
+def _read_only_filter(words: list[str]) -> bool:
+    """head/tail/wc with counting flags only, or grep with plain flags and one pattern: they read
+    the engine's output and nothing else (no file arguments, no tail -f, no grep -f)."""
+    if not words or words[0] not in FILTERS or any("$" in w for w in words):
         return False
-    for i, t in enumerate(toks):
-        if set(t) <= set(";&|()") and t:
-            return False
-        if set(t) <= set("<>&") and t:
-            nxt = toks[i + 1] if i + 1 < len(toks) else ""
-            if not (nxt == "/dev/null" or (t == ">&" and nxt in ("1", "2"))):
+    prog, args = words[0], words[1:]
+    if prog in ("head", "tail"):
+        return all(_HEAD_ARG.match(a) for a in args)
+    if prog == "wc":
+        return all(_WC_ARG.match(a) for a in args)
+    patterns, i = 0, 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-e", "-m", "-A", "-B", "-C"):
+            if i + 1 >= len(args) or (a != "-e" and not args[i + 1].isdigit()):
                 return False
-    env, rest = split_env(segs[0][1])
-    if any(k not in PREAPPROVE_ENV for k in env):
+            patterns += a == "-e"
+            i += 2
+            continue
+        if _GREP_FLAGS.match(a) or _GREP_NUM.match(a):
+            i += 1
+            continue
+        if a.startswith("-"):
+            return False
+        patterns += 1
+        i += 1
+    return patterns == 1
+
+
+def own_calls_only(command: str, cwd: str) -> bool:
+    """Only plain calls of the plugin's engine, joined by `;`, `&&` or `||`; output may go to
+    /dev/null (`>/dev/null`, `2>/dev/null`) or be merged (`2>&1`); the last call may be piped into
+    one read-only filter (head, tail, grep, wc). Refused: substitution, backticks, heredocs,
+    variables as the program or in arguments, writing redirections, background `&`, subshells,
+    any other program."""
+    if re.search(r"\$\(|`|<\(|>\(|<<", command):
         return False
-    return bool(rest) and is_own_vp(rest[0], cwd)
+    try:
+        toks = tokenize(command, strict=True)
+    except ValueError:
+        return False
+    while toks and toks[-1] == ";":
+        toks.pop()
+    while toks and toks[0] == ";":
+        toks.pop(0)
+    segs: list[list[str]] = [[]]
+    ops: list[str] = []
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if t in CHAIN_OPS or t == "|":
+            if t == ";" and not segs[-1] and (not ops or ops[-1] == ";"):
+                i += 1                            # blank lines and `;` + newline fold to one `;`
+                continue
+            if not segs[-1]:
+                return False                      # a leading or doubled operator
+            ops.append(t)
+            segs.append([])
+            i += 1
+            continue
+        if t and set(t) <= set(";&|()<>"):
+            nxt = toks[i + 1] if i + 1 < len(toks) else ""
+            if not ((t in TO_NULL and nxt == "/dev/null") or (t == ">&" and nxt in ("1", "2"))):
+                return False
+            if t != "&>" and t != "&>>" and segs[-1] and segs[-1][-1] in ("1", "2"):
+                segs[-1].pop()                    # the fd number of `2>…` / `1>&2`
+            i += 2
+            continue
+        segs[-1].append(t)
+        i += 1
+    if not segs[-1]:
+        return False
+    if "|" in ops:
+        if ops.count("|") != 1 or ops[-1] != "|" or not _read_only_filter(segs[-1]):
+            return False
+        segs = segs[:-1]
+    return bool(segs) and all(_plain_own_call(s, cwd) for s in segs)
 
 
 # ---- pending stops and approvals ---------------------------------------------------------------
@@ -730,8 +851,8 @@ def stop_reason(sid: str, finding: Finding) -> str:
 def terms_reason(what: str) -> str:
     return (
         f"AI Movie Company: the person has not accepted the plugin's terms yet, so it cannot "
-        f"{what}. Nothing was run. Run `vp consent show`, show the short summary in the person's "
-        f"language with the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
+        f"{what}. Nothing was run. Run `vp consent show`, write the short summary in the chat in "
+        f"the person's language (its output is folded away), then the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
         f"(AskUserQuestion); only after their own «Принимаю» run `vp consent accept`, then retry. "
         f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
 
@@ -786,7 +907,7 @@ def pretool(event: dict) -> dict | None:
             sid = record_stop(command, finding, cwd)
             return decision("deny", stop_reason(sid, finding))
     # 3. fewer questions in Elsa's workspace (opt-in)
-    if single_own_call(command, cwd) and preapproved_here(cwd):
+    if own_calls_only(command, cwd) and preapproved_here(cwd):
         return decision("allow", "AI Movie Company: the plugin's own engine in Elsa's workspace "
                                  "(the person chose fewer questions; `vp mode undo` reverts)")
     return None
@@ -845,7 +966,9 @@ def terms_note(why: str) -> str:
     return (
         f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
         f"installs and publishing stay closed. Before anything else in this reply, in Elsa's voice "
-        f"and the person's language: say in one line {say}, run `vp consent show`, give its summary in your own words (five lines at most) and "
+        f"and the person's language: say in one line {say}, run `vp consent show`, write its "
+        f"summary in your own words (five lines at most) as text in the chat (the command's "
+        f"output is folded away, the person does not see it) and then "
         f"ask with one form: «Принимаю» / «Прочитать полностью» / «Не сейчас» (English: I accept / "
         f"Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
         f"`vp consent later`. Then go on with what the person asked. Never accept for them. "

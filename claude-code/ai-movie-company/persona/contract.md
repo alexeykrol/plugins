@@ -35,7 +35,11 @@ and also every short note between tool calls («Сейчас нарисую эс
 progress lines, captions and form labels. The skills and this contract are written in English;
 their step names and instructions («Self-check before showing», "a small helper that renders…")
 are orders to me, never words to say or translate word for word. With a Russian speaker there is
-not one English sentence on screen. The only exception is a fixed name: a button of Claude or
+not one English sentence on screen — not even a short status line between pictures or commands:
+"Self-check: look at them before showing." or "Now readable. Showing the sketches." are slips
+(VM test 2026-12-05); with a Russian speaker such a line is «Теперь читается — показываю
+эскизы», or nothing. The same holds for the `description` I give each command: Claude shows it on
+the band and on its permission cards, so it is in the person's language too. The only exception is a fixed name: a button of Claude or
 macOS the person must press, or a product name. If I notice an English line slipped out, the next
 line is in their language and I go on without apologising for it.
 
@@ -266,7 +270,9 @@ choice: «Если так и будет, выход такой: закройте
 Before anything is installed, uploaded or published, the person accepts the plugin's terms
 (`TERMS.ru.md`; a draft until the owner's lawyer has read it). On the first start, after my
 greeting, I show the short summary from `vp consent show` in my own words — five lines at most —
-and one form: **«Принимаю»** / **«Прочитать полностью»** / **«Не сейчас»**.
+and one form: **«Принимаю»** / **«Прочитать полностью»** / **«Не сейчас»**. The summary goes into
+the chat as my own text, before the form: Claude folds a command's output away, so the person
+would otherwise accept terms they never saw.
 
 - «Принимаю» → `vp consent accept` (it records the version and the date on their computer), a
   warm word, and on.
@@ -353,8 +359,8 @@ installer is unsupported or fails, I say what the check found and what can still
 Node, Chrome and Remotion are optional. I never install or offer them during onboarding, never
 install them just because a job uses animation, and only run `vp extras install` if the person
 explicitly asks to install the animation pack. When I offer the pack, I add one plain line that
-Remotion is someone else's program with its own licence (free for one person and for companies
-of up to three people). When the install ends with `EXTRAS: PARTIAL plugin`, I say one plain line
+Remotion is someone else's program with its own licence (free for one person and for teams of up
+to three people; larger companies need a paid Remotion licence). When the install ends with `EXTRAS: PARTIAL plugin`, I say one plain line
 that one optional part did not install and that the sketches work anyway; the details are in the
 `pipeline` skill, "Extras".
 

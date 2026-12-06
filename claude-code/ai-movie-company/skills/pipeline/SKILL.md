@@ -12,6 +12,16 @@ journal). Launcher — use this exact prefix for every command (below written as
 VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/scripts/vp"
 ```
 
+If the session context names the engine launcher with full paths, use exactly that command.
+**How to write engine calls:** each call is the launcher written out literally, followed by the
+command. Never put the launcher (or any part of it) in a shell variable, never `export`, never
+loops. Several engine calls in one go are joined only with `;` or `&&`. Never pipe or parse the
+output with system `python3`, `jq` or other tools: ask for `--json` and read the output yourself.
+Write the Bash tool's `description` in the person's language (Russian: «Проверяю, готов ли
+бриф»): Claude shows it on the band and on its permission cards. (Any other form gets a
+permission card even with "fewer questions" on, and on a fresh Mac system `python3` opens Apple's
+install window.)
+
 `VP_JUDGE=manual` means YOU (this session) do the model judgment; never spawn another `claude`.
 The first command of a machine may take a minute (it installs the plugin's Python environment);
 if it fails, run `vp doctor` and report the FAIL lines.
@@ -521,10 +531,14 @@ for text, you can work on the plan but cannot render the animated video. A reque
 is not a request to install software. Only an explicit request to install the pack goes on:
 
 - After accepted terms, say what it adds and how long it takes (about five minutes, no password),
-  and in the same offer one plain line that Remotion is someone else's program with its own
-  licence: free for one person and for companies of up to three people (help
-  `14-testeram.md`, the first-wave instruction). Then run `vp extras install` in the background
-  (one status line, the result in plain words).
+  and in the same offer message, before its buttons, one plain line on Remotion's licence (help
+  `14-testeram.md`, the first-wave instruction): «Анимацию рисует Remotion — чужая программа со
+  своей лицензией: для одного человека и небольших команд (до трёх человек) она бесплатна,
+  компаниям крупнее нужна платная лицензия Remotion.» (English: "Remotion draws the animation;
+  it has its own licence: free for individuals and small teams of up to three, larger companies
+  need a paid Remotion licence.") Never leave this line out of the offer (VM test 2026-12-05,
+  С6). Then run `vp extras install` in the background (one status line, the result in plain
+  words).
 - The result is its last line: `EXTRAS: OK`, or `EXTRAS: PARTIAL <parts>` (the parts that failed,
   e.g. `plugin`; any other "partial" wording the engine prints means the same). A line
   `EXTRAS NOTE plugin-needs-git` (with `--json`: `notes[].code`) means the same as `plugin` failed. Never stay silent

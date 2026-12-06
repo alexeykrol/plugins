@@ -9,6 +9,20 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.12.8 alpha — build 59 — 2026-12-06 00:35 UTC
+
+Fewer permission cards for a newcomer (found on a clean Mac in Claude's standard mode).
+
+- "Fewer questions in this folder" now covers all of Elsa's own commands, including several in a
+  row and an install from the public store. Before, Claude still asked about most of them.
+- Claude's permission cards describe Elsa's commands in your language.
+- Before the «Принимаю» form Elsa writes a short summary of the terms in the chat.
+- Every line Elsa writes in the chat is in your language, short status lines included.
+- The animation kit offer has a plain line about Remotion's licence.
+- The panel names the notification buttons in both languages: «Параметры» (Options), «Разрешить» (Allow).
+- The install guard reads shell comments the way the shell does, so a comment can no longer hide a
+  command behind it.
+
 ## 0.12.7 alpha — build 58 — 2026-12-04 09:04 UTC
 
 Fixes from a newcomer's install on a clean Mac.

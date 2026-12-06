@@ -13,6 +13,13 @@ VP_JUDGE=manual CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT
 
 If the session context names the engine launcher with full paths, use exactly that command. Never call `vp` by its bare name, and never search the home folder for the plugin's data.
 
+**How to write engine calls:** each call is the launcher written out literally, followed by the
+command. Never put the launcher (or any part of it) in a shell variable, never `export`, never
+loops. Several engine calls in one go are joined only with `;` or `&&`. Never pipe or parse the
+output with system `python3`, `jq` or other tools: ask for `--json` and read the output yourself.
+Write the Bash tool's `description` in the person's language (Russian: «Проверяю, готов ли
+бриф»): Claude shows it on the band and on its permission cards.
+
 Use this launcher for the first checks too. On a fresh Mac, do not probe with bare
 `python3`, `python`, `git`, `pip`, or `pip3`: Apple's command stubs can open a developer-tools
 window. The plugin does not need or install those tools. If the launcher reports missing
@@ -139,6 +146,8 @@ contract's sections "The terms" and "Updates" give the words.
 1. `vp consent status` says not accepted (or an older version) → your greeting (one or two
    sentences, as above) goes together with the terms: `vp consent show`, its summary in your own
    words (five lines at most), and the form «Принимаю» / «Прочитать полностью» / «Не сейчас».
+   The summary is written in the chat, as text of your reply, before the form: Claude folds the
+   command's output away, so the person never sees it there (VM test 2026-12-05, Н3).
    Call them «обновлённые» only when `outdated: true` (an older version was accepted). On a first
    install there was nothing before: «Перед началом нужно ваше согласие с условиями».
    «Принимаю» → `vp consent accept`. «Не сейчас» → `vp consent later`; go on with the person,

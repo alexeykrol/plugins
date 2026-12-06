@@ -24,8 +24,8 @@ Three small command groups; the hook `hooks/guard.py` enforces what they record.
   vp mode offer                   stamps the moment Elsa asks (the human gate of `enable`)
   vp mode enable --workspace D    after the person's own «Да»: writes ONLY <D>/.claude/settings.json
                                   in the folder they chose: defaultMode acceptEdits +
-                                  allow rules for the plugin's engine; the hook then lets a plain
-                                  engine call in D through without Claude's card. Never the global
+                                  allow rules for the plugin's engine; the hook then lets plain
+                                  engine calls in D through without Claude's card. Never the global
                                   ~/.claude/settings.json.
   vp mode decline                 «Нет, оставить как есть» — not offered again on its own
   vp mode undo                    «верни как было»: the settings file back byte for byte (or removed)
@@ -225,7 +225,9 @@ def consent_main(argv: list[str]) -> int:
                 "summary_en": SUMMARY_EN.format(version=TERMS_VERSION), "files": terms_files(),
                 "buttons_ru": ["Принимаю", "Прочитать полностью", "Не сейчас"]}
         _out(data, a.json, [data["summary_ru"], "", f"full text: {terms_files()['ru']}",
-                            f"English: {terms_files()['en']}"])
+                            f"English: {terms_files()['en']}", "",
+                            "NEXT: write this summary in the chat in the person's language "
+                            "(this output is folded away, they do not see it), then the form"])
         return 0
     if a.cmd == "accept":
         if c.get("shown_version") != TERMS_VERSION:
@@ -350,11 +352,24 @@ def guard_main(argv: list[str]) -> int:
 # ---- permission mode ----------------------------------------------------------------------------
 
 def allow_rules() -> list[str]:
-    """Rules for the plugin's engine in any installed version. Per the docs an allow rule does
-    not match past an arbitrary leading `VAR=value` (code.claude.com/docs/en/permissions), so the
-    usual `VP_JUDGE=manual … vp` calls rely on the hook's allow; these rules cover plain calls."""
-    base = f"{Path.home()}/.claude/plugins/cache/*/ai-movie-company/*/scripts/vp"
-    return [f"Bash({base} *)", f'Bash("{base}" *)']
+    """Rules for the plugin's engine wherever it runs from: any version in Claude's plugin cache,
+    the plugin's own local store (~/.ai_video_pipeline/store/<channel>/ai-movie-company — the
+    root of an install from that store; VM test 2026-12-05, Н2), and the root this engine runs
+    from now (a dev checkout or anything else). Each path bare and in double quotes.
+
+    Per the docs an allow rule does not match past an arbitrary leading `VAR=value`
+    (code.claude.com/docs/en/permissions), so the usual `VP_JUDGE=manual … vp` calls rely on the
+    hook's allow (hooks/guard.py `own_calls_only`); these rules cover plain calls only."""
+    home = Path.home()
+    bases = [f"{home}/.claude/plugins/cache/*/ai-movie-company/*/scripts/vp",
+             f"{home}/.ai_video_pipeline/store/*/ai-movie-company/scripts/vp",
+             str(PLUGIN_ROOT / "scripts" / "vp")]
+    rules: list[str] = []
+    for base in bases:
+        for r in (f"Bash({base} *)", f'Bash("{base}" *)'):
+            if r not in rules:
+                rules.append(r)
+    return rules
 
 
 def session_mode() -> dict[str, Any]:
