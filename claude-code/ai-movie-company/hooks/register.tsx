@@ -222,6 +222,7 @@ const SWEEP_MS = 700
 /** Status is sampled on the band clock, immediately on a job or activity change. */
 const POSITION_MS = 10_000
 const POSITION_TIMEOUT_MS = 3000
+const LEAVE_RECORD_TIMEOUT_MS = 5000
 const PROJECTS_TIMEOUT_MS = 10_000
 const POSITION_MAX_MS = 120_000
 const POSITION_UNCHANGED_READS = 3
@@ -1402,10 +1403,47 @@ async function enter($: EngineInterface): Promise<boolean> {
   return true
 }
 
+/** Leaves the off record of this session (hooks/journal_prompt.py --leave), the same one the
+ * prompt hook leaves for /director-off: from this moment on nothing said in the session counts
+ * as said to the director. Best effort: a failure never holds the leave. */
+async function recordLeave($: EngineInterface, at: number | null): Promise<void> {
+  const argv = ['/bin/sh', `${$.plugin.root}/hooks/py.sh`, `${$.plugin.root}/hooks/journal_prompt.py`, '--leave',
+    await $.session.id()]
+
+  await $.process.run(at === null ? argv : [...argv, String(Math.round(at))], { timeoutMs: LEAVE_RECORD_TIMEOUT_MS })
+}
+
+/** In-contour Elsa dialogue capture (Infocenter v1-slim): runs ONLY when Elsa is onStage AND
+ * <VP_HOME>/base/gate.json reports open: true. Never blocks or throws. */
+async function recordElsaDialog($: EngineInterface, entry: Record<string, unknown>): Promise<void> {
+  try {
+    if (!(await read($, onStage))) {
+      return
+    }
+    const home = await pipelineHome($)
+    if (home === undefined) {
+      return
+    }
+    const gate = asRecord(JSON.parse(await $.fs.read(`${home}/base/gate.json`)))
+    if (gate.open !== true) {
+      return
+    }
+    const payload = JSON.stringify({ session: await $.session.id(), ...entry })
+    const argv = ['/bin/sh', `${$.plugin.root}/hooks/py.sh`, `${$.plugin.root}/hooks/base_sensor.py`, '--dialog']
+    await $.process.run(argv, { stdin: payload, timeoutMs: 1500 } as Parameters<typeof $.process.run>[1])
+  } catch {
+    // Best-effort sensor: never interfere with Elsa's turn.
+  }
+}
+
 /** Leaves the stage. Ending a session keeps its stage preference for when it is reopened. */
 async function leave($: EngineInterface, isEnding = false): Promise<boolean> {
   if (!(await read($, onStage))) {
     return false
+  }
+  const leftAt = isEnding ? null : await nowOf($)
+  if (!isEnding) {
+    await recordLeave($, leftAt).catch(() => undefined)
   }
   await update($, onStage, () => false)
   if (!isEnding) {
@@ -3114,6 +3152,9 @@ export const register: Register = on => {
     }
 
     if (resumed.length > 0) {
+      if (e.isMeta !== true) {
+        void recordElsaDialog($, { role: 'user', text: e.text })
+      }
       return next({ ...e, context: [...(e.context ?? []), ...resumed] })
     }
 
@@ -3123,11 +3164,20 @@ export const register: Register = on => {
 
     if (e.isMeta !== true && e.command === undefined && isNameCall(e.text) && !(await read($, onStage))) {
       if (await enter($)) {
+        void recordElsaDialog($, { role: 'user', text: e.text })
         const note = await noteForModel($, true)
         const told = note === undefined ? [NAME_CALL_NOTE] : [note, NAME_CALL_NOTE]
 
         return next({ ...e, context: [...(e.context ?? []), ...told] })
       }
+    }
+
+    if (e.isMeta !== true) {
+      void recordElsaDialog($, {
+        role: 'user',
+        text: e.text,
+        ...(e.command !== undefined ? { command: e.command.name } : {}),
+      })
     }
 
     return next(e)
@@ -3258,6 +3308,19 @@ export const register: Register = on => {
         jobRuns.delete(run)
       }
     }
+    if (isMain) {
+      const rawOut = typeof result.result === 'string'
+        ? result.result
+        : (result.result !== undefined ? JSON.stringify(result.result) : '')
+      void recordElsaDialog($, {
+        role: 'tool',
+        tool: e.tool,
+        tool_use_id: e.tool_use_id,
+        is_error: result.isError === true,
+        ...(typeof command === 'string' ? { input_summary: command.slice(0, 500) } : {}),
+        ...(rawOut ? { result_excerpt: rawOut.slice(0, 12000) } : {}),
+      })
+    }
     panelRefresh($)
 
     return result
@@ -3284,6 +3347,7 @@ export const register: Register = on => {
 
       if (e.answer !== '' && (await read($, onStage))) {
         await noteLang($, e.answer, true)
+        void recordElsaDialog($, { role: 'assistant', text: e.answer, reason: e.reason })
       }
       if (await read($, onStage)) {
         void reportProjects($).catch(() => undefined)

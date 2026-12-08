@@ -77,7 +77,10 @@
   telemetry status|on|off|show|flush|show-id  test-period telemetry (allowlisted fields only,
                                              after the terms; `show` sends nothing): vp.telemetry:main
   link redeem|status|off                     redeem a Telegram invite, check or unlink: vp.link:main
-  insight add|preview       record or preview a filtered insight card: vp.insight:main
+  base status|show|flush|on|off              sensors of the information center (off unless the
+                                             accepted terms name them; `show` sends nothing):
+                                             vp.base.cli:main
+  insight add|preview      record or preview a filtered insight card: vp.insight:main
   messages poll|ack                          messages from the authors: vp.messages:main
   pick folder|file [--json]                 open the macOS folder or file chooser: vp.pick:main
   kpack status|sync|rollback|show            signed knowledge packs
@@ -197,7 +200,8 @@ MEDIA_COMMANDS = {
 }
 SUBCOMMAND_MAINS.update(MEDIA_COMMANDS)
 # These commands do not record invocation telemetry, even if named in its closed vocabulary.
-LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main", "link": "vp.link:main"}
+LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main", "link": "vp.link:main",
+                    "base": "vp.base.cli:main"}
 DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # ---------------------------------------------------------------------------------------------
 # commands that may run long (render, upload, export, install): a busy marker while they run,
@@ -324,7 +328,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("item")
     for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
                  "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text", "ffmpeg",
-                 "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "insight",
+                 "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "base",
+                 "insight",
                  "messages", "kpack", "case", "busy", "update", "notify", "version", "transcribe", "captions",
                  "scenario",
                  "tutorial",
@@ -405,6 +410,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             spawn_report()
         elif (cmd, sub) == ("insight", "add") and rc == 0 and telemetry.insights_allowed():
             telemetry.spawn_flush()
+        if not quiet or (cmd, sub) == ("telemetry", "flush"):
+            # sensors of the information center, where telemetry starts its own flush (and at the
+            # session-start flush the mod asks for). Gate closed (vp.base.gate; closed for
+            # everybody in this release): two small file reads, nothing created, no process.
+            from .base import tick
+            tick()
         if cmd == "run" or (cmd, sub) == ("text", "new"):
             from . import kpack
             kpack.spawn_sync()

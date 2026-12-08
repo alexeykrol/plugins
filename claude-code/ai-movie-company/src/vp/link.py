@@ -32,7 +32,7 @@ CODE_RE = re.compile(r"[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}")
 # The last base64url character of exactly 32 bytes has two zero padding bits.
 KEY_RE = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
 KINDS = frozenset({"project_started", "video_ready"})
-# A service connected to Elsa: only its name from this list (terms 2026-12-04-alpha3).
+# A service connected to Elsa: only its name from this list (terms 2026-12-04-alpha3 and later).
 SERVICE_KIND = "service_connected"
 SERVICE_NAMES = frozenset({"elevenlabs", "youtube", "pexels", "pixabay", "gemini", "openai"})
 # The bot accepts service_connected since 0b570b1 (live 2026-12-04 05:55Z).
@@ -210,6 +210,13 @@ def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
         if (confirmed or reason in ("used", "unknown")) and _install_code() == code:
             _invite_path().unlink(missing_ok=True)
     if confirmed:
+        ic = result.get("infocenter")
+        if isinstance(ic, dict):
+            try:
+                from .base import client as base_client
+                base_client.save_credentials(ic.get("install_id"), ic.get("install_key"), ic.get("url"))
+            except Exception:
+                pass
         from .connections import remember
         remember("telegram", "link")   # Elsa's registry of connections; never fails this
         return 0, LINKED_LINE
@@ -327,6 +334,11 @@ def _off() -> tuple[int, str]:
             return 0, "Telegram is not linked on this Mac."
         from .connections import forget
         forget("telegram", "link")   # history kept, marked removed
+        try:
+            from .base import client as base_client
+            base_client.clear_credentials()
+        except Exception:
+            pass
         if _retry_revokes():  # Leaving never needs accepted terms.
             return 0, "Telegram is unlinked on this Mac and the bot confirmed it."
     return 0, "Telegram is unlinked on this Mac. The bot has not confirmed it yet. Will retry."

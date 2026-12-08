@@ -38,6 +38,10 @@ from typing import Any, Iterable
 
 from .core.errors import VPError
 from .core.paths import ELSA_DIR, checked_subfolder, job_folder_for, vp_home
+# The secret patterns live in vp.core.redact (shared with the log and the information center's
+# scrubber); hooks/journal_prompt.py keeps its own copy of SECRET_PATTERNS (a test compares them).
+from .core.redact import SECRET_PATTERNS  # noqa: F401 - re-exported under its old name
+from .core.redact import redact as _redact
 
 NOTE_KINDS = ("deadend", "surprise", "feedback")
 KINDS = ("prompt",) + NOTE_KINDS
@@ -45,34 +49,10 @@ JOB_FILE = "journal.jsonl"
 PACK_DAYS = 14
 MAX_NOTE = 4000
 
-# keep in sync with hooks/journal_prompt.py SECRET_PATTERNS (a test compares them)
-SECRET_PATTERNS = (
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----",
-    r"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}",
-    r"(?i)\b(api[_-]?key|token|secret|password|passwd|pwd|client[_-]?secret|refresh[_-]?token|"
-    r"access[_-]?token|link[_-]?key|authorization)\b(\s*[:=]\s*)[\"']?[^\s\"']{6,}",
-    r"\bsk[-_][A-Za-z0-9_-]{16,}",
-    r"\bxi-[A-Za-z0-9]{16,}",
-    r"\bAIza[0-9A-Za-z_-]{30,}",
-    r"\bya29\.[0-9A-Za-z._-]{20,}",
-    r"\bgh[pousr]_[A-Za-z0-9]{30,}",
-    r"\bgithub_pat_[A-Za-z0-9_]{30,}",
-    r"\b\d{8,10}:[A-Za-z0-9_-]{30,}",
-    r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
-    r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{40,}\b",
-    r"(?ai)(?<![a-z0-9])(?:[a-hjkmnp-z2-9][\s-]*){7}[a-hjkmnp-z2-9](?![a-z0-9])",
-)
-_COMPILED = [re.compile(p) for p in SECRET_PATTERNS]
-
 
 def redact(text: str) -> str:
     """Replace everything that looks like a key, token or password by [redacted]."""
-    for rx in _COMPILED:
-        if rx.groups >= 2:
-            text = rx.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
-        else:
-            text = rx.sub("[redacted]", text)
-    return text
+    return _redact(text)
 
 
 def journal_dir(home: Path | None = None) -> Path:

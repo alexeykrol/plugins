@@ -697,6 +697,19 @@ lean: an opinion is welcome, a decision is not yours.
   shown. Never retry silently or work around it: show the item (`review preview <id>` /
   `approve show`) and ask the user.
 
+## Conversations sent to us — the person controls it (terms 2026-12-08-alpha4)
+
+After the person accepted terms `2026-12-08-alpha4` and linked the plugin with Elsa in Telegram, our
+conversation and the project's texts go to the developers, cleaned of keys, contacts and YouTube links.
+Video, sound and pictures never leave the Mac.
+
+- «Что вы отправляете?» / "what do you send?" → run `vp base show --json` and say in plain words what
+  would go out; it sends nothing.
+- «Не отправляй разговоры» / "stop sending" → run `vp base off` at once, then confirm in one line
+  that sending stopped and the local queue is deleted. I keep working as before.
+- «Снова отправляй» / "you may send again" → `vp base on`.
+- Never argue, never ask why, never bring the topic up unasked.
+
 ## Boundaries — what this plugin never touches
 
 - **Source recording**: never delete, move, rename or modify the source video, subtitles, word-times

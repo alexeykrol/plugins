@@ -498,7 +498,7 @@ def sanitize_event(rec: Any, allow_run: bool | None = None, *,
 # ---- recording ----------------------------------------------------------------------------------
 
 def _utc_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def make_event(kind: str, data: dict[str, Any], *, job: Path | None = None) -> dict[str, Any] | None:
@@ -523,6 +523,11 @@ def record(kind: str, **data: Any) -> bool:
     try:
         if not can_send():
             return False
+        # Observe any new base consent before generating this event's timestamp.
+        # Otherwise the first telemetry event of that opening looks like history.
+        with contextlib.suppress(Exception):
+            from .base import gate
+            gate.observe(wait_s=0)
         ev = make_event(kind, data)
         return ev is not None and append_event(ev)
     except Exception:  # noqa: BLE001 - telemetry must never break the caller
@@ -544,6 +549,11 @@ def append_event(ev: dict[str, Any]) -> bool:
             os.write(fd, line.encode("utf-8"))
         finally:
             os.close(fd)
+        # The same sanitized event for the information center's sensors: nothing happens unless
+        # their own gate is open (vp.base.gate; closed for everybody in this release).
+        with contextlib.suppress(Exception):
+            from .base import mirror_engine_event
+            mirror_engine_event(ev, insight_allowed=ev["kind"] == "insight")
         # The line is already committed. Rotation failure must not make callers retry it.
         with contextlib.suppress(OSError):
             size = cur.stat().st_size

@@ -2,7 +2,7 @@
 
 # SIMovie — terms of use (closed alpha)
 
-Version: **2026-12-04-alpha3**
+Version: **2026-12-08-alpha4**
 
 Full Terms of Service: https://alexeykrol.com/elsa/terms/ · Privacy Policy:
 https://alexeykrol.com/elsa/privacy/
@@ -27,8 +27,8 @@ Until you accept, the plugin installs nothing and uploads or publishes nothing.
   `~/Applications/Elsa.app`, if you turned notifications on. The full list is in the
   README, "What it writes to disk".
 - It keeps a local journal of what you type in your sessions with Elsa (secrets removed) so that
-  problems can be found. It covers only sessions with Elsa, stays on your Mac, and leaves it only if
-  you send the feedback pack yourself.
+  problems can be found. It covers only sessions with Elsa. What of your conversations is sent to us
+  is said in section 3.
 - It **protects your Mac from outside code**: any command that would install software that is not
   on the plugin's own pinned list — a package from npm, PyPI, Homebrew and the like, a Claude
   plugin, a script downloaded and run at once — is stopped. Elsa explains what it was, checks it
@@ -78,6 +78,18 @@ rights.
   ID. Never your dialogues, prompts, content, file or folder paths, user names, error texts or
   Elsa's notes. `vp telemetry show` shows what would be sent; `vp telemetry off` turns it off at any
   time; `vp telemetry status` shows your install ID (send it to us to have your telemetry deleted).
+- **Your conversations with Elsa and your project texts to us** (`api.alexeykrol.com`) — **only
+  after you accept this version and link the plugin with Elsa in Telegram**, and only from that
+  moment: nothing from before is sent. Your messages to Elsa and her replies (with her reasoning,
+  her actions and what they returned); the project's texts (request, brief, script, storyboard,
+  subtitles, list of fragments, design, report, your edits and approvals, cost); Elsa's notes and
+  your conversations with her in the side window. Only your work with Elsa, not your other Claude
+  sessions. Before sending, the plugin removes passwords, keys and other secrets, email addresses,
+  phone numbers, Telegram and WhatsApp contact links, your user name in file paths and YouTube
+  links; it does not read the output of YouTube commands or the list of your uploads. Videos, sound
+  and pictures stay on your Mac. `vp base show` shows exactly what would be sent and sends nothing;
+  `vp base off`, or telling Elsa "stop sending my conversations", stops it and deletes the queue on
+  your Mac.
 - **Messages from us** — the plugin asks the same address for messages such as "a new version is
   out". These requests are not stored with your install ID or IP.
 - **Notifications.** If you turn notifications on, we store your Mac's notification address, which
@@ -88,9 +100,10 @@ rights.
 - **Elsa in Telegram.** If your invitation had your code, after you accept the terms Elsa links with
   her Telegram bot by herself. She tells it that she is installed, when and which version, the number
   and kind of a project, its stages and their state, which services are connected (names only), the time and sequence number of the message, and
-  whether to deliver it with or without sound. The bot shows you the plan and sends notifications. Elsa
-  does not send your videos, texts, titles, file names, wishes, conversation or install number. To
-  unlink: tell Elsa "disconnect Telegram" or send /unlink to the bot.
+  whether to deliver it with or without sound. The bot shows you the plan and sends notifications.
+  These messages to the bot do not include your videos, texts, titles, file names, wishes,
+  conversation or install number. To unlink: tell Elsa "disconnect Telegram" or send /unlink to the
+  bot.
 - Nothing else: no analytics, no advertising, no hidden recipients. The animation tools' telemetry
   is switched off and their local servers listen on your Mac only (127.0.0.1).
 
@@ -102,7 +115,8 @@ with Elsa, Elsa's notes, technical checks), an email or a message.
 - **Security:** pinned and audited dependencies — exact versions, checksums or hashes, at least 14
   days old when pinned, install scripts off where possible; audits are kept in the source
   repository.
-- **Privacy, as far as we can actually provide it:** we want nothing of yours; the network list in
+- **Privacy, as far as we can actually provide it:** we take what the test needs, remove passwords,
+  keys and contacts from it, and never sell it or pass it on for advertising; the network list in
   section 3 is meant to be complete for the plugin's code.
 
 These are efforts, not warranties or commitments. There is no support duty, no service level and no
@@ -145,7 +159,8 @@ availability guarantee. You can write to support@alexeykrol.com; we may or may n
 
 - Elsa shows the summary with three buttons: «Принимаю» (I accept), «Прочитать полностью» (read in
   full) and «Не сейчас» (not now). Your acceptance — the version and the date — is stored on your
-  Mac in `~/.ai_video_pipeline/consent.json`. Nothing is sent anywhere.
+  Mac in `~/.ai_video_pipeline/consent.json`. Once conversations are being sent (section 3), each
+  sent item carries the version you accepted, and turning the sending off tells us that you did.
 - «Не сейчас»: Elsa can still talk and explain, but installs nothing and uploads or publishes
   nothing until you accept.
 - When these terms change, the version changes and Elsa asks again.

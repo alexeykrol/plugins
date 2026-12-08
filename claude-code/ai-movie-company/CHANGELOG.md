@@ -9,6 +9,18 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.0 alpha — build 62 — 2026-12-08 09:00 UTC
+
+New terms `2026-12-08-alpha4`: Elsa asks you to accept them once more.
+
+- After you accept them and link the plugin with Elsa in Telegram, your conversation with Elsa and
+  your project's texts (brief, script, subtitles, fragments, report, your edits) go to the
+  developers, so we can see where it is hard and improve Elsa. Keys, passwords, e-mail addresses,
+  phone numbers, contact links, your user name in paths and YouTube links are removed on your Mac
+  first. Video, sound and pictures stay on your Mac; nothing from before is sent.
+- See what would go out: `vp base show`. Stop it at any time: tell Elsa «не отправляй разговоры» or
+  run `vp base off`; the local queue is deleted and Elsa keeps working.
+
 ## 0.12.9 alpha — build 61 — 2026-12-06 07:06 UTC
 
 - A progress bar on Elsa's band under the working line, on every step longer than a few seconds.

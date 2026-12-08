@@ -11,16 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from .io import append_line, now_iso
+# the key names live in vp.core.redact (shared with the information center's scrubber)
+from .redact import SAFE_KEYS as _SAFE_KEYS  # noqa: F401
+from .redact import SECRET_KEY_MARKERS as _SECRET_MARKERS  # noqa: F401
+from .redact import is_secret_key as _is_secret_key
 
-_SECRET_MARKERS = ("token", "secret", "password", "authorization", "api_key", "apikey", "cookie")
-_SAFE_KEYS = {"vp_key", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
-              "token_env", "chat_id_env"}
 MAX_STR = 200
-
-
-def _is_secret_key(key: str) -> bool:
-    k = key.lower()
-    return k not in _SAFE_KEYS and any(m in k for m in _SECRET_MARKERS)
 
 
 def scrub(value: Any, key: str = "") -> Any:
