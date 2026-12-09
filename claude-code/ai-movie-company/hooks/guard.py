@@ -84,7 +84,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with vp.safety (a test checks)
-TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r3"
+TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r4"
 INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")

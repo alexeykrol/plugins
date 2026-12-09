@@ -56,7 +56,7 @@ from .gates import human
 from .gates._common import UserInputRequired
 
 TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with hooks/guard.py and TERMS*.md
-TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r3"  # keep in sync with hooks/guard.py
+TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r4"  # keep in sync with hooks/guard.py
 TERMS_URL = "alexeykrol.com/elsa/terms/"
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_TTL = timedelta(minutes=30)
@@ -67,26 +67,18 @@ ASKING_MODES = ("default", "acceptEdits", "plan")
 VERDICTS = ("clean", "caution")
 
 SUMMARY_RU = """\
-Закрытая альфа «как есть», без гарантий. Видео, звук и исходники остаются на вашем Mac.
+Закрытая альфа SIMovie с Эльзой (18+). Видео, звук и исходники остаются на вашем Mac.
 
-Память и улучшение Эльзы (включено по умолчанию после принятия условий)
-Когда включено, мы записываем и храним историю работы с Эльзой, тексты проектов, правки, метаданные и отзывы для кросс-канальной памяти, персонализации и самообучения системы (RSI). Данные конфиденциальны и не передаются третьим лицам, кроме сервисов, которые вы сами подключаете, и провайдеров инфраструктуры и ИИ-моделей, обеспечивающих работу и анализ Сервиса. Ключи, пароли и другие сессии вне Эльзы не собираются. При отключении (`vp base off`) функции памяти и персонализации недоступны.
+Для работы памяти, персонализации и улучшения Эльзы плагин собирает данные взаимодействия и техническую телеметрию. Настроить можно в любой момент в панели Эльзы → Настройки.
 
-Техническая телеметрия (включена по умолчанию)
-Когда включено, отправляются технические данные использования (команды, ошибки, версии) для стабильности и развития плагина. Отключить: `vp telemetry off`.
-
-Продолжая (18+), вы принимаете Условия использования: alexeykrol.com/elsa/terms/#ru"""
+Продолжая, вы принимаете Условия использования: alexeykrol.com/elsa/terms/#ru"""
 
 SUMMARY_EN = """\
-Closed alpha, provided as is, without warranties. Your video, audio, and source files stay on your Mac.
+SIMovie with Elsa closed alpha (18+). Your video, audio, and source files stay on your Mac.
 
-Memory and improving Elsa (on by default after you accept the terms)
-When enabled, we record and store your work history with Elsa, project texts, edits, metadata, and feedback for cross-channel memory, personalization, and recursive self-improvement (RSI). Your data is confidential and not shared with third parties, except services you connect yourself and the infrastructure and AI model providers that operate and analyze the Service. Keys, passwords, and sessions outside Elsa are not collected. If turned off (`vp base off`), memory and personalization features are unavailable.
+To power memory, personalization, and improve Elsa, the plugin collects interaction data and technical telemetry. You can change this anytime in Elsa Panel → Settings.
 
-Technical telemetry (on by default)
-When enabled, technical usage data (commands, errors, versions) is sent to keep the plugin stable and improve it. Turn off: `vp telemetry off`.
-
-By continuing (18+), you agree to the Terms of Service: alexeykrol.com/elsa/terms/"""
+By continuing, you agree to the Terms of Service: alexeykrol.com/elsa/terms/"""
 
 
 # ---- small helpers ------------------------------------------------------------------------------

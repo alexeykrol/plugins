@@ -9,6 +9,13 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.6 alpha — build 68 — 2026-12-09 07:51 UTC
+
+- The consent screen is now three short lines: the closed alpha (18+) and that video, sound and sources stay
+  on the Mac; that memory, personalization and improving Elsa collect interaction data and technical
+  telemetry, adjustable any time in the panel's Settings; and the Terms link. Disclosure revision
+  `2026-12-08-alpha4-r4`: an earlier acceptance does not count, the screen is shown again.
+
 ## 0.13.5 alpha — build 67 — 2026-12-09 07:11 UTC
 
 - The consent screen is shorter: a closed alpha "as is", two switches (memory and improving Elsa;
