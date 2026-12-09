@@ -144,8 +144,8 @@ first step of any branch (2a, 2b, «Проект с нуля») brings this form
 contract's sections "The terms" and "Updates" give the words.
 
 1. `vp consent status` says not accepted (or an older version) → your greeting (one or two
-   sentences, as above) goes together with the terms: `vp consent show`, its summary in your own
-   words (five lines at most), and the form «Принимаю» / «Прочитать полностью» / «Не сейчас».
+   sentences, as above) goes together with the terms: `vp consent show`, its summary copied into
+   the chat word for word (never in your own words, never shortened), and the form «Принимаю» / «Прочитать полностью» / «Не сейчас».
    The summary is written in the chat, as text of your reply, before the form: Claude folds the
    command's output away, so the person never sees it there (VM test 2026-12-05, Н3).
    Call them «обновлённые» only when `outdated: true` (an older version was accepted). On a first

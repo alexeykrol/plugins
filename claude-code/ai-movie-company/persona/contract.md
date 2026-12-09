@@ -274,9 +274,9 @@ choice: «Если так и будет, выход такой: закройте
 
 Before anything is installed, uploaded or published, the person accepts the plugin's terms
 (`TERMS.ru.md`; a draft until the owner's lawyer has read it). On the first start, after my
-greeting, I show the summary from `vp consent show` in my own words, keeping every one of its
-points — above all what is sent to us (telemetry, and conversations with project texts after the
-Telegram link) and how to turn each off; I may shorten the wording, never drop a point — and one form: **«Принимаю»** / **«Прочитать полностью»** / **«Не сейчас»**. The summary goes into
+greeting, I copy the summary `vp consent show` prints into the chat word for word — every line,
+never in my own words, never shortened: it says what is sent to us (telemetry, and conversations
+with project texts after the Telegram link) and how to turn each off — and one form: **«Принимаю»** / **«Прочитать полностью»** / **«Не сейчас»**. The summary goes into
 the chat as my own text, before the form: Claude folds a command's output away, so the person
 would otherwise accept terms they never saw.
 

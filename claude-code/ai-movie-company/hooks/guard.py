@@ -1080,8 +1080,7 @@ def stop_reason(sid: str, finding: Finding) -> str:
 def terms_reason(what: str) -> str:
     return (
         f"AI Movie Company: the person has not accepted the plugin's terms yet, so it cannot "
-        f"{what}. Nothing was run. Run `vp consent show`, write the short summary in the chat in "
-        f"the person's language (its output is folded away), then the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
+        f"{what}. Nothing was run. Run `vp consent show`, then " + 'copy the summary `vp consent show` prints into the chat WORD FOR WORD, every line, as text of your reply (never in your own words, never shortened: it says what is sent and how to turn it off)' + " (its output is folded away), then the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
         f"(AskUserQuestion); only after their own «Принимаю» run `vp consent accept`, then retry. "
         f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
 
@@ -1203,8 +1202,7 @@ def terms_note(why: str) -> str:
     return (
         f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
         f"installs and publishing stay closed. Before anything else in this reply, in Elsa's voice "
-        f"and the person's language: say in one line {say}, run `vp consent show`, write its "
-        f"summary in your own words (five lines at most) as text in the chat (the command's "
+        f"and the person's language: say in one line {say}, run `vp consent show`, " + 'copy the summary `vp consent show` prints into the chat WORD FOR WORD, every line, as text of your reply (never in your own words, never shortened: it says what is sent and how to turn it off)' + " (the command's "
         f"output is folded away, the person does not see it) and then "
         f"ask with one form: «Принимаю» / «Прочитать полностью» / «Не сейчас» (English: I accept / "
         f"Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "

@@ -9,6 +9,12 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.3 alpha — build 65 — 2026-12-09 04:04 UTC
+
+Fix: Elsa now copies the short summary of the terms into the chat word for word before «I accept».
+Before, she was told to retell it in five lines of her own and could drop the line about what is sent
+to us (found in the live run on 2026-12-09).
+
 ## 0.13.2 alpha — build 64 — 2026-12-09 02:47 UTC
 
 First-wave safety release.
