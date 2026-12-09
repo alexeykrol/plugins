@@ -9,6 +9,14 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.11 alpha — build 74 — 2026-12-09 23:30 UTC
+
+- Feedback: Elsa now asks for it right here in the conversation when it reaches us (`vp base show` says
+  collecting), and names the panel's «Отзыв» chat and the bot in one line; Telegram / file only when the
+  conversation does not reach us. The «Отправить отзыв» button is no longer described as a way to Telegram.
+- Tester pages brought to 0.13.10: the terms form, staying in the same conversation after an update, the
+  three places for feedback, the eight colours and the three switches in the panel settings.
+
 ## 0.13.10 alpha — build 73 — 2026-12-09 23:12 UTC
 
 - Feedback right in the panel: «Отправить отзыв» opens a new chat in the panel marked «Отзыв» (it used to

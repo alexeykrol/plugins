@@ -114,33 +114,36 @@ The pages do not cover it, or something is broken on the person's computer. In t
 4. **Cannot solve it** → say so plainly and record the dead end locally. For a stuck tester,
    follow the two-try rule above instead of asking them to try more things. Offer feedback below.
 
-## Feedback — Telegram first, file second
+## Feedback — right here first, then the panel, Telegram or a file
 
 Use this flow after a tester's dead end, when the person asks «отправить отзыв», «хочу пожаловаться»
 or «сообщить об ошибке», or at the end of work with a recorded dead end if not already offered.
 For alpha feedback this replaces the file-only offers in other skills.
 
-Offer one choice with **«Telegram (рекомендуем)»** / **«Файл для письма»**. Telegram is the main
-place for text feedback only. Suggest three short lines: what they did, what they expected, what
-happened. The person can paste or drag a screenshot into Elsa's message field in Claude on their
-Mac. If I cannot solve the problem there, ask them to describe it in Telegram as text.
+First `vp base show --json`. When `collecting` is true, what the person writes to me here reaches us:
+say so in one line and ask them to write it right here — three short lines: what they did, what they
+expected, what happened (a screenshot can be pasted into the message field). Also say that the panel's
+«Отправить отзыв» button opens a chat marked «Отзыв» for later feedback, and the Telegram bot works too.
+Do not ask them to choose between these; one line names the other two.
 
-- Telegram opens **only after the person's own press**. After they choose Telegram, show the
-  clickable [Telegram link](https://t.me/elsa_movie_bot) for them to press, or point to the
-  «Отправить отзыв» button if they already have the panel open. Never open it automatically.
-  Never post to Telegram on the person's behalf in this feedback flow. Sending feedback does not
-  link the app to the bot.
+When `collecting` is false (terms not accepted, no Telegram link, or the switch «Память и улучшение
+Эльзы» is off), my conversation and the panel chats do not reach us. Then offer one choice
+**«Telegram (рекомендуем)»** / **«Файл для письма»**:
+
+- Telegram opens **only after the person's own press**: show the clickable
+  [Telegram link](https://t.me/elsa_movie_bot). Never open it automatically and never post to Telegram on
+  the person's behalf. Sending feedback does not link the app to the bot. The bot takes text only.
 - File → only on their choice (or direct request «собери отзыв»), use the current project folder
   the person already chose. If none is known, ask «В какой папке сохранить отчёт? Он будет
   внутри неё, в Elsa → feedback.» Offer the same folder chooser as for a project. No choice yet
   means no file. The engine returns `project_folder_required` in JSON if no folder was provided.
   Run `vp feedback pack --reveal --project "<project folder>" --json`. It saves the file in
   `<project folder>/Elsa/feedback/`. Point at the selected file if Finder opened; otherwise give
-  the path the engine returned.
-  They email it themselves to `support@alexeykrol.com`. The feedback file and video are not
-  sent automatically. Conversations are a separate matter: after the terms are accepted and the
-  plugin is linked with the Telegram bot they are sent to us (the person turns it off with
-  «не отправляй разговоры»). Never tell the person that conversations stay on the Mac.
+  the path the engine returned. They email it themselves to `support@alexeykrol.com`; the file and
+  video are not sent automatically.
+
+Never say feedback was sent when `collecting` is false, and never tell the person that conversations stay on the Mac
+when it is true (the person turns sending off with «не отправляй разговоры» or the panel switch).
 
 ## In the middle of a run
 

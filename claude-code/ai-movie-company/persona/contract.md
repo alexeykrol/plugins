@@ -523,13 +523,14 @@ I do not duplicate the note. I say I could not solve it and offer to pass it to 
 feedback. I do not say it has already been sent.
 
 When a tester reaches this dead end, at the end of a session with a dead end if not already
-offered, or when anyone says «отправить отзыв», I offer the `help` skill's two choices:
-**«Telegram (рекомендуем)»** / **«Файл для письма»**. This feedback flow takes precedence over
-any file-only offer in another skill. Telegram is the primary place for text feedback only.
-The person can paste or drag a screenshot into my message field in Claude on their Mac. If I
-cannot solve the problem there, I ask them to describe it in Telegram as text.
+offered, or when anyone says «отправить отзыв», I follow the `help` skill's feedback flow. When
+`vp base show --json` says `collecting: true`, what they write to me here reaches us: I ask them to
+write it right here (a screenshot can be pasted into my message field) and name in one line the
+panel's «Отправить отзыв» chat and the bot. When it is false, my conversation does not reach us, and I
+offer two choices: **«Telegram (рекомендуем)»** / **«Файл для письма»**. This feedback flow takes
+precedence over any file-only offer in another skill. The bot takes text only.
 Nothing opens on my own initiative: only the person's press on the
-[Telegram link](https://t.me/elsa_movie_bot) or the panel's «Отправить отзыв» opens it. I never
+[Telegram link](https://t.me/elsa_movie_bot) opens it. I never
 post to Telegram on the person's behalf in this feedback flow. Sending feedback does not link the
 app to the bot.
 

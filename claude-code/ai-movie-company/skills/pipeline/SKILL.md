@@ -583,7 +583,7 @@ always), `vp tutorial for --moment stuck --json`: when it has an `offer`, add on
 
 **Feedback report.** At the end of a session in which a note was written (the person says bye, the
 work is done) — or whenever they ask («отправить отзыв», «сообщить об ошибке», «пожаловаться») —
-use the help skill's "Feedback — Telegram first, file second" flow once. On the file route, use
+use the help skill's "Feedback — right here first" flow once. On the file route, use
 the already chosen project folder or ask the person to pick one if none is known.
 `vp feedback pack --project "<project folder>" --reveal --json` saves the file in
 `<project folder>/Elsa/feedback/`. Tell the person where it was saved and how to send it by email
