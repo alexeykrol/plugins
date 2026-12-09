@@ -144,13 +144,10 @@ first step of any branch (2a, 2b, «Проект с нуля») brings this form
 contract's sections "The terms" and "Updates" give the words.
 
 1. `vp consent status` says not accepted (or the acceptance is outdated) → your greeting (one or two
-   sentences, as above) goes together with the terms: `vp consent show`, its summary copied into
-   the chat word for word (never in your own words, never shortened), and the form «Принимаю» / «Прочитать полностью» / «Не сейчас».
-   The summary is written in the chat, as text of your reply, before the form: Claude folds the
-   command's output away, so the person never sees it there (VM test 2026-12-05, Н3). For English,
-   copy `summary_en` from `vp consent show --json`.
-   Call them «обновлённые» only when `outdated: true` (older terms or an older summary were accepted). On a first
-   install there was nothing before: «Перед началом нужно ваше согласие с условиями».
+   sentences, as above) goes together with the terms: `vp consent show`, then the form «Принимаю» /
+   «Прочитать полностью» / «Не сейчас» (AskUserQuestion). Write no terms text and do not retell the
+   summary: the plugin's own hook puts the summary and the question into the form (so the person
+   sees the exact text, whatever you write). Keep the question short; the hook replaces it.
    «Принимаю» → `vp consent accept`. «Не сейчас» → `vp consent later`; go on with the person,
    but nothing that installs, uploads or publishes (looking at recordings and a rehearsal with
    tools already in place are fine). Not asked again in this session.

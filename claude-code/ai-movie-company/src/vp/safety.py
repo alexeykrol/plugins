@@ -66,19 +66,11 @@ RC_REFUSED = 2
 ASKING_MODES = ("default", "acceptEdits", "plan")
 VERDICTS = ("clean", "caution")
 
-SUMMARY_RU = """\
-Закрытая альфа SIMovie с Эльзой (18+). Видео, звук и исходники остаются на вашем Mac.
-
-Для работы памяти, персонализации и улучшения Эльзы плагин собирает данные взаимодействия и техническую телеметрию. Настроить можно в любой момент в панели Эльзы → Настройки.
-
-Продолжая, вы принимаете Условия использования: alexeykrol.com/elsa/terms/#ru"""
-
-SUMMARY_EN = """\
-SIMovie with Elsa closed alpha (18+). Your video, audio, and source files stay on your Mac.
-
-To power memory, personalization, and improve Elsa, the plugin collects interaction data and technical telemetry. You can change this anytime in Elsa Panel → Settings.
-
-By continuing, you agree to the Terms of Service: alexeykrol.com/elsa/terms/"""
+# The one source of the consent summary: a plain JSON file, read here and by hooks/guard.py (which
+# puts it into the terms form itself, so the model never has to copy it).
+_SUMMARY = json.loads(Path(__file__).with_name("consent_summary.json").read_text(encoding="utf-8"))
+SUMMARY_RU = _SUMMARY["ru"]
+SUMMARY_EN = _SUMMARY["en"]
 
 
 # ---- small helpers ------------------------------------------------------------------------------
@@ -237,9 +229,9 @@ def consent_main(argv: list[str]) -> int:
                 "summary_en": SUMMARY_EN, "files": terms_files(),
                 "buttons_ru": ["Принимаю", "Прочитать полностью", "Не сейчас"]}
         _out(data, a.json, [f"full text: {data['files']['ru']}", f"English: {data['files']['en']}", "",
-                            "NEXT: copy the summary below into the chat word for word "
-                            "(this output is folded away), then show the form. "
-                            "For English, use summary_en from `vp consent show --json`.",
+                            "NEXT: ask with the terms form (AskUserQuestion: «Принимаю» / "
+                            "«Прочитать полностью» / «Не сейчас»). The plugin itself puts the summary "
+                            "and the question into the form: do not write or retell the terms.",
                             "", data["summary_ru"]])
         return 0
     if a.cmd == "accept":

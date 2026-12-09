@@ -769,8 +769,8 @@ it does not send before current consent. `vp settings show` gives both switch st
   computer"): any command that would install outside code is stopped by the plugin's guard
   ("install guard: STOPPED (id …)") → the `vet` skill of this plugin, never a workaround. Installs
   (`vp ffmpeg install`, `vp extras install`, the installer), uploads and publishing wait for the accepted terms ("not
-  accepted the plugin's terms" → `vp consent show`; copy the summary into the chat word for word,
-  then show the three buttons. For English use `summary_en` from `vp consent show --json`). The only settings file
+  accepted the plugin's terms" → `vp consent show`, then show the three buttons; the plugin
+  puts the summary into the form itself: write no terms text, do not retell it). The only settings file
   the plugin ever writes is Elsa's own workspace settings through `vp mode enable`, after the
   person's yes; never the global `~/.claude/settings.json`, never the session's mode selector.
 - **Other folders**: work only in the selected project, reading exact originals the person

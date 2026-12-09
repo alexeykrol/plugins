@@ -9,6 +9,14 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.7 alpha — build 69 — 2026-12-09 21:12 UTC
+
+- The terms screen is now filled by the plugin, not by the model. A hook on the question form puts the
+  exact summary (one source: `src/vp/consent_summary.json`) and a fixed question into the form: one line
+  ("Before we start…" on a first install, "The terms have been updated" after an earlier acceptance),
+  the summary, «Принимаете условия альфа-теста?». Elsa no longer copies or retells the terms; her
+  instructions say so. Found in a live run: she had paraphrased the summary three times.
+
 ## 0.13.6 alpha — build 68 — 2026-12-09 07:51 UTC
 
 - The consent screen is now three short lines: the closed alpha (18+) and that video, sound and sources stay

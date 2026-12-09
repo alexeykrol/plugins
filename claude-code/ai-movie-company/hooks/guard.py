@@ -1134,24 +1134,72 @@ def stop_reason(sid: str, finding: Finding) -> str:
 
 
 COPY_CONSENT_SUMMARY = (
-    "copy the summary `vp consent show` prints into the chat word for word, every line, in the "
-    "person's language, as text of your reply (never paraphrase or shorten it)"
+    "ask with the terms form (AskUserQuestion) and write no terms text of your own: the plugin "
+    "itself puts the summary and the question into the form"
 )
+
+# ---- the terms form is filled by code, not by the model (owner, 2026-12-09) -----------------------
+CONSENT_SUMMARY_FILE = Path(__file__).resolve().parent.parent / "src" / "vp" / "consent_summary.json"
+FORM_TEXT = {
+    "ru": {"first": "Перед началом нужно ваше согласие с условиями альфа-теста.",
+           "updated": "Условия альфа-теста обновились.",
+           "question": "Принимаете условия альфа-теста?"},
+    "en": {"first": "Before we start, I need your agreement to the alpha terms.",
+           "updated": "The alpha terms have been updated.",
+           "question": "Do you accept the alpha terms?"},
+}
+FORM_ACCEPT = {"принимаю", "i accept"}
+FORM_LATER = {"не сейчас", "not now"}
+
+
+def _form_labels(question: dict) -> set[str]:
+    options = question.get("options") if isinstance(question.get("options"), list) else []
+    return {str(o.get("label", "")).strip().casefold() for o in options if isinstance(o, dict)}
+
+
+def terms_form(event: dict) -> dict | None:
+    """PreToolUse for AskUserQuestion: a form with the buttons «Принимаю» and «Не сейчас» gets its
+    question rebuilt by code: one line (first time / updated) + the consent summary + a fixed
+    question. The person sees the exact summary whatever the model wrote."""
+    if event.get("tool_name") != "AskUserQuestion":
+        return None
+    tin = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    questions = tin.get("questions") if isinstance(tin.get("questions"), list) else []
+    summary = read_json(CONSENT_SUMMARY_FILE)
+    if not questions or not summary:
+        return None
+    stage = "updated" if read_json(vp_home() / "consent.json").get("version") else "first"
+    rebuilt, changed = [], False
+    for q in questions:
+        labels = _form_labels(q) if isinstance(q, dict) else set()
+        if labels & FORM_ACCEPT and labels & FORM_LATER:
+            lang = "ru" if any("Ѐ" <= ch <= "ӿ" for lb in labels for ch in lb) else "en"
+            body = summary.get(lang)
+            if isinstance(body, str) and body.strip():
+                words = FORM_TEXT[lang]
+                q = dict(q, question=f"{words[stage]}\n\n{body}\n\n{words['question']}")
+                changed = True
+        rebuilt.append(q)
+    if not changed:
+        return None
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "allow",
+        "permissionDecisionReason": "AI Movie Company: the terms form carries the exact summary.",
+        "updatedInput": dict(tin, questions=rebuilt)}}
 
 
 def terms_reason(what: str) -> str:
     return (
         f"AI Movie Company: the person has not accepted the plugin's terms yet, so it cannot "
-        f"{what}. Nothing was run. Run `vp consent show`, then {COPY_CONSENT_SUMMARY} "
-        f"(its output is folded away), then the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
-        f"(AskUserQuestion); only after their own «Принимаю» run `vp consent accept`, then retry. "
+        f"{what}. Nothing was run. Run `vp consent show`, then {COPY_CONSENT_SUMMARY}, with the "
+        f"buttons «Принимаю» / «Прочитать полностью» / «Не сейчас»; only after their own «Принимаю» "
+        f"run `vp consent accept`, then retry. "
         f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
 
 
 def consent_show_reason() -> str:
     return ("AI Movie Company: the terms have not been shown in this session since it started. "
-            f"Run `vp consent show`, {COPY_CONSENT_SUMMARY}, "
-            "then ask with the form (AskUserQuestion). Run `vp consent accept` only after the "
+            f"Run `vp consent show`, then {COPY_CONSENT_SUMMARY}. Run `vp consent accept` only after the "
             "person's own «Принимаю».")
 
 
@@ -1329,16 +1377,12 @@ def terms_note(why: str) -> str:
     what = (f"The plugin's terms changed (current version {TERMS_VERSION}); the person accepted an "
             f"older version or saw an older consent summary" if why == "outdated" else
             f"The person has not accepted the plugin's terms (version {TERMS_VERSION}) yet")
-    say = ("that the terms were updated" if why == "outdated" else
-           "that their yes to the terms is needed before starting; never call the terms updated or new")
     return (
         f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
-        f"installs and publishing stay closed. Before anything else in this reply, in Elsa's voice "
-        f"and the person's language: say in one line {say}, run `vp consent show`, "
-        f"{COPY_CONSENT_SUMMARY} (the command's "
-        f"output is folded away, the person does not see it) and then "
-        f"ask with one form: «Принимаю» / «Прочитать полностью» / «Не сейчас» (English: I accept / "
-        f"Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
+        f"installs and publishing stay closed. Before anything else in this reply, in the person's "
+        f"language: greet them in Elsa's voice in one short line, run `vp consent show`, then "
+        f"{COPY_CONSENT_SUMMARY}. The buttons: «Принимаю» / «Прочитать полностью» / «Не сейчас» "
+        f"(English: I accept / Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
         f"`vp consent later`. Then go on with what the person asked. Never accept for them. "
         f"This note comes once per session.")
 
@@ -1526,6 +1570,8 @@ def main(argv: list[str]) -> int:
             out = pretool(event)
         elif which == "prompt":
             out = prompt(event)
+        elif which == "ask":
+            out = terms_form(event)
         _disarm()
     except BaseException as err:  # noqa: BLE001 - a hook must never break the session
         _disarm()
