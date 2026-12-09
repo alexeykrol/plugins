@@ -9,6 +9,17 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.10 alpha — build 73 — 2026-12-09 23:12 UTC
+
+- Feedback right in the panel: «Отправить отзыв» opens a new chat in the panel marked «Отзыв» (it used to
+  send the person to Telegram). An intro line says what to write; a small link still offers Telegram. In a
+  feedback chat Elsa thanks briefly, asks at most one clarifying question and starts no project work.
+- The panel's chats reach the information center again: every message now carries its own time, and only
+  dated messages written after the person's consent are sent; a feedback chat is marked `topic: feedback`.
+  Older undated messages never leave the Mac.
+- Four new pastel colours for Elsa — Peach, Rose, Lemon, Daylight — that stay light even when the Mac is in
+  dark mode. The four earlier colours are unchanged.
+
 ## 0.13.9 alpha — build 72 — 2026-12-09 22:33 UTC
 
 - The terms form is shown again. 0.13.7–0.13.8 put the right text into it but answered the form with

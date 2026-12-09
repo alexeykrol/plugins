@@ -13,7 +13,7 @@
   <header class="header">
     <div class="masthead">
       <span class="brand">AI Movie Company</span>
-      <button id="send-feedback" class="quiet" type="button" data-external-id="telegram-feedback" data-text-ru="Отправить отзыв">Send feedback</button>
+      <button id="send-feedback" class="quiet" type="button" aria-controls="side" data-text-ru="Отправить отзыв">Send feedback</button>
     </div>
     <div class="header-actions">
       <nav class="tabs" role="tablist" aria-label="Panel sections" data-aria-label-ru="Разделы панели">
@@ -89,6 +89,22 @@
             <input type="radio" name="look" value="gray">
             <span data-text-ru="Серый">Gray</span>
           </label>
+          <label class="look-option" data-look="peach">
+            <input type="radio" name="look" value="peach">
+            <span data-text-ru="Персиковый">Peach</span>
+          </label>
+          <label class="look-option" data-look="rose">
+            <input type="radio" name="look" value="rose">
+            <span data-text-ru="Розовый">Rose</span>
+          </label>
+          <label class="look-option" data-look="lemon">
+            <input type="radio" name="look" value="lemon">
+            <span data-text-ru="Лимонный">Lemon</span>
+          </label>
+          <label class="look-option" data-look="day">
+            <input type="radio" name="look" value="day">
+            <span data-text-ru="Светлый">Daylight</span>
+          </label>
         </div>
       </fieldset>
       <div id="notify-setting" class="setting">
@@ -128,6 +144,12 @@
         <label for="chat-history" data-text-ru="Чат">Chat</label>
         <select id="chat-history" disabled><option value="" data-chat-label="noChat">No chat selected</option></select>
         <button id="chat-new" class="quiet" type="button" data-text-ru="Новый чат" disabled>New chat</button>
+      </div>
+
+      <div id="chat-feedback" class="chat-feedback" hidden>
+        <p><span class="chat-tag" data-text-ru="Отзыв">Feedback</span></p>
+        <p id="chat-feedback-intro" class="chat-feedback-intro" data-text-ru="Напишите, что улучшить, что мешает или чего не хватает: мы читаем каждое сообщение.">Tell us what to improve, what gets in the way or what is missing: we read every message.</p>
+        <button id="chat-feedback-telegram" class="link-button" type="button" data-external-id="telegram-feedback" data-text-ru="Или напишите в Telegram">Or write to us on Telegram</button>
       </div>
 
       <div id="chat-log" role="log" aria-label="Messages" data-aria-label-ru="Сообщения" aria-relevant="additions" tabindex="0"></div>

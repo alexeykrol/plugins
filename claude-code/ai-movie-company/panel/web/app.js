@@ -7,7 +7,7 @@
   const pin = byId('pin');
   const looks = byId('looks');
   const lookRadios = [...looks.querySelectorAll('input[type="radio"]')];
-  const validLook = value => ['blue', 'mint', 'lavender', 'gray'].includes(value);
+  const validLook = value => ['blue', 'mint', 'lavender', 'gray', 'peach', 'rose', 'lemon', 'day'].includes(value);
   const scope = byId('chat-scope');
   const history = byId('chat-history');
   const newChat = byId('chat-new');
@@ -17,11 +17,15 @@
   const composer = byId('chat-form');
   const chatStatus = byId('chat-status');
   const chatError = byId('chat-error');
+  const feedbackButton = byId('send-feedback');
+  const feedbackBox = byId('chat-feedback');
+  const feedbackIntro = byId('chat-feedback-intro');
   const words = {
     en: {
       loadingHistory: 'Loading history…', waiting: 'Waiting for a reply…', loadingChat: 'Loading chat…',
       chooseChat: 'Choose a chat or start a new one.', emptyHistory: 'No chats yet.',
       noChat: 'No chat selected', untitled: 'Untitled', current: 'Current chat', newChat: 'New chat',
+      feedbackChat: 'Feedback',
       connectFailed: 'Could not connect to the chat.', actionFailed: 'Could not complete the action.',
       loadingProjects: 'Loading projects…', noProjects: 'No projects yet. Start one with Elsa in the chat.',
       projectsFailed: 'Could not read your projects.', projectFailed: 'Could not read this project.',
@@ -64,6 +68,7 @@
       loadingHistory: 'Загружаем историю…', waiting: 'Ждём ответ…', loadingChat: 'Загружаем чат…',
       chooseChat: 'Выберите чат или начните новый.', emptyHistory: 'Чатов пока нет.',
       noChat: 'Чат не выбран', untitled: 'Без названия', current: 'Текущий чат', newChat: 'Новый разговор',
+      feedbackChat: 'Отзыв',
       connectFailed: 'Не удалось подключиться к чату.', actionFailed: 'Не удалось выполнить действие.',
       loadingProjects: 'Загружаем проекты…', noProjects: 'Проектов пока нет. Начните первый с Эльзой в чате.',
       projectsFailed: 'Не удалось прочитать проекты.', projectFailed: 'Не удалось прочитать этот проект.',
@@ -141,6 +146,8 @@
   let scrollOnShow = false;
   let chatErrorKey = '';
   let nativeError = '';
+  // «Отправить отзыв» asked for a feedback chat while another side action was still in flight.
+  let feedbackQueued = false;
 
   function post(message) {
     try {
@@ -651,6 +658,27 @@
     return true;
   }
 
+  // Feedback is written right here, in a side chat marked as feedback, not sent out to Telegram.
+  function openFeedback() {
+    if (!side || sidePending) {
+      feedbackQueued = true;
+      return;
+    }
+    feedbackQueued = false;
+    const current = side.chats.find(chat => chat.id === side.active);
+    // An empty feedback chat is already open: reuse it rather than stacking empty ones.
+    if (current?.kind === 'feedback' && renderedChat === side.active && renderedMessages.length === 0) {
+      if (!chatText.disabled && !chatText.readOnly) chatText.focus({preventScroll: true});
+      return;
+    }
+    sideAction('new', {kind: 'feedback'});
+  }
+
+  feedbackButton.addEventListener('click', () => {
+    activateTab(byId('tab-side'), false);
+    openFeedback();
+  });
+
   function renderLog(active, messages) {
     let common = 0;
     if (active === renderedChat) {
@@ -700,6 +728,9 @@
     }
     if (active !== side?.active) chatText.value = '';
     side = {active, waiting, chats};
+    const feedbackChat = message.kind === 'feedback' && Boolean(active);
+    feedbackBox.hidden = !feedbackChat;
+    feedbackIntro.hidden = !feedbackChat || messages.length > 0;
 
     scope.value = message.all === true ? 'all' : 'current';
     const emptyActive = messages.length === 0 ? active : '';
@@ -711,7 +742,8 @@
         const title = str(chat.title);
         const project = str(chat.project);
         const suffix = project && project !== title ? ` · ${project}` : '';
-        if (!title) options.push(chatOption('untitled', chat.id, suffix));
+        if (chat.kind === 'feedback') options.push(chatOption('feedbackChat', chat.id, suffix));
+        else if (!title) options.push(chatOption('untitled', chat.id, suffix));
         // Only an empty active chat is known to have this native default, not a user-authored title.
         else if (chat.id === emptyActive && title === words.ru.newChat) options.push(chatOption('newChat', chat.id, suffix));
         else options.push(new Option(title + suffix, chat.id));
@@ -727,6 +759,7 @@
     if (created && !chatText.disabled && !chatText.readOnly && !byId('side').hidden) {
       chatText.focus({preventScroll: true});
     }
+    if (feedbackQueued && !sidePending) openFeedback();
   }
 
   scope.addEventListener('change', () => sideAction('all', {all: scope.value === 'all'}));

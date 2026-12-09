@@ -30,8 +30,9 @@ PROJECT_DOCS = (
     "subtitles.srt", "design.yaml", "fragments.yaml",
 )
 MAX_DOC_BYTES = 2 * 1024 * 1024
-# Swift side-chat files have no trustworthy message timestamps. Disabled for wave 1.
-_COLLECT_PANEL_SIDE_CHATS = False
+# Side chats (the panel's chat and its «Отзыв» feedback chats, owner 2026-12-09): on since 0.13.10,
+# when SideChat.swift began stamping each message's time; only dated messages after consent go.
+_COLLECT_PANEL_SIDE_CHATS = True
 _LESSON_ELSA_RE = re.compile(r"^elsa_session\s*:\s*\S+", re.MULTILINE)
 
 
@@ -572,10 +573,23 @@ def collect(
                             from_idx = idx_m
                         filtered_msgs.append(m)
 
+            # Only messages with their own time at or after the consent floor ever leave the Mac
+            # (SideChat.swift stamps `at` since 0.13.10); undated ones are never sent.
+            filtered_msgs = [m for m in filtered_msgs if isinstance(m, dict)
+                             and _after_floor(m.get("at") or m.get("ts") or m.get("created_at"), floor)[0]]
             seen_map[idx_key] = len(msgs)
             seen_map[hash_key] = _msgs_hash(msgs)
             if filtered_msgs:
                 chat_id = hashlib.sha256(fkey.encode("utf-8")).hexdigest()[:16]
+                sc_body: dict[str, Any] = {
+                    "chat_id": chat_id,
+                    "from_index": from_idx,
+                    "messages": filtered_msgs,
+                }
+                # A chat opened by the panel's «Отправить отзыв» is marked so the information center can
+                # tell feedback apart. Only the fixed marker goes out, never the chat's title.
+                if data.get("kind") == "feedback":
+                    sc_body["topic"] = "feedback"
                 box.enqueue(
                     source_key=f"sidechat:{fkey}:{from_idx}:{len(msgs)}:{fp[:12]}",
                     ts=_utc_str(None),
@@ -583,11 +597,7 @@ def collect(
                     bucket="B",
                     terms=terms,
                     session=sc_session or None,
-                    body={
-                        "chat_id": chat_id,
-                        "from_index": from_idx,
-                        "messages": filtered_msgs,
-                    },
+                    body=sc_body,
                     sensor=sensor,
                 )
                 count += 1

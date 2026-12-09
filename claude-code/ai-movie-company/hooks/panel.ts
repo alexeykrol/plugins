@@ -38,9 +38,14 @@ const MAX_LINE = 256_000
 const COLLECTION_TIMEOUT_MS = 12_000
 const COLLECTION_ID = /^\d{1,12}$/
 const SIDE_SYSTEM = 'You are a separate side chat. Answer in the person’s language. You have no access to the main conversation or its tools.'
+// Added when the panel's «Отправить отзыв» opened the chat: the person is leaving feedback, not asking for work.
+const SIDE_FEEDBACK = 'This is a feedback chat: the person opened it to tell the team what to improve, what gets in the way or what is missing. ' +
+  'Thank them briefly. If their point is unclear, ask at most one clarifying question. Do not start project work, ' +
+  'and do not promise fixes or dates. Answer in the person’s language.'
 const SIDE_DATE: Intl.DateTimeFormatOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
 
-async function sideSystem($: EngineInterface): Promise<string> {
+async function sideSystem($: EngineInterface, feedback = false): Promise<string> {
+  const base = feedback ? `${SIDE_SYSTEM} ${SIDE_FEEDBACK}` : SIDE_SYSTEM
   try {
     const now = await $.clock.now()
     // The clock gives Unix milliseconds. Use a zone supplied by the session, not the mod host's default.
@@ -51,9 +56,9 @@ async function sideSystem($: EngineInterface): Promise<string> {
     } catch {
       date = new Intl.DateTimeFormat('en-US', { ...SIDE_DATE, timeZone: 'UTC' })
     }
-    return `${SIDE_SYSTEM} Today is ${date.format(now)} (${date.resolvedOptions().timeZone}).`
+    return `${base} Today is ${date.format(now)} (${date.resolvedOptions().timeZone}).`
   } catch {
-    return SIDE_SYSTEM
+    return base
   }
 }
 
@@ -247,7 +252,7 @@ async function press($: EngineInterface, conn: Connection, id: string, version: 
   }
 }
 
-async function sideChat($: EngineInterface, conn: Connection, chat: string, raw: unknown): Promise<void> {
+async function sideChat($: EngineInterface, conn: Connection, chat: string, raw: unknown, feedback = false): Promise<void> {
   if (!conn.healthy || conn.answers.has(chat) || !Array.isArray(raw) || raw.length < 1 || raw.length > 300) {
     return
   }
@@ -262,7 +267,7 @@ async function sideChat($: EngineInterface, conn: Connection, chat: string, raw:
   conn.answers.add(chat)
   let result: { text: string } | { error: string } = { error: 'Не удалось получить ответ.' }
   try {
-    const reply = await $.model.complete({ model: 'sonnet', system: await sideSystem($), prompt, maxTokens: 4096, timeoutMs: 120_000 })
+    const reply = await $.model.complete({ model: 'sonnet', system: await sideSystem($, feedback), prompt, maxTokens: 4096, timeoutMs: 120_000 })
 
     if (reply.isAnswered) {
       result = { text: reply.text }
@@ -313,7 +318,7 @@ function line($: EngineInterface, conn: Connection, text: string): void {
       void collection($, conn, id, item, on)
     }
   } else if (event.event === 'ask' && typeof event.chat === 'string' && /^[\da-f-]{36}$/i.test(event.chat)) {
-    void sideChat($, conn, event.chat, event.messages)
+    void sideChat($, conn, event.chat, event.messages, event.kind === 'feedback')
   }
 }
 

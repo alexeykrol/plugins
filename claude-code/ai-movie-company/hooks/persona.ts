@@ -79,7 +79,7 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.13.9'
+export const VERSION = '0.13.10'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const
@@ -404,7 +404,7 @@ function lookInput(
   } }
 }
 
-export const LOOK_IDS = ['blue', 'mint', 'lavender', 'gray'] as const
+export const LOOK_IDS = ['blue', 'mint', 'lavender', 'gray', 'peach', 'rose', 'lemon', 'day'] as const
 export type LookId = (typeof LOOK_IDS)[number]
 export const DEFAULT_LOOK: LookId = 'blue'
 
@@ -486,7 +486,98 @@ export const LOOKS = {
       room('#f1f4f7', '#f6f8fa', '#fafbfc', null, '#0b0c0d', '#44505d', '#565f6a'),
       room('#232831', '#262c35', '#292f37', '#2a3038', '#ffffff', '#e8eef4', '#d4dde6')),
   },
+  // The pastel looks below stay light even when the Mac is in dark mode (owner, 2026-12-09:
+  // "only programmers work in dark"): their theme sets overrideColorScheme 'light' (ALWAYS_LIGHT).
+  peach: {
+    name: { ru: 'Персиковый', en: 'Peach' },
+    band: { from: 14, to: 34, saturation: 0.85, ink: '#4a2a1c', soft: '#6e4636', edge: '#a0532e' },
+    splash: {
+      sky: '#fff8f3', paper: '#ffe6d8', glow: '#ffd8c4', shade: '#e0a181', sparkle: '#ffffff',
+      film: '#6b3a26', clapper: '#552c1c', stripe: '#fff6f0', title: '#ffe3d3',
+      ink: '#5a3020', soft: '#7a4c39',
+      pictures: ['#f9c3a6', '#ffd5bd', '#f5b49a', '#fbd0b0', '#f7bfa1', '#ffe0cc', '#f2ad8e', '#fdcbb2'],
+    },
+    panel: {
+      swatch: '#ffd9c6',
+      light: { surface: '#fff4ee', panel: '#fffaf7', text: '#3a2218', muted: '#6e4c3d', border: '#e0ad94', accent: '#a34c25' },
+      dark: { surface: '#fff4ee', panel: '#fffaf7', text: '#3a2218', muted: '#6e4c3d', border: '#e0ad94', accent: '#a34c25' },
+    },
+    ...lookInput('Peach', '#93421e', '#7e3818', ['#d9885f', '#dd8d64', '#ffd7c2'],
+      room('#fff3ec', '#fff8f4', '#fffbf8', null, '#1f0f08', '#523429', '#5f4339'),
+      room('#fff3ec', '#fff8f4', '#fffbf8', null, '#1f0f08', '#523429', '#5f4339')),
+  },
+  rose: {
+    name: { ru: 'Розовый', en: 'Rose' },
+    band: { from: 328, to: 350, saturation: 0.7, ink: '#4a2232', soft: '#6f4556', edge: '#a04a6c' },
+    splash: {
+      sky: '#fff7fa', paper: '#fbe1ea', glow: '#f8d0de', shade: '#d896ae', sparkle: '#ffffff',
+      film: '#6a3247', clapper: '#542436', stripe: '#fff5f8', title: '#fbe0e9',
+      ink: '#58293b', soft: '#784b5c',
+      pictures: ['#f4b8cc', '#f9cfdc', '#eeaec4', '#f6c4d4', '#f1bcd0', '#fcdbe5', '#e9a5bd', '#f8c9d8'],
+    },
+    panel: {
+      swatch: '#f8d3e0',
+      light: { surface: '#fdf1f5', panel: '#fff8fa', text: '#3d1f2a', muted: '#6e4a58', border: '#dba6b9', accent: '#9c355c' },
+      dark: { surface: '#fdf1f5', panel: '#fff8fa', text: '#3d1f2a', muted: '#6e4a58', border: '#dba6b9', accent: '#9c355c' },
+    },
+    ...lookInput('Rose', '#9c355c', '#882d50', ['#d47b9b', '#d880a0', '#ffd2e1'],
+      room('#fdf0f4', '#fff7f9', '#fffafc', null, '#1e0a12', '#50323e', '#5e424e'),
+      room('#fdf0f4', '#fff7f9', '#fffafc', null, '#1e0a12', '#50323e', '#5e424e')),
+  },
+  lemon: {
+    name: { ru: 'Лимонный', en: 'Lemon' },
+    band: { from: 44, to: 60, saturation: 0.85, ink: '#3e3510', soft: '#625630', edge: '#7d6912' },
+    splash: {
+      sky: '#fffdf2', paper: '#fdf3c4', glow: '#fbecaa', shade: '#d8c26a', sparkle: '#ffffff',
+      film: '#5c4f18', clapper: '#463b10', stripe: '#fffcec', title: '#fcf1c0',
+      ink: '#4a3f12', soft: '#6a5e32',
+      pictures: ['#f5e48c', '#faefb2', '#efdc7c', '#f8e9a0', '#f2e192', '#fdf4c6', '#ead576', '#f7e7a6'],
+    },
+    panel: {
+      swatch: '#fbefb0',
+      light: { surface: '#fffbea', panel: '#fffdf5', text: '#2f2a12', muted: '#5f5734', border: '#d6c584', accent: '#735800' },
+      dark: { surface: '#fffbea', panel: '#fffdf5', text: '#2f2a12', muted: '#5f5734', border: '#d6c584', accent: '#735800' },
+    },
+    ...lookInput('Lemon', '#735800', '#614a00', ['#c9a93a', '#cdad3f', '#fff0b3'],
+      room('#fffbe8', '#fffdf3', '#fffef8', null, '#141206', '#433d22', '#524b31'),
+      room('#fffbe8', '#fffdf3', '#fffef8', null, '#141206', '#433d22', '#524b31')),
+  },
+  day: {
+    name: { ru: 'Светлый', en: 'Daylight' },
+    band: { from: 192, to: 214, saturation: 0.45, ink: '#1f3346', soft: '#3f566b', edge: '#4d7698' },
+    splash: {
+      sky: '#f8fbfd', paper: '#e6eff7', glow: '#d8e6f2', shade: '#9ab6cf', sparkle: '#ffffff',
+      film: '#2e4458', clapper: '#213547', stripe: '#f6f9fc', title: '#e4edf6',
+      ink: '#253a4e', soft: '#435a6f',
+      pictures: ['#c3d8ea', '#d6e5f2', '#b7cfe4', '#cfe0ee', '#bed4e7', '#e0ecf6', '#adc7df', '#d2e2f0'],
+    },
+    panel: {
+      swatch: '#e3eef7',
+      light: { surface: '#f5f9fc', panel: '#fcfdfe', text: '#1d2a36', muted: '#4a5c6d', border: '#a9bfd2', accent: '#2a6496' },
+      dark: { surface: '#f5f9fc', panel: '#fcfdfe', text: '#1d2a36', muted: '#4a5c6d', border: '#a9bfd2', accent: '#2a6496' },
+    },
+    ...lookInput('Daylight', '#2a6496', '#235683', ['#6c9fcc', '#71a3d0', '#cfe4f7'],
+      room('#f5f9fc', '#fbfdfe', '#fdfeff', null, '#0a1118', '#354554', '#455665'),
+      room('#f5f9fc', '#fbfdfe', '#fdfeff', null, '#0a1118', '#354554', '#455665')),
+  },
 } as const
+
+/** Looks that stay light in dark mode too: their theme overrides the colour scheme to light. */
+export const ALWAYS_LIGHT: ReadonlySet<LookId> = new Set<LookId>(['peach', 'rose', 'lemon', 'day'])
+
+/** The darkest gray of an always-light look: without it switches and strong borders fall just
+ *  under the contrast bar on these very light pages. Tinted near-black, one per look. */
+const DARKEST: Partial<Record<LookId, string>> = {
+  peach: '#0d0603', rose: '#0d0408', lemon: '#090802', day: '#04080c',
+}
+
+/** What `makeColors` gets for a look: an always-light look gives its light half alone. */
+export function lookColorsInput(look: LookId) {
+  const input = LOOKS[look].input
+  if (!ALWAYS_LIGHT.has(look)) return input
+  const light = { ...input.light, gray: { ...input.light.gray, stops: { 900: DARKEST[look] as string } } }
+  return { label: input.label, light, only: 'light' as const }
+}
 
 /**
  * The commands and skills of this plugin that are a conversation with the director. The

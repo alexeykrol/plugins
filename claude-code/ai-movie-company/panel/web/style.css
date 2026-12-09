@@ -59,6 +59,42 @@
   --accent: #4b5966;
 }
 
+:root[data-look="peach"] {
+  --surface: #fff4ee;
+  --panel: #fffaf7;
+  --text: #3a2218;
+  --muted: #6e4c3d;
+  --border: #e0ad94;
+  --accent: #a34c25;
+}
+
+:root[data-look="rose"] {
+  --surface: #fdf1f5;
+  --panel: #fff8fa;
+  --text: #3d1f2a;
+  --muted: #6e4a58;
+  --border: #dba6b9;
+  --accent: #9c355c;
+}
+
+:root[data-look="lemon"] {
+  --surface: #fffbea;
+  --panel: #fffdf5;
+  --text: #2f2a12;
+  --muted: #5f5734;
+  --border: #d6c584;
+  --accent: #735800;
+}
+
+:root[data-look="day"] {
+  --surface: #f5f9fc;
+  --panel: #fcfdfe;
+  --text: #1d2a36;
+  --muted: #4a5c6d;
+  --border: #a9bfd2;
+  --accent: #2a6496;
+}
+
 @media (prefers-color-scheme: dark) {
   :root, :root[data-look="blue"] {
     --surface: #293f57;
@@ -95,12 +131,52 @@
     --border: #8493a2;
     --accent: #cdd7df;
   }
+
+  :root[data-look="peach"] {
+    --surface: #fff4ee;
+    --panel: #fffaf7;
+    --text: #3a2218;
+    --muted: #6e4c3d;
+    --border: #e0ad94;
+    --accent: #a34c25;
+  }
+
+  :root[data-look="rose"] {
+    --surface: #fdf1f5;
+    --panel: #fff8fa;
+    --text: #3d1f2a;
+    --muted: #6e4a58;
+    --border: #dba6b9;
+    --accent: #9c355c;
+  }
+
+  :root[data-look="lemon"] {
+    --surface: #fffbea;
+    --panel: #fffdf5;
+    --text: #2f2a12;
+    --muted: #5f5734;
+    --border: #d6c584;
+    --accent: #735800;
+  }
+
+  :root[data-look="day"] {
+    --surface: #f5f9fc;
+    --panel: #fcfdfe;
+    --text: #1d2a36;
+    --muted: #4a5c6d;
+    --border: #a9bfd2;
+    --accent: #2a6496;
+  }
 }
 
 .look-option[data-look="blue"] { --swatch: #c6e5fc; }
 .look-option[data-look="mint"] { --swatch: #c3ecd9; }
 .look-option[data-look="lavender"] { --swatch: #e5d4fa; }
 .look-option[data-look="gray"] { --swatch: #dce1e6; }
+.look-option[data-look="peach"] { --swatch: #ffd9c6; }
+.look-option[data-look="rose"] { --swatch: #f8d3e0; }
+.look-option[data-look="lemon"] { --swatch: #fbefb0; }
+.look-option[data-look="day"] { --swatch: #e3eef7; }
 /* END LOOKS */
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -302,6 +378,30 @@ main { padding: 14px 12px 24px; }
 .chat-controls select { width: 100%; padding-inline: 5px; min-width: 0; }
 .chat-controls label { color: var(--muted); font-size: 0.86rem; }
 #chat-scope { grid-column: 2 / -1; }
+
+.chat-feedback { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 8px; }
+.chat-feedback[hidden] { display: none; }
+.chat-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.chat-feedback-intro { flex-basis: 100%; font-size: 0.9rem; overflow-wrap: anywhere; }
+.link-button, .link-button:enabled:hover {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 400;
+  text-decoration: underline;
+}
 
 #chat-log {
   min-height: 0;

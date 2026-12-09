@@ -138,6 +138,8 @@ import {
   updateReadyText,
   VERSION,
   WELCOME_BACK,
+  ALWAYS_LIGHT,
+  lookColorsInput,
 } from './persona'
 import type { BuildInfo, Ink, LookId } from './persona'
 import { panelOpen, panelPrepare, panelRefresh } from './panel'
@@ -183,8 +185,12 @@ const MAX_SEEN = 2000
 const MAX_LABEL = 80
 
 // Colour the page itself, so Elsa's room is seen at a glance.
+// The pastel looks in ALWAYS_LIGHT stay light in dark mode too: one light palette, scheme forced.
 const themes = new Map<LookId, ThemeSetArgs>(LOOK_IDS.map(look => [
-  look, { colors: makeColors(LOOKS[look].input).theme, backdrop: { color: 'surface-0' } } satisfies ThemeSetArgs,
+  look, ALWAYS_LIGHT.has(look)
+    ? { colors: makeColors(lookColorsInput(look)).theme, backdrop: { color: 'surface-0' },
+        overrideColorScheme: 'light' } satisfies ThemeSetArgs
+    : { colors: makeColors(lookColorsInput(look)).theme, backdrop: { color: 'surface-0' } } satisfies ThemeSetArgs,
 ]))
 
 // This process's own notes; a hot reload starts them over, which costs at most one more
