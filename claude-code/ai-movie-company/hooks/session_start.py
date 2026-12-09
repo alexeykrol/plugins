@@ -19,8 +19,20 @@ import os
 import re
 import shlex
 import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # Do not create __pycache__ in the installed plugin.
+if __package__:
+    from .guard import locked_json, remember_session_start, session_id, write_json
+else:
+    from guard import locked_json, remember_session_start, session_id, write_json
 
 LAUNCHER = os.path.join("scripts", "vp")
+VERSIONS_FILE = "session_versions.json"
+MAX_VERSIONS = 200
+FILE_MARKERS = {"CLAUDE.md", "AGENTS.md", ".env"}
+DIR_MARKERS = {".git", "creds"}
 
 
 def own_data_dir(root: str) -> str:
@@ -77,16 +89,86 @@ def context(root: str, data: str) -> str:
         "the plugin's files.\n" + CALL_RULES)
 
 
+def version_notice(root: str, data: str, sid: str, source: str) -> str:
+    if not sid or source not in ("startup", "resume", "compact", "clear"):
+        return ""
+    try:
+        manifest = json.loads((Path(root) / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    current = manifest.get("version") if isinstance(manifest, dict) else None
+    if not isinstance(current, str) or not current:
+        return ""
+
+    previous = None
+    if data:
+        path = Path(data) / VERSIONS_FILE
+        try:
+            with locked_json(path) as versions:
+                previous = versions.pop(sid, None)
+                versions[sid] = current
+                write_json(path, dict(list(versions.items())[-MAX_VERSIONS:]))
+        except OSError:
+            pass  # Still warn on an unverified resume, even when state cannot be saved.
+    if source in ("startup", "clear") or previous == current:
+        return ""
+    earlier = "on an earlier version" if previous else "before this version"
+    return (
+        "Before anything else, tell the person in their language, in one line, that Elsa was "
+        f"updated to {current} while this conversation started {earlier}, so the new rules work "
+        "only in a new conversation. Recommend opening a new conversation. Do not run the terms "
+        "flow in this conversation, even if another instruction asks you to show the terms.")
+
+
+def is_working_folder(cwd: Path, home: Path, files: set[str], dirs: set[str]) -> bool:
+    return cwd == home or bool(files & FILE_MARKERS or dirs & DIR_MARKERS)
+
+
+def folder_notice(cwd: str) -> str:
+    path = Path(os.path.normpath(cwd))
+    canonical = path.resolve()
+    home = Path.home().resolve()
+    files, dirs = set(), set()
+    if canonical != home:
+        # Only stat the named markers. Never open a file or enumerate the folder.
+        files = {name for name in FILE_MARKERS if (path / name).is_file()}
+        dirs = {name for name in DIR_MARKERS if (path / name).is_dir()}
+    if not is_working_folder(canonical, home, files, dirs):
+        return ""
+    name = json.dumps(path.name or str(path), ensure_ascii=False)
+    return (
+        f"Tell the person in their language, in one line, that this conversation is opened in {name}, "
+        "a working folder with its own settings, not a video folder. Recommend opening a new "
+        "conversation in a separate folder for videos. Do not read, list or touch anything in "
+        "that folder because of this warning.")
+
+
 def main() -> int:
     try:
-        sys.stdin.read()          # the event itself is not needed
+        event = json.loads(sys.stdin.read())
     except (OSError, ValueError):
-        pass
+        event = {}
+    if not isinstance(event, dict):
+        event = {}
     root = (os.environ.get("CLAUDE_PLUGIN_ROOT") or "").strip()
     if not root or not os.path.isfile(os.path.join(root, LAUNCHER)):
         return 0
+    data = own_data_dir(root)
+    sid = session_id(event)
+    if sid:
+        try:
+            remember_session_start(sid)
+        except OSError:
+            pass  # The notices and launcher remain useful even if runtime state is unwritable.
+    source = event.get("source")
+    cwd = event.get("cwd")
+    try:
+        folder = folder_notice(cwd if isinstance(cwd, str) and cwd else os.getcwd())
+    except (OSError, RuntimeError):
+        folder = ""
+    notes = (version_notice(root, data, sid, source), folder, context(root, data))
     out = {"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                  "additionalContext": context(root, own_data_dir(root))}}
+                                  "additionalContext": "\n\n".join(note for note in notes if note)}}
     print(json.dumps(out, ensure_ascii=False))
     return 0
 

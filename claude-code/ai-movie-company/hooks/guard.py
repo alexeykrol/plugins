@@ -22,6 +22,7 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
   3. TERMS: installs and publishing (the installer, `vp extras install`, `vp ffmpeg install`, an
      approved install, `vp approve set`, `vp run`/`vp stage` of a job that uploads) wait for the accepted terms
      (<vp_home>/consent.json, version TERMS_VERSION; `vp consent …`).
+     `vp consent accept` also requires a show from this session after its latest SessionStart.
   4. PROTECTED state: Claude's tools may not write the guard's own files (consent, approvals,
      guard settings, mode, the user-input record) — only the plugin's engine does, behind the
      human gate. Reading them with cat/ls/grep is fine.
@@ -54,6 +55,7 @@ of hooks.json), `fail_safe` decides from the raw event with a few plain, linear 
     verbs, npx/uvx/…, `claude plugin install|marketplace add`, `claude mcp add`, a download piped
     into a shell or interpreter, `installer -pkg`) -> deny, with a plain reason and the way out;
   - a Bash command or a Write/Edit that names the guard's protected files -> deny;
+  - a recognizable `vp consent accept` -> deny rather than skip the session check;
   - anything else (ls, git, ffprobe, the plugin's own engine, editing a script …) -> no opinion,
     so a guard bug never blocks normal work.
   The guard's off switch is honoured on this path too: with AIMC_GUARD=off (or `vp guard off`)
@@ -68,6 +70,7 @@ Contract: standard library only, fast, exit 0 on every path.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -75,6 +78,7 @@ import re
 import signal
 import sys
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -84,6 +88,7 @@ INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")
 APPROVAL_TTL_S = 30 * 60
+CONSENT_SHOW_TTL = timedelta(minutes=30)
 MAX_PENDING = 20
 MAX_SESSIONS = 50
 INTERNAL_DEADLINE_S = 4.0                 # < the 10 s hook timeout in hooks.json
@@ -207,6 +212,52 @@ def write_json(path: Path, data: dict) -> None:
         except OSError:
             pass
         raise
+
+
+@contextmanager
+def locked_json(path: Path):
+    """Serialize hook updates without locking the inode that write_json replaces."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(f".{path.name}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield read_json(path)
+
+
+def session_id(event: dict) -> str:
+    sid = event.get("session_id")
+    return sid if isinstance(sid, str) and sid.strip() and sid != "unknown" else ""
+
+
+def session_modes_path() -> Path:
+    return runtime_dir() / "session_modes.json"
+
+
+def session_records(data: dict) -> dict:
+    sessions = data.get("sessions")
+    if not isinstance(sessions, dict):
+        return {}
+    return {sid: rec for sid, rec in sessions.items() if isinstance(rec, dict)}
+
+
+def update_session(sid: str, fields: dict, *, latest: bool = False) -> None:
+    path = session_modes_path()
+    with locked_json(path) as data:
+        sessions = session_records(data)
+        rec = sessions.setdefault(sid, {})
+        rec.update(fields)
+        if len(sessions) > MAX_SESSIONS:
+            def updated(item):
+                return max(str(item[1].get(key) or "") for key in
+                           ("at", "started_at", "consent_show_requested_at"))
+            sessions = dict(sorted(sessions.items(), key=updated)[-MAX_SESSIONS:])
+        data["sessions"] = sessions
+        if latest:
+            data["latest"] = dict(fields, session_id=sid)
+        write_json(path, data)
+
+
+def remember_session_start(sid: str) -> None:
+    update_session(sid, {"started_at": iso(now())})
 
 
 def guard_on() -> bool:
@@ -1085,6 +1136,64 @@ def terms_reason(what: str) -> str:
         f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
 
 
+def consent_show_reason() -> str:
+    return ("AI Movie Company: the terms have not been shown in this session since it started. "
+            "Run `vp consent show`, copy what it prints into the chat word for word, every line, "
+            "then ask with the form (AskUserQuestion). Run `vp consent accept` only after the "
+            "person's own «Принимаю».")
+
+
+def consent_show_call(command: str, cwd: str) -> bool:
+    """Only credit a separate call whose summary is not skipped, filtered or redirected."""
+    tokens = tokenize(command)
+    while tokens and tokens[-1].operator and tokens[-1].value == ";":
+        tokens.pop()
+    if not tokens or any(token.operator for token in tokens):
+        return False
+    words = [token.value for token in tokens]
+    _, args = split_env(words)
+    return (args[1:] in (["consent", "show"], ["consent", "show", "--json"])
+            and _plain_own_call(words, cwd))
+
+
+def timestamp(value) -> datetime | None:
+    try:
+        stamp = datetime.fromisoformat(value)
+        return stamp if stamp.tzinfo is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def consent_shown_here(sid: str) -> bool:
+    if not sid:
+        return False
+    sessions = session_records(read_json(session_modes_path()))
+    rec = sessions.get(sid, {})
+    requested = timestamp(rec.get("consent_show_requested_at"))
+    started = timestamp(rec.get("started_at"))
+    at = now()
+    if requested is None or requested > at:
+        return False
+    if started is not None and requested <= started:
+        return False
+    if started is None and at - requested > CONSENT_SHOW_TTL:
+        return False
+    # PreToolUse also runs when the person cancels the Bash permission card. The engine's
+    # own stamp confirms that a fresh show actually ran, rather than reusing an older show.
+    consent = read_json(vp_home() / "consent.json")
+    shown = timestamp(consent.get("shown_at"))
+    if consent.get("shown_version") != TERMS_VERSION or shown is None or not requested <= shown <= at:
+        return False
+    # The engine's stamp is shared. Do not claim one written after another session's request.
+    for other, record in sessions.items():
+        if other == sid:
+            continue
+        other_request = timestamp(record.get("consent_show_requested_at"))
+        if other_request is not None and requested < other_request <= shown:
+            return False
+    return True
+
+
 def protected_reason() -> str:
     return ("AI Movie Company: this touches the plugin's protected safety files (terms acceptance, "
             "install approvals, guard settings, mode, the record of the person's answers). Only "
@@ -1128,7 +1237,11 @@ def pretool(event: dict) -> dict | None:
     needs = None
     if is_installer(command):
         needs = "install or update itself"
-    for args in own_vp_calls(command, cwd):
+    calls = own_vp_calls(command, cwd)
+    sid = session_id(event)
+    if any(args[:2] == ["consent", "accept"] for args in calls) and not consent_shown_here(sid):
+        return decision("deny", consent_show_reason())
+    for args in calls:
         needs = needs or vp_needs_terms(args, cwd)
     if needs and not terms_accepted():
         return decision("deny", terms_reason(needs))
@@ -1142,6 +1255,11 @@ def pretool(event: dict) -> dict | None:
                 return None                          # approved once: the normal permission flow
             sid = record_stop(command, finding, cwd)
             return decision("deny", stop_reason(sid, finding))
+    if sid and any(args[:2] == ["consent", "show"] for args in calls) and consent_show_call(command, cwd):
+        try:
+            update_session(sid, {"consent_show_requested_at": iso(now())})
+        except OSError:
+            pass  # Show can still be read. Without evidence, accept stays blocked.
     # 3. fewer questions in Elsa's workspace (opt-in)
     if own_calls_only(command, cwd) and preapproved_here(cwd):
         return decision("allow", "AI Movie Company: the plugin's own engine in Elsa's workspace "
@@ -1238,21 +1356,15 @@ def prompt(event: dict) -> dict | None:
                                                            "<cross-session-message",
                                                            "<background-agent")):
         return None
-    sid = str(event.get("session_id") or "unknown")[:200]
+    sid = session_id(event) or "unknown"
     try:
         nudge = terms_nudge(sid, text if isinstance(text, str) else "")
     except Exception:  # noqa: BLE001 - the note is optional; the mode record below still runs
         nudge = None
-    path = runtime_dir() / "session_modes.json"
-    data = read_json(path)
-    sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
     rec = {"mode": mode if isinstance(mode, str) else None, "cwd": str(event.get("cwd") or ""),
            "at": iso(now())}
-    sessions[sid] = rec
-    if len(sessions) > MAX_SESSIONS:
-        sessions = dict(sorted(sessions.items(), key=lambda kv: str(kv[1].get("at")))[-MAX_SESSIONS:])
     try:
-        write_json(path, {"latest": dict(rec, session_id=sid), "sessions": sessions})
+        update_session(sid, rec, latest=True)
     except OSError:
         pass                              # the mode record is bookkeeping; the note still goes
     return nudge
@@ -1358,6 +1470,12 @@ def fail_safe(which: str, raw: str, err: BaseException) -> dict | None:
         except Exception:
             if any(m in sample for m in PROTECTED_MARKERS):
                 return decision("deny", protected_reason())
+        if "consent" in sample and "accept" in sample:
+            try:
+                if any(args[:2] == ["consent", "accept"] for args in own_vp_calls(sample, cwd)):
+                    return decision("deny", consent_show_reason())
+            except (OSError, ValueError):
+                pass
         if install_shaped(command) and not _guard_off_quiet():
             return decision("deny", fail_safe_reason(err))
     return None

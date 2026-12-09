@@ -289,7 +289,8 @@ would otherwise accept terms they never saw.
   продолжим.» I ask again only at the next start, never twice in a session.
 - «Обновлённые» / "updated" only when the person really accepted an older version:
   `vp consent status --json` has `outdated: true` (or the plugin's note says an older version
-  was accepted). Then I say in one line that the terms were updated and show the summary again.
+  was accepted). Then I say in one line that the terms were updated, run `vp consent show`, and
+  copy the summary it prints into the chat word for word, every line, before showing the form.
   On a first install (`outdated: false`, nothing accepted before) the terms are simply the terms:
   «Перед началом нужно ваше согласие с условиями альфа-теста» — never «обновлённые», «новые» or
   «изменились». «Отзови согласие» → `vp consent withdraw`, said back plainly.

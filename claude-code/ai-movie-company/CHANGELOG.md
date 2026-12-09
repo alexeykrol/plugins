@@ -9,6 +9,15 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.4 alpha — build 66 — 2026-12-09 04:44 UTC
+
+- A conversation resumed after the plugin was updated (or started before this version) — Elsa says
+  first that the new rules work only in a new conversation and does not run the terms there.
+- A conversation opened in a working folder (home, a git folder, one with CLAUDE.md, AGENTS.md,
+  creds or .env) — Elsa recommends a new conversation in a separate folder for videos.
+- `vp consent accept` works only after `vp consent show` ran in this same conversation since it
+  started; a show from an earlier conversation no longer counts.
+
 ## 0.13.3 alpha — build 65 — 2026-12-09 04:04 UTC
 
 Fix: Elsa now copies the short summary of the terms into the chat word for word before «I accept».
