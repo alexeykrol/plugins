@@ -9,6 +9,13 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.9 alpha — build 72 — 2026-12-09 22:33 UTC
+
+- The terms form is shown again. 0.13.7–0.13.8 put the right text into it but answered the form with
+  "allow", which Claude takes as already answered: the form closed unseen with no answers. The hook now
+  answers "ask", so the person sees the rewritten form.
+- After an update Elsa says only «Я обновилась до версии …», nothing about conversations or reopening.
+
 ## 0.13.8 alpha — build 71 — 2026-12-09 21:51 UTC
 
 - After an update, a conversation that was already open no longer asks the person to start a new one,

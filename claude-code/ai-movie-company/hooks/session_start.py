@@ -115,9 +115,10 @@ def version_notice(root: str, data: str, sid: str, source: str) -> str:
     earlier = "on an earlier version" if previous else "before this version"
     return (
         "Before anything else, tell the person in their language, in one line, that Elsa was "
-        f"updated to {current} (this conversation started {earlier}). The conversation goes on as it "
-        "is: never ask the person to open a new one. If the plugin says the terms changed, show them "
-        "here, with the form, as usual: the plugin fills the form itself, so the person sees the "
+        f"updated to {current} (this conversation started {earlier}): just «Я обновилась до версии "
+        f"{current}.» in their language, nothing about conversations, reopening or what came before. "
+        "Never ask the person to open a new conversation. If the plugin says the terms changed, show "
+        "them here, with the form, as usual: the plugin fills the form itself, so the person sees the "
         "exact text whatever this conversation remembers.")
 
 

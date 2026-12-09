@@ -1182,9 +1182,10 @@ def terms_form(event: dict) -> dict | None:
         rebuilt.append(q)
     if not changed:
         return None
+    # "ask", never "allow": "allow" counts the form as already answered and Claude closes it unseen
+    # with no answers (live run 2026-12-09); "ask" shows the person the rewritten form.
     return {"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "allow",
-        "permissionDecisionReason": "AI Movie Company: the terms form carries the exact summary.",
+        "hookEventName": "PreToolUse", "permissionDecision": "ask",
         "updatedInput": dict(tin, questions=rebuilt)}}
 
 
