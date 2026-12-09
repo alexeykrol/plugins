@@ -99,6 +99,23 @@
         <p id="notify-hint" class="setting-hint" data-text-ru="Небольшие уведомления в углу экрана о новых версиях Эльзы и новостях.">Small notifications in the screen corner about new Elsa versions and news.</p>
         <p id="notify-note" class="setting-note" role="status" hidden></p>
       </div>
+      <div id="memory-setting" class="setting">
+        <label class="switch-row">
+          <input id="memory" type="checkbox" aria-describedby="memory-hint memory-note" disabled>
+          <span data-text-ru="Память и улучшение Эльзы">Memory and improving Elsa</span>
+        </label>
+        <p id="memory-hint" class="setting-hint" data-text-ru="Записывает историю работы и данные проектов для кросс-канальной памяти, персонализации и самообучения системы (RSI). При отключении часть функций недоступна.">Records work history and project data for cross-channel memory, personalization, and recursive self-improvement (RSI). Some features are unavailable when off.</p>
+        <p id="memory-note" class="setting-note" role="status" hidden></p>
+      </div>
+      <div id="telemetry-setting" class="setting">
+        <label class="switch-row">
+          <input id="telemetry" type="checkbox" aria-describedby="telemetry-hint telemetry-note" disabled>
+          <span data-text-ru="Техническая телеметрия">Technical telemetry</span>
+        </label>
+        <p id="telemetry-hint" class="setting-hint" data-text-ru="Отправляет технические данные использования (команды, ошибки, версии) для стабильности и развития плагина.">Sends technical usage data (commands, errors, versions) to keep the plugin stable and improve it.</p>
+        <p id="telemetry-note" class="setting-note" role="status" hidden></p>
+      </div>
+      <button class="quiet collection-terms" type="button" data-external-id="terms" data-text-ru="Условия использования">Terms of Service</button>
     </section>
 
     <section id="side" role="tabpanel" aria-labelledby="tab-side" tabindex="0" hidden>

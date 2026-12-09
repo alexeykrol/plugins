@@ -21,7 +21,7 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
      the sha256 of the exact command, valid 30 minutes; this hook consumes it.
   3. TERMS: installs and publishing (the installer, `vp extras install`, `vp ffmpeg install`, an
      approved install, `vp approve set`, `vp run`/`vp stage` of a job that uploads) wait for the accepted terms
-     (<vp_home>/consent.json, version TERMS_VERSION; `vp consent …`).
+     (<vp_home>/consent.json, current terms and disclosure; `vp consent …`).
      `vp consent accept` also requires a show from this session after its latest SessionStart.
   4. PROTECTED state: Claude's tools may not write the guard's own files (consent, approvals,
      guard settings, mode, the user-input record) — only the plugin's engine does, behind the
@@ -37,10 +37,10 @@ prompt — remembers the session's permission mode (hook input `permission_mode`
   <runtime>/session_modes.json, so `vp mode status` can say whether this session asks before
   every command. Never stores what the person wrote.
   It also brings the terms into any of Elsa's sessions: when the current terms are not accepted
-  (an older version was, or none was and the person did not withdraw), the first prompt of an
+  (the record is outdated, or none was and the person did not withdraw), the first prompt of an
   Elsa session gets additional context for Claude (UserPromptSubmit hookSpecificOutput
   .additionalContext): show the terms now (`vp consent show`, summary, the form). Once per
-  session and terms version (<runtime>/terms_nudged.json). Not on `/ai-movie-company:start`,
+  session and disclosure revision (<runtime>/terms_nudged.json). Not on `/ai-movie-company:start`,
   whose own flow shows them. A session is Elsa's when it is in <home>/journal/elsa-sessions.json
   or the prompt calls her (same rule as hooks/journal_prompt.py).
 
@@ -83,7 +83,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with vp.consent.TERMS_VERSION (a test checks)
+TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with vp.safety (a test checks)
+TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r3"
 INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")
@@ -266,9 +267,13 @@ def guard_on() -> bool:
     return read_json(guard_dir() / "settings.json").get("enabled", True) is not False
 
 
+def _current_consent(c: dict) -> bool:
+    return (c.get("version") == TERMS_VERSION and c.get("disclosure") == TERMS_DISCLOSURE_VERSION
+            and bool(c.get("accepted_at")))
+
+
 def terms_accepted() -> bool:
-    c = read_json(vp_home() / "consent.json")
-    return c.get("version") == TERMS_VERSION and bool(c.get("accepted_at"))
+    return _current_consent(read_json(vp_home() / "consent.json"))
 
 
 def command_sha(command: str) -> str:
@@ -1128,17 +1133,24 @@ def stop_reason(sid: str, finding: Finding) -> str:
         f"off yourself.")
 
 
+COPY_CONSENT_SUMMARY = (
+    "copy the summary `vp consent show` prints into the chat word for word, every line, in the "
+    "person's language, as text of your reply (never paraphrase or shorten it)"
+)
+
+
 def terms_reason(what: str) -> str:
     return (
         f"AI Movie Company: the person has not accepted the plugin's terms yet, so it cannot "
-        f"{what}. Nothing was run. Run `vp consent show`, then " + 'copy the summary `vp consent show` prints into the chat WORD FOR WORD, every line, as text of your reply (never in your own words, never shortened: it says what is sent and how to turn it off)' + " (its output is folded away), then the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
+        f"{what}. Nothing was run. Run `vp consent show`, then {COPY_CONSENT_SUMMARY} "
+        f"(its output is folded away), then the buttons «Принимаю» / «Прочитать полностью» / «Не сейчас» "
         f"(AskUserQuestion); only after their own «Принимаю» run `vp consent accept`, then retry. "
         f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
 
 
 def consent_show_reason() -> str:
     return ("AI Movie Company: the terms have not been shown in this session since it started. "
-            "Run `vp consent show`, copy what it prints into the chat word for word, every line, "
+            f"Run `vp consent show`, {COPY_CONSENT_SUMMARY}, "
             "then ask with the form (AskUserQuestion). Run `vp consent accept` only after the "
             "person's own «Принимаю».")
 
@@ -1182,7 +1194,9 @@ def consent_shown_here(sid: str) -> bool:
     # own stamp confirms that a fresh show actually ran, rather than reusing an older show.
     consent = read_json(vp_home() / "consent.json")
     shown = timestamp(consent.get("shown_at"))
-    if consent.get("shown_version") != TERMS_VERSION or shown is None or not requested <= shown <= at:
+    if (consent.get("shown_version") != TERMS_VERSION
+            or consent.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION
+            or shown is None or not requested <= shown <= at):
         return False
     # The engine's stamp is shared. Do not claim one written after another session's request.
     for other, record in sessions.items():
@@ -1301,10 +1315,10 @@ def is_elsa_session(sid: str, text: str) -> bool:
 
 
 def terms_need_showing() -> str | None:
-    """"outdated" (an older version was accepted), "new" (never accepted), or None (accepted,
+    """"outdated" (older terms or disclosure), "new" (never accepted), or None (accepted,
     or the person withdrew on purpose: then Elsa does not bring it up by herself)."""
     c = read_json(vp_home() / "consent.json")
-    if c.get("version") == TERMS_VERSION and c.get("accepted_at"):
+    if _current_consent(c):
         return None
     if c.get("version"):
         return "outdated"
@@ -1312,15 +1326,16 @@ def terms_need_showing() -> str | None:
 
 
 def terms_note(why: str) -> str:
-    what = (f"The plugin's terms changed (new version {TERMS_VERSION}); the person accepted an "
-            f"older version" if why == "outdated" else
+    what = (f"The plugin's terms changed (current version {TERMS_VERSION}); the person accepted an "
+            f"older version or saw an older consent summary" if why == "outdated" else
             f"The person has not accepted the plugin's terms (version {TERMS_VERSION}) yet")
     say = ("that the terms were updated" if why == "outdated" else
            "that their yes to the terms is needed before starting; never call the terms updated or new")
     return (
         f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
         f"installs and publishing stay closed. Before anything else in this reply, in Elsa's voice "
-        f"and the person's language: say in one line {say}, run `vp consent show`, " + 'copy the summary `vp consent show` prints into the chat WORD FOR WORD, every line, as text of your reply (never in your own words, never shortened: it says what is sent and how to turn it off)' + " (the command's "
+        f"and the person's language: say in one line {say}, run `vp consent show`, "
+        f"{COPY_CONSENT_SUMMARY} (the command's "
         f"output is folded away, the person does not see it) and then "
         f"ask with one form: «Принимаю» / «Прочитать полностью» / «Не сейчас» (English: I accept / "
         f"Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
@@ -1337,9 +1352,9 @@ def terms_nudge(sid: str, text: str) -> dict | None:
     path = runtime_dir() / NUDGE_FILE
     data = read_json(path)
     sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
-    if sessions.get(sid) == TERMS_VERSION:
+    if sessions.get(sid) == TERMS_DISCLOSURE_VERSION:
         return None
-    sessions[sid] = TERMS_VERSION
+    sessions[sid] = TERMS_DISCLOSURE_VERSION
     if len(sessions) > MAX_SESSIONS:
         sessions = dict(list(sessions.items())[-MAX_SESSIONS:])
     write_json(path, {"sessions": sessions})

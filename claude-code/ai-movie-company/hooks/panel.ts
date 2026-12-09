@@ -35,6 +35,8 @@ export type ProjectView = {
 const UNAVAILABLE = 'Панель недоступна. Продолжайте в чате.'
 const SOCKET = /^\/tmp\/amc-panel\.[a-zA-Z0-9]+\/panel\.sock$/
 const MAX_LINE = 256_000
+const COLLECTION_TIMEOUT_MS = 12_000
+const COLLECTION_ID = /^\d{1,12}$/
 const SIDE_SYSTEM = 'You are a separate side chat. Answer in the person’s language. You have no access to the main conversation or its tools.'
 const SIDE_DATE: Intl.DateTimeFormatOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
 
@@ -70,10 +72,68 @@ type Connection = {
   answers: Set<string>
   projects?: ProjectsFeed
   notify?: NotifyFeed
+  settingsPython: () => Promise<string | undefined>
+  collectionBusy?: boolean
+  collectionRead?: string
 }
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+}
+
+function collectionStatus(value: unknown): { enabled: boolean; active: boolean } {
+  const { enabled, active } = record(value)
+  if (typeof enabled !== 'boolean' || typeof active !== 'boolean') {
+    throw new Error('Invalid collection status')
+  }
+  return { enabled, active }
+}
+
+async function collection($: EngineInterface, conn: Connection, id: string, item?: 'memory' | 'telemetry', on?: boolean) {
+  conn.collectionBusy = true
+  try {
+    let result: object = { code: 'unreadable' }
+    const python = await conn.settingsPython().catch(() => undefined)
+    if (!python) {
+      result = { code: 'engine' }
+    } else {
+      const run = (args: readonly string[]) => $.process.run(
+        ['/usr/bin/env', `PYTHONPATH=${$.plugin.root}/src`, python, '-B', '-m', 'vp', ...args],
+        { timeoutMs: COLLECTION_TIMEOUT_MS })
+      let wrote = true
+      if (item !== undefined && typeof on === 'boolean') {
+        try {
+          const answer = await run([item === 'memory' ? 'base' : 'telemetry', on ? 'on' : 'off'])
+          wrote = answer.exitCode === 0
+        } catch {
+          wrote = false
+        }
+      }
+      try {
+        const answer = await run(['settings', 'show', '--json'])
+        if (answer.exitCode === 0 && !answer.isStdoutTruncated) {
+          const raw = record(JSON.parse(answer.stdout))
+          // Only boolean state crosses the bridge. The page never receives engine text or a URL.
+          const state = { memory: collectionStatus(raw.memory), telemetry: collectionStatus(raw.telemetry) }
+          const code = !wrote ? 'failed' : item !== undefined && state[item].enabled !== on ? 'unchanged' : 'ready'
+          result = { state, code }
+        }
+      } catch {
+        // A failed read leaves both settings unknown, including after a write.
+      }
+    }
+    if (active === conn && conn.healthy) {
+      // The CLI is done. The next click can arrive before the socket acknowledges this reply.
+      void post($, conn, { op: 'collection', id, ...result })
+    }
+  } finally {
+    conn.collectionBusy = false
+    const queued = conn.collectionRead
+    conn.collectionRead = undefined
+    if (queued && active === conn && conn.healthy) {
+      void collection($, conn, queued)
+    }
+  }
 }
 
 let active: Connection | undefined
@@ -242,6 +302,16 @@ function line($: EngineInterface, conn: Connection, text: string): void {
     conn.projects?.event(event)
   } else if (event.event === 'notify' && active === conn && conn.healthy) {
     conn.notify?.event(event)
+  } else if (event.event === 'collection' && active === conn && conn.healthy &&
+      typeof event.id === 'string' && COLLECTION_ID.test(event.id)) {
+    const { id, item, on } = event
+    const fields = Object.keys(event).length
+    if (fields === 2) {
+      if (conn.collectionBusy) conn.collectionRead = id
+      else void collection($, conn, id)
+    } else if (fields === 4 && !conn.collectionBusy && (item === 'memory' || item === 'telemetry') && typeof on === 'boolean') {
+      void collection($, conn, id, item, on)
+    }
   } else if (event.event === 'ask' && typeof event.chat === 'string' && /^[\da-f-]{36}$/i.test(event.chat)) {
     void sideChat($, conn, event.chat, event.messages)
   }
@@ -331,7 +401,7 @@ async function focus($: EngineInterface, conn: Connection): Promise<void> {
 }
 
 export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>, chooseLook: Connection['chooseLook'],
-  projects: ProjectsHost, notify: NotifyHost, explicit = false): void {
+  projects: ProjectsHost, notify: NotifyHost, settingsPython: Connection['settingsPython'], explicit = false): void {
   if (active !== undefined) {
     if (explicit) {
       if (active.socket === undefined) {
@@ -347,7 +417,8 @@ export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>
     return
   }
   const conn: Connection = {
-    viewOf, chooseLook, healthy: false, sending: false, dirty: false, focusing: false, focusOnReady: explicit, answers: new Set(),
+    viewOf, chooseLook, settingsPython, healthy: false, sending: false, dirty: false, focusing: false,
+    focusOnReady: explicit, answers: new Set(),
   }
 
   conn.projects = projectsFeed($, body => post($, conn, body), projects)

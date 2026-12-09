@@ -56,6 +56,9 @@
       n_failed: 'Could not change notifications. Try again.',
       n_engine: 'Will be available once Elsa is set up on this Mac.',
       n_unreadable: 'Could not check notifications.',
+      c_checking: 'Checking…', c_saving: 'Saving…', c_inactive: 'On in Settings, but not active.',
+      c_failed: 'Could not save this setting. Try again.', c_unchanged: 'The switch’s setting did not change.',
+      c_unreadable: 'Could not check these settings. Reopen Settings to try again.',
     },
     ru: {
       loadingHistory: 'Загружаем историю…', waiting: 'Ждём ответ…', loadingChat: 'Загружаем чат…',
@@ -95,6 +98,9 @@
       n_failed: 'Не удалось изменить уведомления. Попробуйте ещё раз.',
       n_engine: 'Станет доступно, когда Эльза будет установлена на этом Mac.',
       n_unreadable: 'Не удалось проверить уведомления.',
+      c_checking: 'Проверяем…', c_saving: 'Сохраняем…', c_inactive: 'Включено в настройках, но пока не действует.',
+      c_failed: 'Не удалось сохранить настройку. Попробуйте ещё раз.', c_unchanged: 'Положение переключателя не изменилось.',
+      c_unreadable: 'Не удалось проверить настройки. Откройте вкладку «Настройки» ещё раз.',
     },
   };
   // The existing native bridge sends display strings rather than error codes.
@@ -197,6 +203,7 @@
     syncSideControls();
     renderProjects();
     renderNotify();
+    renderCollection();
   }
 
   // ---- Settings: macOS notifications. The mod answers with a fixed code; the words are ours.
@@ -255,6 +262,84 @@
     askNotify(wanted);
   });
   renderNotify();
+
+  // ---- Settings: the engine reports the preference and whether it is actually active.
+  const collectionItems = ['memory', 'telemetry'];
+  const collectionWait = 30_000;
+  let collectionState = null;
+  let collectionPending = null;
+  let collectionCode = 'checking';
+  let collectionItem = '';
+  let collectionOffline = false;
+  let collectionId = 0;
+  let collectionTimer = 0;
+
+  function renderCollection() {
+    for (const item of collectionItems) {
+      const box = byId(item);
+      const note = byId(item + '-note');
+      const state = collectionState?.[item];
+      box.checked = state?.enabled === true;
+      box.indeterminate = !state;
+      box.disabled = Boolean(collectionPending) || collectionOffline || !state;
+      let code = '';
+      if (collectionPending) {
+        if (collectionPending.item === item) code = 'c_saving';
+        else if (!collectionPending.item && item === 'memory') code = 'c_checking';
+      } else if (item === 'memory' && collectionOffline) code = 'n_offline';
+      else if (item === 'memory' && collectionCode === 'engine') code = 'n_engine';
+      else if (item === 'memory' && collectionCode === 'unreadable') code = 'c_unreadable';
+      else if (item === collectionItem && (collectionCode === 'failed' || collectionCode === 'unchanged')) {
+        code = 'c_' + collectionCode;
+      }
+      const inactive = state?.enabled === true && !state.active && !collectionOffline;
+      const text = [code ? t(code) : '', inactive && !collectionPending ? t('c_inactive') : ''].filter(Boolean).join(' ');
+      showText(note, text);
+      note.dataset.tone = !text ? '' : collectionPending ? 'busy' : 'problem';
+    }
+  }
+
+  function askCollection(item = '', on) {
+    if (collectionPending || collectionOffline) return;
+    const id = String(++collectionId);
+    collectionPending = {id, item};
+    collectionItem = item;
+    function unavailable() {
+      collectionPending = null;
+      collectionState = null;
+      collectionCode = 'unreadable';
+      renderCollection();
+    }
+    if (!post({op: 'collection', id, ...(item ? {item, on} : {})})) {
+      unavailable();
+      return;
+    }
+    clearTimeout(collectionTimer);
+    collectionTimer = setTimeout(unavailable, collectionWait);
+    renderCollection();
+  }
+
+  function receiveCollection(message) {
+    if (!collectionPending || collectionOffline || message.id !== collectionPending.id) return;
+    const state = message.state;
+    const valid = collectionItems.every(item => typeof state?.[item]?.enabled === 'boolean' &&
+      typeof state[item].active === 'boolean');
+    collectionState = valid ? state : null;
+    collectionCode = valid ? ['failed', 'unchanged'].includes(message.code) ? message.code : 'ready'
+      : message.code === 'engine' ? 'engine' : 'unreadable';
+    collectionPending = null;
+    clearTimeout(collectionTimer);
+    renderCollection();
+  }
+
+  for (const item of collectionItems) {
+    const box = byId(item);
+    box.addEventListener('change', () => {
+      if (collectionPending || collectionOffline || !collectionState?.[item]) { renderCollection(); return; }
+      askCollection(item, box.checked);
+    });
+  }
+  renderCollection();
 
   // ---- Projects: the engine's state, read only. Every text goes in through textContent.
   const PROJECT_WAIT_MS = 25_000;
@@ -481,7 +566,10 @@
     document.body.classList.toggle('side-open', tab.id === 'tab-side');
     if (focus) tab.focus();
     syncProjectsWatch();
-    if (tab.id === 'tab-settings') askNotify();
+    if (tab.id === 'tab-settings') {
+      askCollection();
+      askNotify();
+    }
     if (tab.id === 'tab-side') {
       fitComposer();
       if (scrollOnShow) {
@@ -663,6 +751,11 @@
     if (message.op === 'state') {
       setLanguage(message.lang);
       setLook(message.look, message.lookControls === true);
+      if (collectionOffline) {
+        collectionOffline = false;
+        if (!byId('settings').hidden) askCollection();
+        else renderCollection();
+      }
       if (notifyOffline) {
         notifyOffline = false;
         renderNotify();
@@ -678,10 +771,16 @@
       setLook();
       notifyOffline = true;
       renderNotify();
+      collectionOffline = true;
+      collectionPending = null;
+      collectionState = null;
+      clearTimeout(collectionTimer);
+      renderCollection();
       projectsOffline = true;
       renderProjects();
     } else if (message.op === 'projects') receiveProjects(message);
     else if (message.op === 'notify') receiveNotify(message);
+    else if (message.op === 'collection') receiveCollection(message);
     else if (message.op === 'preferences' && typeof message.alwaysOnTop === 'boolean') setPinned(message.alwaysOnTop);
     else if (message.op === 'side') renderSide(message);
   };

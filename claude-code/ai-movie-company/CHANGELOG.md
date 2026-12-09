@@ -9,6 +9,16 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.5 alpha — build 67 — 2026-12-09 07:11 UTC
+
+- The consent screen is shorter: a closed alpha "as is", two switches (memory and improving Elsa;
+  technical telemetry) and one line with the Terms link. The Terms and the Privacy Policy are rewritten
+  in the owner's wording. The panel's two switches carry the same captions, and its Terms link opens the
+  Russian text in Russian.
+- Disclosure revision `2026-12-08-alpha4-r3`: an earlier acceptance does not count, the screen is shown again.
+- `vp settings show` prints both switches and their state; `vp base show` and `vp telemetry show` still
+  print exactly what would be sent.
+
 ## 0.13.4 alpha — build 66 — 2026-12-09 04:44 UTC
 
 - A conversation resumed after the plugin was updated (or started before this version) — Elsa says

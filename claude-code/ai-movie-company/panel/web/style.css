@@ -287,6 +287,7 @@ main { padding: 14px 12px 24px; }
 .setting-hint { margin-top: 4px; padding-left: 26px; color: var(--text); font-size: 0.9rem; }
 .setting-note { margin-top: 6px; padding-left: 26px; color: var(--text); font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .setting-note[data-tone="problem"] { font-weight: 700; }
+.collection-terms { margin-top: 8px; font-size: 0.9rem; }
 
 .chat-controls {
   display: grid;

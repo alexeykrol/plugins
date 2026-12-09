@@ -49,6 +49,7 @@
   wait <job> --for CODE | --clear            Elsa asked the person in the dialog and waits for the
                                              answer (service_connect, person_choice): vp.waiting:main
   consent status|show|accept|later|withdraw  the plugin's terms: vp.safety:consent_main
+  settings show [--json]                    memory, telemetry and Terms: vp.safety:settings_main
   guard status|approve|off|on                the install guard's stops and one-time approvals:
                                              vp.safety:guard_main (enforced by hooks/guard.py)
   mode status|offer|enable|decline|undo      "fewer questions" in Elsa's workspace only:
@@ -201,7 +202,7 @@ MEDIA_COMMANDS = {
 SUBCOMMAND_MAINS.update(MEDIA_COMMANDS)
 # These commands do not record invocation telemetry, even if named in its closed vocabulary.
 LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main", "link": "vp.link:main",
-                    "base": "vp.base.cli:main"}
+                    "base": "vp.base.cli:main", "settings": "vp.safety:settings_main"}
 DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # ---------------------------------------------------------------------------------------------
 # commands that may run long (render, upload, export, install): a busy marker while they run,
@@ -328,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("item")
     for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
                  "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text", "ffmpeg",
-                 "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "base",
+                 "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "base", "settings",
                  "insight",
                  "messages", "kpack", "case", "busy", "update", "notify", "version", "transcribe", "captions",
                  "scenario",

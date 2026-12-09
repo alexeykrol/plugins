@@ -1,8 +1,9 @@
 """Safety on the person's computer: the terms, the install guard, the permission mode (0.8.2).
 
-Three small command groups; the hook `hooks/guard.py` enforces what they record.
+The hook `hooks/guard.py` enforces the consent, approval and permission records.
 
-  vp consent status [--json]      accepted the current terms? exit 0 yes, 5 no / an older version
+  vp settings show [--json]      read the memory and telemetry switches and Terms link
+  vp consent status [--json]     accepted the current terms and summary? exit 0 yes, 5 no
                                   (--json always exits 0: read `accepted`)
   vp consent show [--json]        the short summary + where the full text is; stamps "shown"
   vp consent accept               after the person's own «Принимаю» (human gate) -> consent.json
@@ -55,7 +56,8 @@ from .gates import human
 from .gates._common import UserInputRequired
 
 TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with hooks/guard.py and TERMS*.md
-TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r1"
+TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r3"  # keep in sync with hooks/guard.py
+TERMS_URL = "alexeykrol.com/elsa/terms/"
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_TTL = timedelta(minutes=30)
 RC_NOT_ACCEPTED = 5
@@ -65,57 +67,26 @@ ASKING_MODES = ("default", "acceptEdits", "plan")
 VERDICTS = ("clean", "caution")
 
 SUMMARY_RU = """\
-Коротко об условиях альфа-теста SIMovie — плагина AI Movie Company с режиссёром монтажа Эльзой
-(версия {version}):
-- Это альфа: пользуетесь на свой риск, «как есть», без гарантий; может сломаться, измениться или
-  закрыться. Храните копии своих файлов. Мы стараемся только об одном — о безопасности и о
-  приватности в той мере, в какой можем её обеспечить.
-- Плагин работает на вашем Mac. Видео, звук и картинки остаются у вас.
-- Разговоры с Эльзой и тексты ваших проектов уходят нам, чтобы мы видели, где она ошибается, —
-  только после того, как вы приняли эти условия и связали плагин с Эльзой в Telegram, и только с
-  этого момента. Перед отправкой убираются пароли и ключи, почта, телефоны, ссылки на контакты и на
-  YouTube, имя пользователя из путей. Другие ваши сессии Claude плагин не берёт. Посмотреть: vp base
-  show; выключить: vp base off или скажите Эльзе «не отправляй разговоры».
-- Автоматически, и только после вашего согласия, уходит техническая телеметрия: команды, шаги,
-  коды ошибок, время, версии — без путей, имён, текстов и содержимого. Посмотреть: vp telemetry
-  show; выключить в любой момент: vp telemetry off. Если вы включили уведомления, уходят ещё
-  адрес Mac, язык и версия Эльзы.
-- Если вы пришли по приглашению, Эльза ещё сообщает своему боту в Telegram, что установлена, какие
-  этапы у вашего проекта и что уже готово, чтобы прислать вам уведомления. Названий и содержания
-  проекта в этих сообщениях боту нет. Всё остальное вы присылаете нам сами.
-- YouTube, ElevenLabs, стоки и Claude работают через ваши аккаунты и ключи, по их условиям
-  (для YouTube — условия YouTube: https://www.youtube.com/t/terms). Отключить YouTube: vp youtube
-  disconnect. Публикация — только после вашего «ок»; за свой контент отвечаете вы.
-- Возраст 18+.
-- Полные условия: alexeykrol.com/elsa/terms/ · приватность: alexeykrol.com/elsa/privacy/ ·
-  support@alexeykrol.com"""
+Закрытая альфа «как есть», без гарантий. Видео, звук и исходники остаются на вашем Mac.
+
+Память и улучшение Эльзы (включено по умолчанию после принятия условий)
+Когда включено, мы записываем и храним историю работы с Эльзой, тексты проектов, правки, метаданные и отзывы для кросс-канальной памяти, персонализации и самообучения системы (RSI). Данные конфиденциальны и не передаются третьим лицам, кроме сервисов, которые вы сами подключаете, и провайдеров инфраструктуры и ИИ-моделей, обеспечивающих работу и анализ Сервиса. Ключи, пароли и другие сессии вне Эльзы не собираются. При отключении (`vp base off`) функции памяти и персонализации недоступны.
+
+Техническая телеметрия (включена по умолчанию)
+Когда включено, отправляются технические данные использования (команды, ошибки, версии) для стабильности и развития плагина. Отключить: `vp telemetry off`.
+
+Продолжая (18+), вы принимаете Условия использования: alexeykrol.com/elsa/terms/#ru"""
 
 SUMMARY_EN = """\
-SIMovie alpha terms in short — the AI Movie Company plugin with editing director Elsa
-(version {version}):
-- This is an alpha: use it at your own risk, "as is", no warranty; it may break, change or stop.
-  Keep copies of your files. The one thing we try to do is keep it safe, and private as far as we
-  can.
-- The plugin runs on your Mac. Your video, sound and pictures stay with you.
-- Your conversations with Elsa and the texts of your projects are sent to us, so that we see where
-  she gets it wrong — only after you accept these terms and link the plugin with Elsa in Telegram,
-  and only from that moment on. Passwords and keys, email addresses, phone numbers, contact and
-  YouTube links and the user name in paths are removed first. Your other Claude sessions are not
-  taken. See it: vp base show; turn it off: vp base off, or tell Elsa "do not send my
-  conversations".
-- Automatically, and only after you agree, technical telemetry is sent: commands, steps, error
-  codes, timings, versions — no paths, names, text or content. See it: vp telemetry show; turn it
-  off any time: vp telemetry off. If you turned notifications on, the Mac's address and Elsa's
-  language and version are sent too.
-- If you came by invitation, Elsa also tells her Telegram bot that she is installed, which stages your
-  project has and what is done, so that it can notify you. These messages to the bot carry no title
-  and no content of the project. Anything else, you send us yourself.
-- YouTube, ElevenLabs, stock sites and Claude run under your own accounts and keys and their terms
-  (for YouTube, YouTube's Terms: https://www.youtube.com/t/terms). Disconnect YouTube: vp youtube
-  disconnect. Publishing only after your "ok"; you're responsible for your content.
-- Age 18+.
-- Full terms: alexeykrol.com/elsa/terms/ · privacy: alexeykrol.com/elsa/privacy/ ·
-  support@alexeykrol.com"""
+Closed alpha, provided as is, without warranties. Your video, audio, and source files stay on your Mac.
+
+Memory and improving Elsa (on by default after you accept the terms)
+When enabled, we record and store your work history with Elsa, project texts, edits, metadata, and feedback for cross-channel memory, personalization, and recursive self-improvement (RSI). Your data is confidential and not shared with third parties, except services you connect yourself and the infrastructure and AI model providers that operate and analyze the Service. Keys, passwords, and sessions outside Elsa are not collected. If turned off (`vp base off`), memory and personalization features are unavailable.
+
+Technical telemetry (on by default)
+When enabled, technical usage data (commands, errors, versions) is sent to keep the plugin stable and improve it. Turn off: `vp telemetry off`.
+
+By continuing (18+), you agree to the Terms of Service: alexeykrol.com/elsa/terms/"""
 
 
 # ---- small helpers ------------------------------------------------------------------------------
@@ -180,6 +151,36 @@ def terms_files() -> dict[str, str]:
     return {"ru": str(PLUGIN_ROOT / "TERMS.ru.md"), "en": str(PLUGIN_ROOT / "TERMS.md")}
 
 
+def settings_main(argv: list[str]) -> int:
+    from . import telemetry
+    from .base import gate
+
+    p = argparse.ArgumentParser(prog="vp settings")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("show").add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+
+    memory = gate.evaluate()
+    telemetry_reason = telemetry.why_not()
+    data = {"memory": {"enabled": memory.enabled, "active": memory.open,
+                       "reason": None if memory.open else memory.why},
+            "telemetry": {"enabled": not telemetry.is_off(), "active": telemetry_reason is None,
+                          "reason": telemetry_reason},
+            "terms_url": TERMS_URL}
+
+    def state(switch: dict[str, Any]) -> str:
+        if switch["active"]:
+            return "ON"
+        if switch["enabled"]:
+            return f"ON (inactive: {switch['reason']})"
+        return "OFF"
+
+    _out(data, a.json, [f"Memory and improving Elsa: {state(data['memory'])}",
+                        f"Technical telemetry: {state(data['telemetry'])}",
+                        f"Terms of Service: {TERMS_URL}"])
+    return 0
+
+
 # ---- consent ------------------------------------------------------------------------------------
 
 def consent_state() -> dict[str, Any]:
@@ -206,8 +207,12 @@ def require_consent(publisher_kind: str | None, what: str = "upload or publish")
     st = consent_state()
     if st["accepted"]:
         return
-    why = (f"the terms were accepted in an older version ({st['accepted_version']})"
-           if st["outdated"] else "the terms are not accepted")
+    if st["outdated"]:
+        why = (f"the terms were accepted in an older version ({st['accepted_version']})"
+               if st["accepted_version"] != TERMS_VERSION else
+               "the current consent summary has not been accepted")
+    else:
+        why = "the terms are not accepted"
     raise ConsentRequired(
         f"{why}; {what} on {publisher_kind or 'youtube'} waits until the person accepts the "
         f"terms {TERMS_VERSION} in the dialog (`vp consent show`, then their own «Принимаю»). "
@@ -236,13 +241,14 @@ def consent_main(argv: list[str]) -> int:
         c["shown_version"] = TERMS_VERSION
         c["shown_disclosure"] = TERMS_DISCLOSURE_VERSION
         _write(path, c)
-        data = {"version": TERMS_VERSION, "summary_ru": SUMMARY_RU.format(version=TERMS_VERSION),
-                "summary_en": SUMMARY_EN.format(version=TERMS_VERSION), "files": terms_files(),
+        data = {"version": TERMS_VERSION, "summary_ru": SUMMARY_RU,
+                "summary_en": SUMMARY_EN, "files": terms_files(),
                 "buttons_ru": ["Принимаю", "Прочитать полностью", "Не сейчас"]}
-        _out(data, a.json, [data["summary_ru"], "", f"full text: {terms_files()['ru']}",
-                            f"English: {terms_files()['en']}", "",
-                            "NEXT: write this summary in the chat in the person's language "
-                            "(this output is folded away, they do not see it), then the form"])
+        _out(data, a.json, [f"full text: {data['files']['ru']}", f"English: {data['files']['en']}", "",
+                            "NEXT: copy the summary below into the chat word for word "
+                            "(this output is folded away), then show the form. "
+                            "For English, use summary_en from `vp consent show --json`.",
+                            "", data["summary_ru"]])
         return 0
     if a.cmd == "accept":
         if c.get("shown_version") != TERMS_VERSION or c.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION:

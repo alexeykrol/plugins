@@ -12,11 +12,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from ..safety import TERMS_DISCLOSURE_VERSION
 from . import paths
 
 # Allowed terms versions for Bucket B collection (owner-approved 2026-12-07).
 TERMS_ALLOWING_BASE: frozenset[str] = frozenset({"2026-12-08-alpha4"})
-TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r1"
 CENTER_URL: str | None = "https://api.alexeykrol.com/elsa/base"
 CLOSED_QUEUE_EXPIRY_DAYS = 7
 
@@ -37,6 +37,7 @@ class GateState:
     is_dev: bool = False
     dev_install_id: str | None = None
     dev_install_key: str | None = None
+    enabled: bool = True  # switch preference, distinct from whether collection is allowed
 
     @property
     def floor(self) -> datetime | None:
@@ -171,7 +172,7 @@ def _read_yaml_safe(path: Path) -> tuple[bool, dict[str, Any]]:
 
 
 def _read_consent(home: Path) -> tuple[bool, str | None, datetime | None]:
-    """Read and validate consent.json (fail-closed on invalid/missing timestamp or pre-fix alpha4)."""
+    """Read consent.json, failing closed on invalid timestamps or an outdated disclosure."""
     cpath = home / "consent.json"
     if not cpath.exists():
         return True, None, None
@@ -340,9 +341,9 @@ def evaluate(home: Path | None = None) -> GateState:
     """Pure read-only evaluation of whether collection is allowed right now."""
     h = home or paths.vp_home()
     if os.environ.get("AIMC_BASE", "").strip().lower() in ("0", "off", "false", "no"):
-        return GateState(False, "env AIMC_BASE=off")
+        return GateState(False, "env AIMC_BASE=off", enabled=False)
     if paths.off_flag_path(h).exists():
-        return GateState(False, "disabled by vp base off")
+        return GateState(False, "disabled by vp base off", enabled=False)
     if paths.purge_pending_path(h).exists():
         return GateState(False, "purge pending")
 
@@ -352,7 +353,7 @@ def evaluate(home: Path | None = None) -> GateState:
 
     base_cfg = cfg.get("base") if isinstance(cfg.get("base"), dict) else {}
     if base_cfg.get("enabled") is False:
-        return GateState(False, "base.enabled is false")
+        return GateState(False, "base.enabled is false", enabled=False)
 
     dev_cfg = cfg.get("dev") if isinstance(cfg.get("dev"), dict) else {}
     dev_base = dev_cfg.get("base") if isinstance(dev_cfg.get("base"), dict) else {}

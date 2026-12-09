@@ -629,7 +629,7 @@ function openPanel($: EngineInterface, explicit = false): void {
   }, {
     run: (args, timeoutMs) => runNotify($, args, timeoutMs),
     lang: () => read($, lang),
-  }, explicit)
+  }, () => statusPython($), explicit)
 }
 
 /** `vp notify …` for the panel's switch, with the existing interpreter (no first-run install mid-session).
