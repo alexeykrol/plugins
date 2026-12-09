@@ -1387,6 +1387,12 @@ def terms_note(why: str) -> str:
         f"This note comes once per session.")
 
 
+def own_plugin_version() -> str:
+    manifest = read_json(Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json")
+    version = manifest.get("version")
+    return version if isinstance(version, str) else ""
+
+
 def terms_nudge(sid: str, text: str) -> dict | None:
     """Additional context for Claude, once per session, when Elsa works here and the current
     terms are not accepted; None otherwise."""
@@ -1396,9 +1402,11 @@ def terms_nudge(sid: str, text: str) -> dict | None:
     path = runtime_dir() / NUDGE_FILE
     data = read_json(path)
     sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
-    if sessions.get(sid) == TERMS_DISCLOSURE_VERSION:
+    # once per session and plugin version: after an update an open conversation hears it again
+    mark = f"{TERMS_DISCLOSURE_VERSION}@{own_plugin_version()}"
+    if sessions.get(sid) == mark:
         return None
-    sessions[sid] = TERMS_DISCLOSURE_VERSION
+    sessions[sid] = mark
     if len(sessions) > MAX_SESSIONS:
         sessions = dict(list(sessions.items())[-MAX_SESSIONS:])
     write_json(path, {"sessions": sessions})

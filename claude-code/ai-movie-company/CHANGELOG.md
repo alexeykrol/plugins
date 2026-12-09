@@ -9,6 +9,14 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.8 alpha — build 71 — 2026-12-09 21:51 UTC
+
+- After an update, a conversation that was already open no longer asks the person to start a new one,
+  and no longer blocks the terms flow. Elsa says in one line that she was updated, and if the terms
+  changed she shows them right there with the form (the plugin fills it, so the text is exact).
+- The reminder about terms not yet accepted comes once per conversation and plugin version, so an
+  open conversation hears it again after an update.
+
 ## 0.13.7 alpha — build 69 — 2026-12-09 21:12 UTC
 
 - The terms screen is now filled by the plugin, not by the model. A hook on the question form puts the
