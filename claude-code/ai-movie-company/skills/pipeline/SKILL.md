@@ -587,7 +587,7 @@ use the help skill's "Feedback — Telegram first, file second" flow once. On th
 the already chosen project folder or ask the person to pick one if none is known.
 `vp feedback pack --project "<project folder>" --reveal --json` saves the file in
 `<project folder>/Elsa/feedback/`. Tell the person where it was saved and how to send it by email
-to `support@alexeykrol.com`. Nothing is sent by the plugin itself.
+to `support@alexeykrol.com`. The plugin does not send this file itself.
 
 ## Analysis of a YouTube clip — the person chooses who does it
 

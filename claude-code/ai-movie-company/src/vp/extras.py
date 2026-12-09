@@ -35,8 +35,8 @@ English sentence>`, and `notes: [{code, ru, en}]` in --json. The one code so far
 When notes are the only failures, the exit code is 0.
 When the Remotion plugin was newly installed, a line `RESTART NEEDED: …` comes before it (and
 `restart_needed: true` in --json): Claude must be quit (Cmd+Q) and opened again for it to load.
-Exit 0 when every step is in place (or only a note is left), 1 otherwise. Secrets are never
-read or printed.
+Exit 0 when every step is in place (or only a note is left), 5 when consent is required,
+1 for a partial install. Secrets are never read or printed.
 """
 from __future__ import annotations
 
@@ -59,9 +59,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .claude_cli import find_claude
-from .core.errors import VPError
+from .core.errors import EXIT_CONSENT_REQUIRED, ConsentRequired, VPError
 from .core.io import read_yaml, write_yaml
 from .core.paths import vp_home
+from .safety import consent_state
 
 REMIND_EVERY_S = 3 * 24 * 3600          # job-start reminders after "later": at most once per 3 days
 OK_MARK = ".vp-ok"
@@ -536,12 +537,19 @@ def _plain(e: BaseException) -> tuple[str, str]:
     return "other", msg
 
 
+def _require_install_consent() -> None:
+    if not consent_state()["accepted"]:
+        raise ConsentRequired("Accept the current terms before installing the design add-ons. "
+                              "Run `vp consent show` to review them.")
+
+
 def install(home=None, fetch: Fetch = http_fetch, log: Callable[[str], None] = print,
             report: Callable[[float, float, str], None] | None = None,
             workspace: bool = True, plugin: bool = True, run: Runner = subprocess.run,
             now: float | None = None) -> dict[str, Any]:
     """Every step in order; a failed step does not stop the others (a step that needs it is
     skipped). Returns status() plus `steps` {step: ok|failed|skipped} and `errors`."""
+    _require_install_consent()
     steps: dict[str, str] = {}
     errors: dict[str, dict[str, str]] = {}
 
@@ -659,14 +667,22 @@ def main(argv: list[str]) -> int:
         print(json.dumps(decide(a.decision), ensure_ascii=False, indent=2))
         return 0
     log = (lambda m: print(m, file=sys.stderr, flush=True)) if a.json else (lambda m: print(m, flush=True))
-    if a.job:
-        from .core import progress
-        from .core.paths import Job
-        with progress.tracking(Job(a.job).root, "extras", None, total=DOWNLOAD_MB, unit="MB"):
-            out = install(log=log, plugin=not a.no_plugin, report=lambda d, t, unit: progress.report(
-                d + (NODE.size / 1e6 if "browser" in unit else 0.0), DOWNLOAD_MB, "MB"))
-    else:
-        out = install(log=log, plugin=not a.no_plugin)
+    try:
+        _require_install_consent()                # before opening or writing a job's progress
+        if a.job:
+            from .core import progress
+            from .core.paths import Job
+            with progress.tracking(Job(a.job).root, "extras", None, total=DOWNLOAD_MB, unit="MB"):
+                out = install(log=log, plugin=not a.no_plugin, report=lambda d, t, unit: progress.report(
+                    d + (NODE.size / 1e6 if "browser" in unit else 0.0), DOWNLOAD_MB, "MB"))
+        else:
+            out = install(log=log, plugin=not a.no_plugin)
+    except ConsentRequired as e:
+        if a.json:
+            print(json.dumps({"error": f"REFUSED consent-required: {e}"}))
+        else:
+            print(f"REFUSED consent-required: {e}")
+        return EXIT_CONSENT_REQUIRED
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=2))
     for note in out.get("notes") or []:

@@ -527,7 +527,7 @@ def record(kind: str, **data: Any) -> bool:
         # Otherwise the first telemetry event of that opening looks like history.
         with contextlib.suppress(Exception):
             from .base import gate
-            gate.observe(wait_s=0)
+            gate.sync()
         ev = make_event(kind, data)
         return ev is not None and append_event(ev)
     except Exception:  # noqa: BLE001 - telemetry must never break the caller

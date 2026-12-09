@@ -411,11 +411,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif (cmd, sub) == ("insight", "add") and rc == 0 and telemetry.insights_allowed():
             telemetry.spawn_flush()
         if not quiet or (cmd, sub) == ("telemetry", "flush"):
-            # sensors of the information center, where telemetry starts its own flush (and at the
-            # session-start flush the mod asks for). Gate closed (vp.base.gate; closed for
-            # everybody in this release): two small file reads, nothing created, no process.
+            # Blocker #4: only trigger Infocenter sensors from Elsa-provenanced sessions
+            # (never from ordinary terminal CLI calls).
+            from .base import paths as base_paths
             from .base import tick
-            tick()
+            if base_paths.current_elsa_session():
+                tick()
         if cmd == "run" or (cmd, sub) == ("text", "new"):
             from . import kpack
             kpack.spawn_sync()

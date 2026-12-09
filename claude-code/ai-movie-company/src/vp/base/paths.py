@@ -12,7 +12,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from ..core.paths import vp_home
+def vp_home() -> Path:
+    """Pipeline home: env VP_HOME, default ~/.ai_video_pipeline (stdlib-only for hooks/py.sh)."""
+    env = os.environ.get("VP_HOME")
+    return Path(env).expanduser() if env else Path.home() / ".ai_video_pipeline"
 
 
 def base_dir(home: Path | None = None) -> Path:
@@ -67,8 +70,95 @@ def quarantine_dir(home: Path | None = None) -> Path:
     return base_dir(home) / "quarantine"
 
 
+def doc_baselines_dir(home: Path | None = None) -> Path:
+    return base_dir(home) / "doc_baselines"
+
+
+def purge_pending_path(home: Path | None = None) -> Path:
+    return base_dir(home) / "purge.pending"
+
+
+def yt_turn_state_path(home: Path | None = None) -> Path:
+    return base_dir(home) / "yt-turn-state.json"
+
+
 def log_path(home: Path | None = None) -> Path:
     return base_dir(home) / "log.jsonl"
+
+
+def _elsa_sessions_path(home: Path) -> Path:
+    return home / "journal" / "elsa-sessions.json"
+
+
+def elsa_sessions(home: Path | None = None) -> set[str]:
+    """Return known active Elsa session IDs from <VP_HOME>/journal/elsa-sessions.json (stdlib-only)."""
+    h = home or vp_home()
+    data = read_json(_elsa_sessions_path(h))
+    got = data.get("sessions")
+    if not isinstance(got, list):
+        return set()
+    return {s.strip() for s in got if isinstance(s, str) and s.strip()}
+
+
+def is_elsa_session(home: Path | None, session_id: str | None) -> bool:
+    sid = (session_id or "").strip()
+    if not sid:
+        return False
+    return sid in elsa_sessions(home)
+
+
+def mark_elsa_session(home: Path | None, session_id: str | None) -> bool:
+    """Record a session ID in <VP_HOME>/journal/elsa-sessions.json (same format as journal_prompt.py)."""
+    sid = (session_id or "").strip()[:200]
+    if not sid:
+        return False
+    h = home or vp_home()
+    path = _elsa_sessions_path(h)
+    try:
+        data = read_json(path)
+        got = data.get("sessions")
+        ids = [s for s in got if isinstance(s, str) and s.strip()] if isinstance(got, list) else []
+        if sid in ids:
+            return False
+        ids = (ids + [sid])[-200:]
+        atomic_write_json(path, {"sessions": ids})
+        return True
+    except OSError:
+        return False
+
+
+def current_elsa_session(home: Path | None = None) -> str | None:
+    """Return active Elsa session ID for the current process, or None for ordinary terminal/non-Elsa runs."""
+    h = home or vp_home()
+    sid = (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
+    if sid and is_elsa_session(h, sid):
+        return sid
+    if (os.environ.get("AIMC_ELSA_SESSION") or "").strip() == "1":
+        return sid or "elsa"
+    return None
+
+
+def session_job_paths(home: Path | None = None) -> set[str]:
+    """Return resolved job folder strings linked to active Elsa sessions in journal/session-jobs.json."""
+    h = home or vp_home()
+    active = elsa_sessions(h)
+    if not active:
+        return set()
+    data = read_json(h / "journal" / "session-jobs.json")
+    sessions = data.get("sessions")
+    if not isinstance(sessions, dict):
+        return set()
+    out: set[str] = set()
+    for sid, rec in sessions.items():
+        if sid not in active or not isinstance(rec, dict):
+            continue
+        job = rec.get("job")
+        if isinstance(job, str) and job.strip():
+            try:
+                out.add(str(Path(job).expanduser().resolve()))
+            except OSError:
+                out.add(job.strip())
+    return out
 
 
 def ensure_base_dir(home: Path | None = None) -> Path:
@@ -184,19 +274,25 @@ def purge_queue(home: Path | None = None, *, keep_identity: bool = True) -> int:
     if not bdir.exists():
         return 0
     dropped = 0
-    with file_lock(bdir / "inbox.lock", wait_s=2.0):
-        for sub in (spool_dir(h), blobs_dir(h), sent_dir(h), quarantine_dir(h)):
+    with file_lock(bdir / "inbox.lock", wait_s=2.0) as ok:
+        if not ok:
+            return dropped
+        for sub in (spool_dir(h), blobs_dir(h), sent_dir(h), quarantine_dir(h), doc_baselines_dir(h)):
             if sub.exists():
                 for p in sub.rglob("*"):
                     if p.is_file():
                         dropped += 1
-                shutil.rmtree(sub, ignore_errors=True)
-        for f in (engine_path(h), dialog_path(h), cursors_path(h), state_path(h)):
+                shutil.rmtree(sub)
+        for f in (engine_path(h), dialog_path(h), cursors_path(h), state_path(h), yt_turn_state_path(h)):
             if f.exists():
                 f.unlink(missing_ok=True)
                 dropped += 1
         if not keep_identity and identity_path(h).exists():
             identity_path(h).unlink(missing_ok=True)
+            dropped += 1
+        pending = purge_pending_path(h)
+        if pending.exists():
+            pending.unlink()
             dropped += 1
     return dropped
 

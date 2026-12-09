@@ -22,7 +22,8 @@ mod calls this file itself and leaves the same record:
 The off lines are local like the rest of the journal. The dialog sensor of the information center
 (src/vp/base/transcript.py) reads them: what a session writes after it left Elsa is not hers.
 Unexpected requests are new scenarios: the journal is read offline (`vp journal show`,
-`vp feedback pack`) to find them. It stays on the person's disk; nothing is sent anywhere.
+`vp feedback pack`) to find them. This file sends nothing; what the information center
+receives is decided by its own gate (src/vp/base/).
 
 Prompts no person typed (background-agent reports, scheduled tasks, cross-session messages) are
 skipped by their envelope, exactly like record_user_input.py. Anything that looks like a key or a

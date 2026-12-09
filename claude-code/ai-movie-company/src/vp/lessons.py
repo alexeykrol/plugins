@@ -35,7 +35,10 @@ def _markdown(args: argparse.Namespace, day: str) -> bytes:
     sections = [("Rule", args.rule), ("Person's words", args.words), ("Job", args.job),
                 ("How it was done", args.how), ("What the engine lacked", args.missing)]
     body = "\n\n".join(f"## {title}\n\n{value}" for title, value in sections if value is not None)
-    return f"---\ndate: {day}\nkind: {args.kind}\n---\n\n{body}\n".encode("utf-8")
+    from .base import paths as base_paths
+    elsa_sid = base_paths.current_elsa_session()
+    extra = f"elsa_session: {elsa_sid}\n" if elsa_sid else ""
+    return f"---\ndate: {day}\nkind: {args.kind}\n{extra}---\n\n{body}\n".encode("utf-8")
 
 
 def _write_new(path: Path, content: bytes) -> None:

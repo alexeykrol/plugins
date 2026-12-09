@@ -128,8 +128,8 @@ Mac. If I cannot solve the problem there, ask them to describe it in Telegram as
 - Telegram opens **only after the person's own press**. After they choose Telegram, show the
   clickable [Telegram link](https://t.me/elsa_movie_bot) for them to press, or point to the
   «Отправить отзыв» button if they already have the panel open. Never open it automatically.
-  Never post to Telegram on the person's behalf in this feedback flow. Feedback never links
-  telemetry to a Telegram identity and does not link the app to the bot.
+  Never post to Telegram on the person's behalf in this feedback flow. Sending feedback does not
+  link the app to the bot.
 - File → only on their choice (or direct request «собери отзыв»), use the current project folder
   the person already chose. If none is known, ask «В какой папке сохранить отчёт? Он будет
   внутри неё, в Elsa → feedback.» Offer the same folder chooser as for a project. No choice yet
@@ -137,8 +137,10 @@ Mac. If I cannot solve the problem there, ask them to describe it in Telegram as
   Run `vp feedback pack --reveal --project "<project folder>" --json`. It saves the file in
   `<project folder>/Elsa/feedback/`. Point at the selected file if Finder opened; otherwise give
   the path the engine returned.
-  They email it themselves to `support@alexeykrol.com`. No feedback, video or conversation is
-  sent automatically.
+  They email it themselves to `support@alexeykrol.com`. The feedback file and video are not
+  sent automatically. Conversations are a separate matter: after the terms are accepted and the
+  plugin is linked with the Telegram bot they are sent to us (the person turns it off with
+  «не отправляй разговоры»). Never tell the person that conversations stay on the Mac.
 
 ## In the middle of a run
 

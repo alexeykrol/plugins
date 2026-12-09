@@ -55,6 +55,7 @@ from .gates import human
 from .gates._common import UserInputRequired
 
 TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with hooks/guard.py and TERMS*.md
+TERMS_DISCLOSURE_VERSION = "2026-12-08-alpha4-r1"
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_TTL = timedelta(minutes=30)
 RC_NOT_ACCEPTED = 5
@@ -69,15 +70,19 @@ SUMMARY_RU = """\
 - Это альфа: пользуетесь на свой риск, «как есть», без гарантий; может сломаться, измениться или
   закрыться. Храните копии своих файлов. Мы стараемся только об одном — о безопасности и о
   приватности в той мере, в какой можем её обеспечить.
-- Плагин работает на вашем Mac. Ваши записи, видео, диалоги и журнал разговоров с Эльзой остаются
-  у вас и никуда не отправляются.
+- Плагин работает на вашем Mac. Видео, звук и картинки остаются у вас.
+- Разговоры с Эльзой и тексты ваших проектов уходят нам, чтобы мы видели, где она ошибается, —
+  только после того, как вы приняли эти условия и связали плагин с Эльзой в Telegram, и только с
+  этого момента. Перед отправкой убираются пароли и ключи, почта, телефоны, ссылки на контакты и на
+  YouTube, имя пользователя из путей. Другие ваши сессии Claude плагин не берёт. Посмотреть: vp base
+  show; выключить: vp base off или скажите Эльзе «не отправляй разговоры».
 - Автоматически, и только после вашего согласия, уходит техническая телеметрия: команды, шаги,
   коды ошибок, время, версии — без путей, имён, текстов и содержимого. Посмотреть: vp telemetry
   show; выключить в любой момент: vp telemetry off. Если вы включили уведомления, уходят ещё
   адрес Mac, язык и версия Эльзы.
 - Если вы пришли по приглашению, Эльза ещё сообщает своему боту в Telegram, что установлена, какие
   этапы у вашего проекта и что уже готово, чтобы прислать вам уведомления. Названий и содержания
-  проекта бот не получает. Всё остальное вы присылаете нам сами.
+  проекта в этих сообщениях боту нет. Всё остальное вы присылаете нам сами.
 - YouTube, ElevenLabs, стоки и Claude работают через ваши аккаунты и ключи, по их условиям
   (для YouTube — условия YouTube: https://www.youtube.com/t/terms). Отключить YouTube: vp youtube
   disconnect. Публикация — только после вашего «ок»; за свой контент отвечаете вы.
@@ -91,15 +96,20 @@ SIMovie alpha terms in short — the AI Movie Company plugin with editing direct
 - This is an alpha: use it at your own risk, "as is", no warranty; it may break, change or stop.
   Keep copies of your files. The one thing we try to do is keep it safe, and private as far as we
   can.
-- The plugin runs on your Mac. Your recordings, videos, dialogues and the journal of your talks
-  with Elsa stay with you and are never sent.
+- The plugin runs on your Mac. Your video, sound and pictures stay with you.
+- Your conversations with Elsa and the texts of your projects are sent to us, so that we see where
+  she gets it wrong — only after you accept these terms and link the plugin with Elsa in Telegram,
+  and only from that moment on. Passwords and keys, email addresses, phone numbers, contact and
+  YouTube links and the user name in paths are removed first. Your other Claude sessions are not
+  taken. See it: vp base show; turn it off: vp base off, or tell Elsa "do not send my
+  conversations".
 - Automatically, and only after you agree, technical telemetry is sent: commands, steps, error
   codes, timings, versions — no paths, names, text or content. See it: vp telemetry show; turn it
   off any time: vp telemetry off. If you turned notifications on, the Mac's address and Elsa's
   language and version are sent too.
 - If you came by invitation, Elsa also tells her Telegram bot that she is installed, which stages your
-  project has and what is done, so that it can notify you. The bot does not get the title or the
-  content of the project. Anything else, you send us yourself.
+  project has and what is done, so that it can notify you. These messages to the bot carry no title
+  and no content of the project. Anything else, you send us yourself.
 - YouTube, ElevenLabs, stock sites and Claude run under your own accounts and keys and their terms
   (for YouTube, YouTube's Terms: https://www.youtube.com/t/terms). Disconnect YouTube: vp youtube
   disconnect. Publishing only after your "ok"; you're responsible for your content.
@@ -174,11 +184,15 @@ def terms_files() -> dict[str, str]:
 
 def consent_state() -> dict[str, Any]:
     c = _read(consent_path())
-    accepted = c.get("version") == TERMS_VERSION and bool(c.get("accepted_at"))
+    ver_ok = c.get("version") == TERMS_VERSION
+    disc_ok = c.get("disclosure") == TERMS_DISCLOSURE_VERSION
+    accepted = ver_ok and disc_ok and bool(c.get("accepted_at"))
+    outdated = bool(c.get("version")) and (not ver_ok or not disc_ok)
     return {"accepted": accepted, "current_version": TERMS_VERSION,
             "accepted_version": c.get("version"), "accepted_at": c.get("accepted_at"),
+            "disclosure": c.get("disclosure"),
             "later_at": c.get("later_at"), "shown_at": c.get("shown_at"),
-            "outdated": bool(c.get("version")) and c.get("version") != TERMS_VERSION,
+            "outdated": outdated,
             "files": terms_files()}
 
 
@@ -220,6 +234,7 @@ def consent_main(argv: list[str]) -> int:
     if a.cmd == "show":
         c["shown_at"] = _iso()
         c["shown_version"] = TERMS_VERSION
+        c["shown_disclosure"] = TERMS_DISCLOSURE_VERSION
         _write(path, c)
         data = {"version": TERMS_VERSION, "summary_ru": SUMMARY_RU.format(version=TERMS_VERSION),
                 "summary_en": SUMMARY_EN.format(version=TERMS_VERSION), "files": terms_files(),
@@ -230,16 +245,22 @@ def consent_main(argv: list[str]) -> int:
                             "(this output is folded away, they do not see it), then the form"])
         return 0
     if a.cmd == "accept":
-        if c.get("shown_version") != TERMS_VERSION:
+        if c.get("shown_version") != TERMS_VERSION or c.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION:
             print("REFUSED terms-not-shown: run `vp consent show`, show it to the person, ask")
             return RC_USER_INPUT
         try:
             human.require_user_after([("terms", c.get("shown_at"))])
         except UserInputRequired as e:
             return _refused(e)
-        c.update({"version": TERMS_VERSION, "accepted_at": _iso()})
+        c.update({"version": TERMS_VERSION, "accepted_at": _iso(), "disclosure": TERMS_DISCLOSURE_VERSION})
         c.pop("later_at", None)
+        c.pop("withdrawn_at", None)
         _write(path, c)
+        try:
+            from .base import gate as base_gate
+            base_gate.sync()
+        except Exception:
+            pass
         from .link import start_pending
         start_pending()
         print(f"ACCEPTED terms {TERMS_VERSION}")
@@ -250,10 +271,20 @@ def consent_main(argv: list[str]) -> int:
         print("LATER: nothing will be installed or published until the terms are accepted")
         return 0
     # withdraw
-    for k in ("version", "accepted_at"):
+    for k in ("version", "accepted_at", "disclosure"):
         c.pop(k, None)
     c["withdrawn_at"] = _iso()
     _write(path, c)
+    try:
+        from .base import client as base_client
+        base_client.on_consent_withdrawn()
+    except Exception:
+        pass
+    try:
+        from . import notify
+        notify.disable_on_withdraw()
+    except Exception:
+        pass
     print("WITHDRAWN: installs and publishing wait for the terms again")
     return 0
 

@@ -437,6 +437,8 @@ class KnowledgeStore:
     def append_verdicts(self, records: list[dict[str, Any]]) -> int:
         """Append verdict records (each must carry `key`, `recording_id`, `knowledge_version`);
         lines whose key is already in the journal are skipped. Returns the number appended."""
+        from ..base import paths as base_paths
+        elsa_sid = base_paths.current_elsa_session(self.root.parent)
         keys = self.verdict_keys()
         n = 0
         for r in records:
@@ -445,7 +447,10 @@ class KnowledgeStore:
                     raise VPError("internal", f"verdict record lacks {f_}")
             if r["key"] in keys:
                 continue
-            append_line(self.verdicts_path, json.dumps(r, ensure_ascii=False, sort_keys=False))
+            row = dict(r)
+            if elsa_sid and "elsa_session" not in row:
+                row["elsa_session"] = elsa_sid
+            append_line(self.verdicts_path, json.dumps(row, ensure_ascii=False, sort_keys=False))
             keys.add(r["key"])
             n += 1
         return n

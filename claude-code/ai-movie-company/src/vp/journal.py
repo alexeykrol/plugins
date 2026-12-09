@@ -172,6 +172,10 @@ def note(job: str | None, kind: str, text: str, now: datetime | None = None) -> 
         text = text[:MAX_NOTE] + " […]"
     now = now or _now()
     rec: dict[str, Any] = {"at": now.isoformat(timespec="seconds"), "kind": kind, "text": text}
+    from .base import paths as base_paths
+    elsa_sid = base_paths.current_elsa_session()
+    if elsa_sid:
+        rec["elsa_session"] = elsa_sid
     folder = Path(job).expanduser().resolve() if job and job != "-" else None
     if folder is not None and (folder / "request.yaml").is_file():
         rec["job"] = str(folder)

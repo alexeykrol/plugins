@@ -105,6 +105,11 @@ def touch(folder: str | os.PathLike, home: Path | None = None, now: str | None =
     at = now or now_iso()
     rec = data["projects"].get(str(folder)) or {"first_seen": at}
     rec.update(title=job_title(folder, req), kind=job_kind(req), last_seen=at)
+    from .base import paths as base_paths
+    elsa_sid = base_paths.current_elsa_session(home)
+    if elsa_sid:
+        rec["elsa_session"] = elsa_sid
+        rec["elsa_touched_at"] = at
     data["projects"][str(folder)] = rec
     write_json(registry_path(home), data)
     return True

@@ -282,6 +282,7 @@ class S8Upload(StepSpec):
         snippet = final_snippet(meta, tag, y["category_id"], y["language"])
         info = fragment_info(job).get(item) or {}
         entry = get_entry(job, item)
+        pub = ctx.publisher
         if _needs_new_upload(entry, render_sha) and not (entry or {}).get("published"):
             quota_precheck(ctx)        # before any API call of a new upload
         _check_channel(ctx)
@@ -310,7 +311,6 @@ class S8Upload(StepSpec):
 
         entry = _drive_upload(ctx, item, entry, render, snippet)
         vid = entry["video_id"]
-        pub = ctx.publisher
         calls = []
         # A published (public or scheduled) video is never changed here: changes are held and
         # reach the platform only through PUB after the owner approves the new package.

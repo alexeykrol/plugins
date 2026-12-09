@@ -3312,13 +3312,22 @@ export const register: Register = on => {
       const rawOut = typeof result.result === 'string'
         ? result.result
         : (result.result !== undefined ? JSON.stringify(result.result) : '')
+      const trimmedOut = rawOut.length > 12000
+        ? `${rawOut.slice(0, 6000)}\n[... ${rawOut.length - 12000} chars omitted ...]\n${rawOut.slice(-6000)}`
+        : rawOut
+      const filePath = typeof input.file_path === 'string'
+        ? input.file_path
+        : (typeof input.path === 'string' ? input.path : undefined)
+      const summary = typeof command === 'string' ? command : filePath
       void recordElsaDialog($, {
         role: 'tool',
         tool: e.tool,
         tool_use_id: e.tool_use_id,
         is_error: result.isError === true,
-        ...(typeof command === 'string' ? { input_summary: command.slice(0, 500) } : {}),
-        ...(rawOut ? { result_excerpt: rawOut.slice(0, 12000) } : {}),
+        ...(typeof command === 'string' ? { command } : {}),
+        ...(typeof summary === 'string' ? { input_summary: summary } : {}),
+        ...(typeof filePath === 'string' ? { file_path: filePath } : {}),
+        ...(trimmedOut ? { result_excerpt: trimmedOut } : {}),
       })
     }
     panelRefresh($)

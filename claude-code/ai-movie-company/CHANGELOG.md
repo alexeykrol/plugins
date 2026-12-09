@@ -9,6 +9,24 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.2 alpha — build 64 — 2026-12-09 02:47 UTC
+
+First-wave safety release.
+- Conversations with Elsa reach us only after you accept the terms (with the corrected summary shown)
+  and link the plugin with Elsa's Telegram bot, and only text written from then on; side-panel chats
+  are not collected in this wave; the local queue is wiped on an account change; `vp base off` stops
+  sending at once.
+- YouTube is in rehearsal mode in the alpha: no upload or publishing request reaches YouTube.
+- The install guard closes six ways around it; add-ons install only after the terms are accepted.
+- Help, README and Elsa's own rules say plainly what is sent and how to turn it off.
+
+## 0.13.1 alpha — build 63 — 2026-12-08 09:33 UTC
+
+Fix: the short summary of the terms that Elsa shows before «I accept», and some help pages, still said
+that conversations are never sent. They now say what the full terms `2026-12-08-alpha4` say: after you
+accept and link the plugin with the Telegram bot, conversations with Elsa and project texts are sent,
+with secrets and contacts removed; `vp base off` stops it. What is sent has not changed.
+
 ## 0.13.0 alpha — build 62 — 2026-12-08 09:00 UTC
 
 New terms `2026-12-08-alpha4`: Elsa asks you to accept them once more.

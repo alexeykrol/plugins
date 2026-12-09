@@ -72,12 +72,12 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import signal
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 TERMS_VERSION = "2026-12-08-alpha4"      # keep in sync with vp.consent.TERMS_VERSION (a test checks)
 INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
@@ -226,84 +226,180 @@ def command_sha(command: str) -> str:
 
 # ---- parsing -----------------------------------------------------------------------------------
 
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n[ \t]*\2[ \t]*(?=\n|$)",
-                      re.S)
+_WORD_PART = r"""\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^ \t\r\n;&|()<>'"\\]+"""
+_WORD = rf"(?:{_WORD_PART})+"
+_WORD_PARTS = re.compile(_WORD_PART)
+_HEREDOC_SCAN = re.compile(
+    r"""\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<![^\s;&|()<>])\#[^\n]*"""
+    rf"""|(?<!<)(?P<op><<-?)(?!<)[ \t]*(?P<word>{_WORD})"""
+    r"""|\n"""
+)
 
 
-def strip_heredocs(command: str) -> str:
-    """Heredoc bodies are data (a file being written), not commands."""
-    return _HEREDOC.sub(lambda m: "<<HEREDOC", command)
+def _shell_word(raw: str) -> str:
+    """Remove shell quoting without evaluating expansions."""
+    parts = []
+    for match in _WORD_PARTS.finditer(raw):
+        part = match[0]
+        if part.startswith("'"):
+            part = part[1:-1]
+        elif part.startswith('"'):
+            part = re.sub(r'\\([$"`\\\n])', lambda m: "" if m[1] == "\n" else m[1], part[1:-1])
+        elif part.startswith("\\"):
+            part = "" if part == "\\\n" else part[1:]
+        parts.append(part)
+    return "".join(parts)
 
 
-def strip_comments(text: str) -> str:
-    """Drop shell comments the way the shell does: `#` starts one only at the start of a word
-    outside quotes, and it ends at the end of the line. (shlex alone also ends a word at a `#`
-    inside it and, once newlines are folded into `;`, swallows every following line — so
-    `ls # x\\nnpm install y` would hide the install.)"""
+def split_heredocs(command: str) -> tuple[str, dict[str, str]]:
+    """Keep the full header and associate each redirection with its raw stdin."""
+    prefix = "__AIMC_HEREDOC_"
+    while prefix in command:
+        prefix += "_"
     out: list[str] = []
-    i, n = 0, len(text)
+    pending: list[tuple[str, bool, str]] = []
+    bodies: dict[str, str] = {}
+    pos = copied = serial = 0
+    while match := _HEREDOC_SCAN.search(command, pos):
+        pos = match.end()
+        if match["op"]:
+            word = match["word"]
+            delimiter = _shell_word(word)
+            marker = f"{prefix}{serial}"
+            serial += 1
+            quoted = any(c in word for c in "'\"\\")
+            out.extend((command[copied:match.start("op")], "<< ", f"'{marker}'" if quoted else marker))
+            copied = pos
+            pending.append((delimiter, match["op"] == "<<-", marker))
+        elif match[0] == "\n" and pending:
+            out.append(command[copied:pos])
+            for delimiter, strip_tabs, marker in pending:
+                start = pos
+                while pos < len(command):
+                    end = command.find("\n", pos)
+                    end = len(command) if end < 0 else end
+                    line = command[pos:end]
+                    if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                        body = command[start:pos]
+                        bodies[marker] = re.sub(r"(?m)^\t+", "", body) if strip_tabs else body
+                        pos = min(end + 1, len(command))
+                        break
+                    pos = min(end + 1, len(command))
+                else:
+                    bodies[marker] = command[start:pos]
+            pending.clear()
+            copied = pos
+    return "".join(out) + command[copied:], bodies
+
+
+_PUNCTUATION = r";;&|;;|;&|<<<|<<|&>>|&>|>>|>\||>&|<&|<>|&&|\|\||\|&|[;&|()<>\n]"
+_REDIRECTS = {"<", "<<", "<<<", "<&", "<>", ">", ">>", ">|", ">&", "&>", "&>>"}
+_SHELL_TOKEN = re.compile(rf"(?P<space>[ \t\r]+)|(?P<op>{_PUNCTUATION})|(?P<word>{_WORD})")
+
+
+class ShellToken(NamedTuple):
+    value: str
+    operator: bool = False
+    quoted: bool = False
+    fd: str | None = None
+
+
+class Redirect(NamedTuple):
+    op: str
+    target: ShellToken
+    fd: str | None = None
+
+
+def tokenize(command: str) -> list[ShellToken]:
+    return _tokenize_header(split_heredocs(command)[0])
+
+
+def _header_text(command: str) -> str:
+    """Remove comments and real line continuations before identifying adjacent tokens."""
+    out: list[str] = []
     quote = ""
-    while i < n:
-        c = text[i]
-        if quote:
-            out.append(c)
-            if c == "\\" and quote == '"' and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if c == quote:
-                quote = ""
-            i += 1
-            continue
-        if c == "\\" and i + 1 < n:
-            out.append(text[i:i + 2])
+    at_word_start = True
+    i = 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'" and i + 1 < len(command):
+            if command[i + 1] != "\n":
+                out.append(command[i:i + 2])
+                at_word_start = False
             i += 2
             continue
-        if c in ("'", '"'):
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
             quote = c
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()<>"):
-            while i < n and text[i] != "\n":
-                i += 1
+            at_word_start = False
+        elif c == "#" and at_word_start:
+            end = command.find("\n", i)
+            i = len(command) if end == -1 else end
             continue
+        else:
+            at_word_start = c in " \t\r\n;&|()<>"
         out.append(c)
         i += 1
     return "".join(out)
 
 
-def tokenize(command: str, strict: bool = False) -> list[str]:
-    text = strip_comments(strip_heredocs(command)).replace("\\\n", " ").replace("\n", " ; ")
-    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
-    lex.whitespace_split = True
-    lex.commenters = ""                    # comments are already gone (strip_comments)
-    try:
-        return list(lex)
-    except ValueError:                     # unbalanced quotes: fall back to a plain split
-        if strict:
-            raise
-        return re.findall(r"[;&|()<>]+|[^\s;&|()<>]+", text)
+def _tokenize_header(command: str) -> list[ShellToken]:
+    text = _header_text(command)
+    out: list[ShellToken] = []
+    end_word = -1
+    pos = 0
+    while pos < len(text):
+        match = _SHELL_TOKEN.match(text, pos)
+        if match is None:
+            raise ValueError("unbalanced shell quoting")
+        if op := match["op"]:
+            fd = None
+            if op in _REDIRECTS and not op.startswith("&") and end_word == pos and not (
+                    len(out) >= 2 and out[-2].operator and out[-2].value in _REDIRECTS):
+                prev = out[-1]
+                if not prev.quoted and re.fullmatch(r"[0-9]+", prev.value):
+                    fd = out.pop().value.lstrip("0") or "0"
+            out.append(ShellToken(";" if op == "\n" else op, operator=True, fd=fd))
+        elif word := match["word"]:
+            out.append(ShellToken(_shell_word(word), quoted=any(c in word for c in "'\"\\")))
+            end_word = match.end()
+        pos = match.end()
+    return out
 
 
-def segments(tokens: list[str]) -> list[tuple[str, list[str]]]:
+def segments(tokens: list[ShellToken]) -> list[tuple[str, list[str]]]:
     """[(operator before the segment, words)]; redirection targets are dropped."""
-    out: list[tuple[str, list[str]]] = []
+    return [(op, words) for op, words, _ in command_segments(tokens) if words]
+
+
+def command_segments(tokens: list[ShellToken]) -> list[tuple[str, list[str], list[Redirect]]]:
+    """Keep redirections associated with the simple command they belong to."""
+    out = []
     cur: list[str] = []
+    redirects: list[Redirect] = []
     op = ""
-    skip_next = False
-    for t in tokens:
-        if skip_next:
-            skip_next = False
+    redirect = None
+    for token in tokens:
+        t = token.value
+        if token.operator and (t in SEPARATORS or t in {";;", ";&", ";;&"}):
+            if t == ";" and not cur and not redirects and op in {"|", "|&", "&&", "||"}:
+                continue
+            if cur or redirects:
+                out.append((op, cur, redirects))
+            cur, redirects, op, redirect = [], [], t, None
             continue
-        if t in SEPARATORS or (set(t) <= set(";&|()") and t):
-            if cur:
-                out.append((op, cur))
-            cur, op = [], t
+        if token.operator and t in _REDIRECTS:
+            redirect = token
             continue
-        if set(t) <= set("<>&") and t:     # >, >>, <, >&, <<, &> : drop the target too
-            skip_next = True
-            continue
-        cur.append(t)
-    if cur:
-        out.append((op, cur))
+        if redirect is not None:
+            redirects.append(Redirect(redirect.value, token, redirect.fd))
+            redirect = None
+        else:
+            cur.append(t)
+    if cur or redirects:
+        out.append((op, cur, redirects))
     return out
 
 
@@ -453,6 +549,10 @@ class Finding:
         return f"Finding({self.kind!r}, {self.what!r})"
 
 
+def _uncertain_input() -> Finding:
+    return Finding("uncertain-shell-input", "outside code in shell input that cannot be checked")
+
+
 def _pkg_finding(prog: str, args: list[str]) -> Finding | None:
     verbs = PKG_VERBS.get(prog)
     if verbs is None:
@@ -487,6 +587,76 @@ def _pkg_finding(prog: str, args: list[str]) -> Finding | None:
     return Finding("package", f"{what} ({prog} {verb})")
 
 
+class ShellInput(NamedTuple):
+    script: str | None = None
+    possible: frozenset[str] = frozenset()  # inspect only for install shapes, not permission exceptions
+
+
+def _shell_stdin(redirects: list[Redirect], bodies: dict[str, str]) -> ShellInput:
+    """Apply redirects in shell order, snapshotting the source at each fd duplication."""
+    fds: dict[str, ShellInput] = {}
+    unknown = ShellInput()
+    for op, target, fd in redirects:
+        fd = fd if fd is not None else ("0" if op.startswith("<") else "1")
+        source = unknown
+        if op == "<<":
+            body = bodies.get(target.value)
+            if body is not None:
+                possible = (frozenset({body}) if not target.quoted
+                            and any(c in body for c in "$`\\") else frozenset())
+                source = ShellInput(body, possible)
+        elif op == "<<<":
+            source = ShellInput(target.value)
+        elif op in {"<&", ">&"}:
+            if re.fullmatch(r"[0-9]+-?", target.value):
+                copied = target.value.rstrip("-").lstrip("0") or "0"
+                source = fds.get(copied, unknown)
+                if target.value.endswith("-"):
+                    fds.pop(copied, None)
+            elif target.value != "-" and any(c in target.value for c in "$`"):
+                # The source fd is computed at runtime. Keep the visible candidate scripts.
+                candidates: set[str] = set()
+                for script, possible in fds.values():
+                    if script is not None:
+                        candidates.add(script)
+                    candidates.update(possible)
+                source = ShellInput(possible=frozenset(candidates))
+        fds[fd] = source
+        if op in {"&>", "&>>"}:
+            fds["2"] = source
+    return fds.get("0", unknown)
+
+
+def shell_script(words: list[str], redirects: list[Redirect] | None = None,
+                 bodies: dict[str, str] | None = None) -> ShellInput:
+    """Return inline shell code, not heredoc data sent to an ordinary command."""
+    if not words:
+        return ShellInput()
+    prog, args = os.path.basename(words[0]), words[1:]
+    if prog == "eval":
+        return ShellInput(" ".join(args))
+    if prog not in SHELLS:
+        return ShellInput()
+    from_stdin = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            if i + 1 < len(args) and not from_stdin:
+                return ShellInput()
+            break
+        if not arg.startswith(("-", "+")) or arg == "-":
+            if not from_stdin and arg != "-":
+                return ShellInput()                  # a script file, not a stdin script
+            break
+        if re.fullmatch(r"-[a-zA-Z]+", arg):
+            if "c" in arg:
+                return ShellInput(args[i + 1] if i + 1 < len(args) else None)
+            from_stdin |= "s" in arg
+        i += 2 if arg in {"-o", "-O", "+o", "+O"} else 1
+    return _shell_stdin(redirects or [], bodies or {})
+
+
 def classify_words(words: list[str], cwd: str, depth: int = 0) -> Finding | None:
     words = unwrap(words)
     if not words or depth > 3:
@@ -496,12 +666,8 @@ def classify_words(words: list[str], cwd: str, depth: int = 0) -> Finding | None
     if is_own_vp(words[0], cwd):
         return None
     if prog in SHELLS or prog == "eval":
-        if prog == "eval":
-            return classify(" ".join(args), cwd, depth + 1)
-        for i, a in enumerate(args):
-            if a in ("-c", "-lc", "-ic", "-cl") and i + 1 < len(args):
-                return classify(args[i + 1], cwd, depth + 1)
-        return None
+        script = shell_script(words).script
+        return classify(script, cwd, depth + 1) if script is not None else None
     if prog == "xargs":
         rest = positional(args, ("-I", "-n", "-P", "-L", "-d", "-E", "-s"))
         idx = next((i for i, a in enumerate(args) if a == (rest[0] if rest else None)), None)
@@ -516,7 +682,10 @@ def classify_words(words: list[str], cwd: str, depth: int = 0) -> Finding | None
     if re.fullmatch(r"pip(?:\d(?:\.\d+)?)?", prog):
         return _pkg_finding("pip", args)
     if prog in ALWAYS_RUNS_OUTSIDE_CODE:
-        if "--no-install" in args or "--no" in args or "--offline" in args:
+        # The existing local-only npx exception must be an npx option, not a
+        # flag passed to the package. Offline caches can still supply packages.
+        if prog == "npx" and len(args) >= 2 and args[0] == "--no-install" \
+                and not args[1].startswith("-"):
             return None
         pos = positional(args, ("-p", "--package", "--from", "--with"))
         return Finding("run-package", f"a program fetched from the internet and run at once "
@@ -589,9 +758,13 @@ def classify(command: str, cwd: str = "", depth: int = 0) -> Finding | None:
     """The first reason to stop this command, else None."""
     if depth > 3 or not command or not command.strip():
         return None
-    segs = segments(tokenize(command))
+    try:
+        raw, bodies = split_heredocs(command)
+        segs = command_segments(_tokenize_header(raw))
+    except ValueError:
+        return _uncertain_input() if install_shaped(command) else None
     fetched: set[str] = set()              # names of files a downloader wrote in this command
-    for i, (op, words) in enumerate(segs):
+    for i, (op, words, redirects) in enumerate(segs):
         w = unwrap(words)
         if not w:
             # `curl … | X=$(id) bash`: the substitution cuts the words, so the shell is out of sight
@@ -605,7 +778,8 @@ def classify(command: str, cwd: str = "", depth: int = 0) -> Finding | None:
         if op in ("|", "|&") and i > 0 and prog in INTERPRETERS:
             prev = unwrap(segs[i - 1][1])
             if prev and os.path.basename(prev[0]) in DOWNLOADERS:
-                if _is_installer_pipe(segs[i - 1][1], words):
+                if op == "|" and not redirects and not segs[i - 1][2] \
+                        and _is_installer_pipe(segs[i - 1][1], words):
                     continue
                 url = next((a for a in prev[1:] if "://" in a), "a web address")
                 return Finding("pipe-to-shell", f"a script downloaded from {url} and run at once")
@@ -613,10 +787,12 @@ def classify(command: str, cwd: str = "", depth: int = 0) -> Finding | None:
             fetched |= downloaded_names(w[1:])
         elif fetched and _runs_one_of(w, fetched):
             return Finding("download-run", "a file downloaded from the internet and then run")
-        f = classify_words(words, cwd, depth)
+        script, possible = shell_script(w, redirects, bodies)
+        f = classify(script, cwd, depth + 1) if script is not None else classify_words(words, cwd, depth)
         if f:
             return f
-    raw = strip_heredocs(command)
+        if any(install_shaped(candidate) for candidate in possible):
+            return _uncertain_input()
     if re.search(r"<\(\s*(?:curl|wget)\b", raw) or (
             re.search(r"(?:\$\(|`)\s*(?:curl|wget)\b", raw)
             and re.search(r"(?:^|[\s;&|(])(?:ba|z|da|k)?sh\b|\beval\b|\bsource\b|\bpython3?\b|"
@@ -650,34 +826,85 @@ def _runs_one_of(w: list[str], names: set[str]) -> bool:
     return False
 
 
-def own_vp_calls(command: str, cwd: str) -> list[list[str]]:
+def own_vp_calls(command: str, cwd: str, depth: int = 0) -> list[list[str]]:
     """Arguments of every plugin-engine call in the command."""
+    if depth > 3:
+        return []
     out = []
-    for _, words in segments(tokenize(command)):
+    header, bodies = split_heredocs(command)
+    for _, words, redirects in command_segments(_tokenize_header(header)):
         w = unwrap(words)
         if w and is_own_vp(w[0], cwd):
             out.append(vp_args(w))
+        else:
+            script = shell_script(w, redirects, bodies).script
+            if script is not None:
+                out.extend(own_vp_calls(script, cwd, depth + 1))
     return out
 
 
 def is_installer(command: str) -> bool:
-    segs = segments(tokenize(command))
-    return any(op == "|" and i > 0 and _is_installer_pipe(segs[i - 1][1], words)
-               for i, (op, words) in enumerate(segs))
+    segs = command_segments(tokenize(command))
+    return any(op == "|" and i > 0 and not redirects and not segs[i - 1][2]
+               and _is_installer_pipe(segs[i - 1][1], words)
+               for i, (op, words, redirects) in enumerate(segs))
 
 
-def touches_protected(command: str, cwd: str) -> bool:
-    if not any(m in command for m in PROTECTED_MARKERS):
+_STATE_ENV = re.compile(r"\$\{(HOME|VP_HOME|VP_RUNTIME_DIR|CLAUDE_PLUGIN_DATA)\}"
+                        r"|\$(HOME|VP_HOME|VP_RUNTIME_DIR|CLAUDE_PLUGIN_DATA)(?!\w)")
+
+
+def _path_from(word: str, cwd: Path) -> Path:
+    word = _STATE_ENV.sub(lambda m: os.environ.get(m[1] or m[2], m[0]), word)
+    return cwd / Path(word).expanduser()
+
+
+def _protected_target(target: str, cwd: Path, paths: list[Path]) -> bool:
+    return any(p.name == Path(target).name and _path_from(target, cwd).resolve() == p.resolve()
+               for p in paths)
+
+
+def touches_protected(command: str, cwd: str, depth: int = 0) -> bool:
+    if depth > 3:
         return False
-    if any(t in (">", ">>", ">|", "&>", "&>>") for t in tokenize(command)):
-        return True
-    for _, words in segments(tokenize(command)):
+    base = here = Path(cwd or os.getcwd())
+    paths = protected_paths()
+    header, bodies = split_heredocs(command)
+    for _, words, redirects in command_segments(_tokenize_header(header)):
+        dirs = (here,) if base == here else (here, base)
+        for op, token, _ in redirects:
+            if not (op.startswith(">") or op.startswith("&>") or op == "<>"):
+                continue
+            target = token.value
+            if any(_protected_target(target, d, paths) for d in dirs) or \
+                    ".ai_video_pipeline/guard/" in target or \
+                    any("AIMC_GUARD" in bodies.get(t.value, "") for r, t, _ in redirects if r == "<<"):
+                return True
         w = unwrap(words)
         if not w:
+            if any("AIMC_GUARD" in word for word in words):
+                return True
             continue
-        if is_own_vp(w[0], cwd) or os.path.basename(w[0]) in READ_ONLY:
+        prog = os.path.basename(w[0])
+        script = shell_script(w, redirects, bodies).script
+        if script is not None and touches_protected(script, str(here), depth + 1):
+            return True
+        if prog == "cd":
+            args = positional(w[1:])
+            if len(args) == 1 and args[0] != "-":
+                here = _path_from(args[0], here)   # no shell is run and the directory need not exist
             continue
-        return True
+        if prog in READ_ONLY or is_own_vp(w[0], str(here)):
+            continue
+        for word in words:
+            if "AIMC_GUARD" in word:
+                return True
+            if script is not None and word == script:
+                continue                          # checked in its own shell context above
+            if any(_protected_target(word, d, paths) for d in dirs) or ".ai_video_pipeline/guard/" in word:
+                return True
+            if any(m in word for m in PROTECTED_MARKERS) and any(c in word for c in " \t'\"("):
+                return True                        # e.g. a path embedded in interpreter code
     return False
 
 
@@ -735,22 +962,23 @@ def own_calls_only(command: str, cwd: str) -> bool:
     one read-only filter (head, tail, grep, wc). Refused: substitution, backticks, heredocs,
     variables as the program or in arguments, writing redirections, background `&`, subshells,
     any other program."""
-    if re.search(r"\$\(|`|<\(|>\(|<<", command):
+    if re.search(r"\$\(|`|<\(|>\(", command):
         return False
     try:
-        toks = tokenize(command, strict=True)
+        toks = tokenize(command)
     except ValueError:
         return False
-    while toks and toks[-1] == ";":
+    while toks and toks[-1].operator and toks[-1].value == ";":
         toks.pop()
-    while toks and toks[0] == ";":
+    while toks and toks[0].operator and toks[0].value == ";":
         toks.pop(0)
     segs: list[list[str]] = [[]]
     ops: list[str] = []
     i = 0
     while i < len(toks):
-        t = toks[i]
-        if t in CHAIN_OPS or t == "|":
+        token = toks[i]
+        t = token.value
+        if token.operator and (t in CHAIN_OPS or t == "|"):
             if t == ";" and not segs[-1] and (not ops or ops[-1] == ";"):
                 i += 1                            # blank lines and `;` + newline fold to one `;`
                 continue
@@ -760,12 +988,13 @@ def own_calls_only(command: str, cwd: str) -> bool:
             segs.append([])
             i += 1
             continue
-        if t and set(t) <= set(";&|()<>"):
-            nxt = toks[i + 1] if i + 1 < len(toks) else ""
-            if not ((t in TO_NULL and nxt == "/dev/null") or (t == ">&" and nxt in ("1", "2"))):
+        if token.operator:
+            if i + 1 == len(toks) or toks[i + 1].operator:
                 return False
-            if t != "&>" and t != "&>>" and segs[-1] and segs[-1][-1] in ("1", "2"):
-                segs[-1].pop()                    # the fd number of `2>…` / `1>&2`
+            nxt = toks[i + 1].value
+            if token.fd not in (None, "1", "2") or not (
+                    (t in TO_NULL and nxt == "/dev/null") or (t == ">&" and nxt in ("1", "2"))):
+                return False
             i += 2
             continue
         segs[-1].append(t)
@@ -864,21 +1093,29 @@ def protected_reason() -> str:
             "`vp guard`, `vp mode`. Reading them with cat/ls/grep is fine.")
 
 
+def edit_sets_guard_switch(tin: dict) -> bool:
+    edits = tin.get("edits")
+    changes = [tin]
+    if isinstance(edits, list):
+        changes.extend(edit for edit in edits if isinstance(edit, dict))
+    return any("AIMC_GUARD" in str(change.get(key) or "") for change in changes
+               for key in ("content", "new_string", "new_source"))
+
+
 def pretool(event: dict) -> dict | None:
     tool = event.get("tool_name") or ""
     tin = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
     cwd = str(event.get("cwd") or os.getcwd())
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = str(tin.get("file_path") or tin.get("notebook_path") or "")
-        body = " ".join(str(tin.get(k) or "") for k in ("content", "new_string", "new_source"))
         if target:
             try:
-                rp = Path(os.path.expanduser(target)).resolve()
+                rp = _path_from(target, Path(cwd)).resolve()
                 if any(rp == p.resolve() for p in protected_paths()):
                     return decision("deny", protected_reason())
             except OSError:
                 pass
-        if "AIMC_GUARD" in body:
+        if edit_sets_guard_switch(tin):
             return decision("deny", protected_reason())
         return None
     if tool != "Bash":
@@ -1045,7 +1282,7 @@ _INSTALL_SHAPED = [re.compile(x, re.I) for x in (
     _B + r"uv\s+(?:pip\s+(?:install|sync)|tool\s+(?:install|run|upgrade)|run\s+[^;&|]*--with)",
     _B + r"(?:go|pipx)\s+run" + _E,
     _B + r"yarn\s*(?:$|[;&|)])",                               # bare `yarn` installs
-    _B + r"(?:npx|pnpx|bunx|uvx)\s",
+    _B + r"(?:npx|pnpx|bunx|uvx|pipx-run)" + _E,
     _B + r"-m\s+(?:pip|pipx|uv|poetry)\s+(?:install|download|wheel|add|run|inject)",
     _B + r"claude\s+(?:plugins?\s+(?:install|i|marketplace\s+add)|mcp\s+add)",
     r"(?:curl|wget|fetch|aria2c)\b[^|]*\|&?\s*(?:sudo\s+)?(?:env\s+)?(?:\w+=\S*\s+)*"
@@ -1061,7 +1298,7 @@ _INSTALL_SHAPED = [re.compile(x, re.I) for x in (
 
 def install_shaped(command: str) -> bool:
     """A coarse, crash-proof look at a command: could it bring outside code onto the machine?
-    Used only when the real classifier failed; errs toward yes for install verbs."""
+    Used when parsing fails or inline shell input is uncertain; errs toward yes for install verbs."""
     text = command[:20000]
     return any(rx.search(text) for rx in _INSTALL_SHAPED)
 
@@ -1098,16 +1335,31 @@ def fail_safe(which: str, raw: str, err: BaseException) -> dict | None:
         event = {}
     tin = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
     tool = str(event.get("tool_name") or "")
+    cwd = str(event.get("cwd") or os.getcwd())
     if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         target = str(tin.get("file_path") or tin.get("notebook_path") or "")
-        body = " ".join(str(tin.get(k) or "") for k in ("content", "new_string", "new_source"))
-        if any(m in target for m in PROTECTED_MARKERS) or "AIMC_GUARD" in body:
+        if edit_sets_guard_switch(tin):
             return decision("deny", protected_reason())
+        if target:
+            try:
+                if _path_from(target, Path(cwd)).resolve() in {p.resolve() for p in protected_paths()}:
+                    return decision("deny", protected_reason())
+            except Exception:
+                if any(m in target for m in PROTECTED_MARKERS):
+                    return decision("deny", protected_reason())
         return None
     if tool == "Bash" or not tool:
         command = str(tin.get("command") or "") if tool else raw      # unreadable event: look at it all
-        if any(m in command for m in PROTECTED_MARKERS):
-            return decision("deny", protected_reason())
+        sample = command[:20000]
+        try:
+            if tool == "Bash" and any(p.name in sample for p in protected_paths()) \
+                    and touches_protected(sample, cwd):
+                return decision("deny", protected_reason())
+            if any(m in sample for m in PROTECTED_MARKERS):
+                return decision("deny", protected_reason())
+        except Exception:
+            if any(m in sample for m in PROTECTED_MARKERS):
+                return decision("deny", protected_reason())
         if install_shaped(command) and not _guard_off_quiet():
             return decision("deny", fail_safe_reason(err))
     return None

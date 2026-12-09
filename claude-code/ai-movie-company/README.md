@@ -361,6 +361,12 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
   (engine steps, errors, timings, dead-end notes; keys and tokens removed), kept in
   `~/.ai_video_pipeline/telemetry/` and sent in the background; the same address gives messages
   from the authors. `AIMC_TELEMETRY=off` turns the sending off.
+- **Conversations with Elsa and project texts** (api.alexeykrol.com/elsa/base), only after you
+  accept terms `2026-12-08-alpha4` and link the plugin with Elsa's Telegram bot, and only from that
+  moment: your messages to Elsa and her replies, the texts of your projects (task, brief, script,
+  storyboard, subtitles, your edits and approvals). Secrets, emails, phone numbers, contact and
+  YouTube links and the user name in paths are removed first; video, sound and pictures stay on the
+  Mac. `vp base show` shows what would be sent, `vp base off` stops it and deletes the local queue.
 - **Published version check** for the public `krol` store, after you accept the terms: reads fixed
   manifest and build paths on `raw.githubusercontent.com`. The check sends no install ID or
   personal data and works with telemetry off. It is skipped for the private store. Pressing

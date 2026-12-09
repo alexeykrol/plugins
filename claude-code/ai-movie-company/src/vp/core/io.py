@@ -15,18 +15,24 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-import yaml
-
 from .errors import VPError
 
 MISSING = "MISSING"  # hash marker for a file that does not exist
 HASH_PROGRESS_BYTES = 256 * (1 << 20)
 
-# libyaml loader when available (≈10x faster, same objects). Writing stays on the pure-Python
-# dumper: the C emitter escapes astral-plane characters (emoji) differently, and file bytes
-# must not depend on how PyYAML was built (hashes, manifests).
-_Loader = getattr(yaml, "CSafeLoader", None) if getattr(yaml, "__with_libyaml__", False) else None
-_Loader = _Loader or yaml.SafeLoader
+_YAML_MOD: Any = None
+_YAML_LOADER: Any = None
+
+
+def _yaml_lib() -> tuple[Any, Any]:
+    """Lazy-load PyYAML so stdlib-only callers (e.g., hooks/py.sh -> vp.link) can import vp.core.io."""
+    global _YAML_MOD, _YAML_LOADER
+    if _YAML_MOD is None:
+        import yaml
+        loader = getattr(yaml, "CSafeLoader", None) if getattr(yaml, "__with_libyaml__", False) else None
+        _YAML_MOD = yaml
+        _YAML_LOADER = loader or yaml.SafeLoader
+    return _YAML_MOD, _YAML_LOADER
 
 _SHA_CACHE: dict[tuple[Path, int, int, int, int], str] = {}
 _SHA_LOCK = Lock()
@@ -71,6 +77,7 @@ def atomic_write(path: str | os.PathLike, data: bytes | str) -> Path:
 
 def dump_yaml(obj: Any) -> str:
     """Serialize to YAML: unicode kept, key order kept."""
+    yaml, _ = _yaml_lib()
     return yaml.safe_dump(obj, allow_unicode=True, sort_keys=False, default_flow_style=False)
 
 
@@ -79,8 +86,9 @@ def read_yaml(path: str | os.PathLike, default: Any = None) -> Any:
     p = Path(path)
     if not p.exists():
         return default
+    yaml, loader = _yaml_lib()
     with open(p, encoding="utf-8") as f:
-        data = yaml.load(f, Loader=_Loader)
+        data = yaml.load(f, Loader=loader)
     return default if data is None else data
 
 

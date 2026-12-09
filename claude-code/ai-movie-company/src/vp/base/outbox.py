@@ -1,4 +1,4 @@
-"""Infocenter v1-slim client: local spool, sealed NDJSON batches, gzip blobs, and disk cap."""
+"""Infocenter v1-slim client: local spool, immutable staging, sealed NDJSON batches, gzip blobs, and disk cap."""
 from __future__ import annotations
 
 import gzip
@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -17,6 +19,38 @@ MAX_INLINE_BODY_BYTES = 60 * 1024
 DISK_CAP_BYTES = 200 * 1024 * 1024
 SENT_KEEP_DAYS = 14
 BATCH_MAX_LINES = 500
+BATCH_MAX_BYTES = 4 * 1024 * 1024
+_REF_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_REF_BAD_RE = re.compile(r"[^A-Za-z0-9_.:-]+")
+
+
+def _sanitize_ref(val: str | None) -> str | None:
+    if not isinstance(val, str) or not val.strip():
+        return None
+    s = _REF_BAD_RE.sub("_", val.strip())[:128]
+    return s if _REF_RE.match(s) else None
+
+
+def _split_ndjson_lf(text: str) -> list[str]:
+    """Split NDJSON strictly on LF (never split on Unicode U+2028/U+2029 inside JSON strings)."""
+    return [ln for ln in text.split("\n") if ln.strip()]
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=str(path.parent))
+    try:
+        os.chmod(tmp, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def stable_event_id(install_key: str, source_key: str) -> str:
@@ -26,7 +60,7 @@ def stable_event_id(install_key: str, source_key: str) -> str:
 
 
 def dumps(obj: dict[str, Any]) -> str:
-    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
 def blob_text(gz_bytes: bytes) -> str | None:
@@ -53,11 +87,7 @@ class Outbox:
         sha = hashlib.sha256(gz).hexdigest()
         bpath = paths.blobs_dir(self.home) / f"{sha}.gz"
         if not bpath.exists():
-            fd = os.open(bpath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-            try:
-                os.write(fd, gz)
-            finally:
-                os.close(fd)
+            _atomic_write_bytes(bpath, gz)
         return {"sha256": sha, "bytes": len(gz), "encoding": "gzip", "media": media}
 
     def enqueue(
@@ -106,14 +136,14 @@ class Outbox:
             "body_v": 1,
             "body": clean_body,
         }
-        if session:
-            ev["session"] = session[:128]
-        if project:
-            ev["project"] = project[:128]
-        if episode_id:
-            ev["episode_id"] = episode_id[:128]
-        if parent_id:
-            ev["parent_id"] = parent_id[:128]
+        if (s_val := _sanitize_ref(session)):
+            ev["session"] = s_val
+        if (p_val := _sanitize_ref(project)):
+            ev["project"] = p_val
+        if (ep_val := _sanitize_ref(episode_id)):
+            ev["episode_id"] = ep_val
+        if (par_val := _sanitize_ref(parent_id)):
+            ev["parent_id"] = par_val
         if blob_ref is not None:
             ev["blob"] = blob_ref
 
@@ -126,45 +156,95 @@ class Outbox:
         return ev
 
 
+def _write_stable_batch(sdir: Path, chunk: list[str]) -> Path:
+    """Write a sealed batch atomically with a deterministic content-derived batch ID."""
+    payload = ("\n".join(chunk) + "\n").encode("utf-8")
+    batch_id = hashlib.sha256(payload).hexdigest()[:32]
+    bpath = sdir / f"batch-{batch_id}.jsonl"
+    if not bpath.exists():
+        _atomic_write_bytes(bpath, payload)
+    return bpath
+
+
 def seal_batches(home: Path, scrubber: scrub.Scrubber) -> list[Path]:
-    """Re-scrub current.jsonl and seal into immutable batch-<uuid>.jsonl files."""
+    """Crash-safely rotate current.jsonl to immutable staging and seal into stable batch-<sha>.jsonl files."""
     sdir = paths.spool_dir(home)
+    if not sdir.exists():
+        return []
     cur = sdir / "current.jsonl"
-    if not cur.exists():
+
+    # Never append into an existing staging file (which could fuse a partial line with a replay).
+    # Instead, atomically move current.jsonl to its own unique immutable staging file.
+    if cur.exists():
+        new_staging = sdir / f"staging-{uuid.uuid4().hex}.jsonl"
+        os.replace(cur, new_staging)
+
+    staging_files: list[Path] = []
+    legacy_staging = sdir / "current.sealing.jsonl"
+    if legacy_staging.exists():
+        staging_files.append(legacy_staging)
+    staging_files.extend(sorted(sdir.glob("staging-*.jsonl")))
+
+    if not staging_files:
         return sorted(sdir.glob("batch-*.jsonl"))
 
-    raw_lines = [ln for ln in cur.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    cur.unlink(missing_ok=True)
-
-    # Re-scrub every queued event right before sealing so scrubber upgrades protect old queued items
     cleaned_lines: list[str] = []
-    for ln in raw_lines:
+    processed_staging: list[Path] = []
+    for stf in staging_files:
         try:
-            ev = json.loads(ln)
-        except ValueError:
+            raw_text = stf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            # Leave unreadable staging file intact on disk for retry
             continue
-        if isinstance(ev, dict) and ev.get("bucket") != "A" and isinstance(ev.get("body"), dict):
-            ev["body"] = scrubber.value(ev["body"])
-        cleaned_lines.append(dumps(ev))
+        before = len(cleaned_lines)
+        for ln in _split_ndjson_lf(raw_text):
+            try:
+                ev = json.loads(ln)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            if ev.get("bucket") != "A" and isinstance(ev.get("body"), dict):
+                ev["body"] = scrubber.value(ev["body"])
+            cleaned_lines.append(dumps(ev))
+        if len(cleaned_lines) > before:
+            processed_staging.append(stf)
+        else:
+            # Preserve evidence without parsing an unusable file on every flush.
+            bad = stf.with_name(stf.name + ".bad")
+            if bad.exists():
+                bad = stf.with_name(f"{stf.name}-{uuid.uuid4().hex}.bad")
+            stf.rename(bad)
 
-    for i in range(0, len(cleaned_lines), BATCH_MAX_LINES):
-        chunk = cleaned_lines[i : i + BATCH_MAX_LINES]
-        bpath = sdir / f"batch-{uuid.uuid4().hex}.jsonl"
-        fd = os.open(bpath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        try:
-            os.write(fd, ("\n".join(chunk) + "\n").encode("utf-8"))
-        finally:
-            os.close(fd)
+    chunk: list[str] = []
+    chunk_bytes = 0
+    for line in cleaned_lines:
+        lbytes = len(line.encode("utf-8")) + 1
+        if chunk and (len(chunk) >= BATCH_MAX_LINES or chunk_bytes + lbytes > BATCH_MAX_BYTES):
+            _write_stable_batch(sdir, chunk)
+            chunk = []
+            chunk_bytes = 0
+        chunk.append(line)
+        chunk_bytes += lbytes
+    if chunk:
+        _write_stable_batch(sdir, chunk)
 
+    # Remove ONLY successfully read & sealed staging files AFTER every batch is durably fsynced on disk
+    for stf in processed_staging:
+        stf.unlink(missing_ok=True)
     return sorted(sdir.glob("batch-*.jsonl"))
 
 
 def pending_events(home: Path) -> list[tuple[dict[str, Any], bytes | None]]:
-    """Return all currently waiting events (from sealed batches and current.jsonl) with optional blob bytes."""
+    """Return all currently waiting events (from sealed batches, staging, and current.jsonl) with optional blob bytes."""
     sdir = paths.spool_dir(home)
     if not sdir.exists():
         return []
-    files = sorted(sdir.glob("batch-*.jsonl"))
+    files: list[Path] = sorted(sdir.glob("batch-*.jsonl"))
+    legacy = sdir / "current.sealing.jsonl"
+    if legacy.exists():
+        files.append(legacy)
+    files.extend(sorted(sdir.glob("staging-*.jsonl")))
     cur = sdir / "current.jsonl"
     if cur.exists():
         files.append(cur)
@@ -172,15 +252,15 @@ def pending_events(home: Path) -> list[tuple[dict[str, Any], bytes | None]]:
     items: list[tuple[dict[str, Any], bytes | None]] = []
     for f in files:
         try:
-            lines = f.read_text(encoding="utf-8").splitlines()
+            lines = _split_ndjson_lf(f.read_text(encoding="utf-8"))
         except OSError:
             continue
         for ln in lines:
-            if not ln.strip():
-                continue
             try:
                 ev = json.loads(ln)
             except ValueError:
+                continue
+            if not isinstance(ev, dict):
                 continue
             packed: bytes | None = None
             blob = ev.get("blob")
@@ -196,7 +276,7 @@ def pending_events(home: Path) -> list[tuple[dict[str, Any], bytes | None]]:
 
 
 def enforce_retention_and_cap(home: Path) -> None:
-    """Drop sent batches older than 14 days and enforce 200 MiB total cap."""
+    """Drop sent batches older than 14 days, GC unreferenced blobs safely, and enforce 200 MiB total cap."""
     cutoff = time.time() - SENT_KEEP_DAYS * 86400
     sdir = paths.sent_dir(home)
     if sdir.exists():
@@ -206,6 +286,46 @@ def enforce_retention_and_cap(home: Path) -> None:
                     p.unlink(missing_ok=True)
             except OSError:
                 pass
+
+    # GC blobs no longer referenced by any pending spool file.
+    # If ANY spool file is unreadable or has a malformed line, abort GC so referenced blobs are never deleted!
+    b_blobs = paths.blobs_dir(home)
+    if b_blobs.exists():
+        referenced: set[str] = set()
+        incomplete_scan = False
+        sp = paths.spool_dir(home)
+        if sp.exists():
+            spool_files = (
+                list(sp.glob("batch-*.jsonl"))
+                + list(sp.glob("staging-*.jsonl"))
+                + [sp / "current.jsonl", sp / "current.sealing.jsonl"]
+            )
+            for f in spool_files:
+                if not f.is_file():
+                    continue
+                try:
+                    raw_text = f.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    incomplete_scan = True
+                    break
+                for ln in _split_ndjson_lf(raw_text):
+                    try:
+                        ev = json.loads(ln)
+                    except ValueError:
+                        incomplete_scan = True
+                        break
+                    if not isinstance(ev, dict):
+                        incomplete_scan = True
+                        break
+                    blob = ev.get("blob")
+                    if isinstance(blob, dict) and isinstance(blob.get("sha256"), str):
+                        referenced.add(blob["sha256"])
+                if incomplete_scan:
+                    break
+        if not incomplete_scan:
+            for bp in b_blobs.glob("*.gz"):
+                if bp.stem not in referenced:
+                    bp.unlink(missing_ok=True)
 
     bdir = paths.base_dir(home)
     if not bdir.exists():

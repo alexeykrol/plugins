@@ -40,6 +40,7 @@ from typing import Any, Callable
 
 from ..core import progress
 from ..core.io import atomic_write, parse_iso
+from ..core.publish_lock import PublishLockedRehearsal, require_publish_unlocked
 from . import youtube_signin as signin
 from .publisher import (API_COSTS, Publisher, PublisherError, UploadOutcomeUnknown,
                         SNIPPET_FIELDS)
@@ -217,6 +218,8 @@ class YouTubePublisher(Publisher):
 
     # ---- plumbing ----------------------------------------------------------------------
     def svc(self) -> Any:
+        # Request builders must not load credentials (which may refresh) in rehearsal.
+        require_publish_unlocked()
         if self._service is None:
             from googleapiclient.discovery import build
             creds = self._credentials or load_credentials(self.cfg.get("token_path"))
@@ -228,6 +231,8 @@ class YouTubePublisher(Publisher):
         return self._service
 
     def http(self) -> Any:
+        # Resumable probes and chunks can use a transport without going through svc().
+        require_publish_unlocked()
         return self._http_obj if self._http_obj is not None else self.svc()._http
 
     def _quota(self, api: str) -> None:
@@ -240,7 +245,7 @@ class YouTubePublisher(Publisher):
         self._quota(api)
         try:
             return make(self.svc()).execute(num_retries=0)
-        except (PublisherError, ImportError):
+        except (PublishLockedRehearsal, PublisherError, ImportError):
             raise
         except Exception as e:
             raise classify_exception(e, api) from None
@@ -249,6 +254,8 @@ class YouTubePublisher(Publisher):
              headers: dict[str, str] | None = None) -> tuple[Any, bytes]:
         try:
             resp, content = self.http().request(uri, method=method, body=body, headers=headers or {})
+        except PublishLockedRehearsal:
+            raise
         except Exception as e:
             raise classify_exception(e, op) from None
         return resp, content if isinstance(content, bytes) else (content or "").encode("utf-8")

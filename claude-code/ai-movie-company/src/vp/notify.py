@@ -367,6 +367,14 @@ def run(action: str, lang: str | None = None) -> dict:
         return _status(state, ok=False, reason="Elsa could not complete notification setup on this Mac.")
 
 
+def disable_on_withdraw() -> dict | None:
+    """Deregister APNs token on consent withdrawal (retryable if /forget fails)."""
+    path = vp_home() / "notify.json"
+    if not os.path.lexists(path):
+        return None
+    return run("off")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="vp notify", description="Elsa's optional macOS notifications")
     sub = parser.add_subparsers(dest="action", required=True)

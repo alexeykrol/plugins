@@ -108,10 +108,17 @@ def main(argv: list[str]) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"base: the stop could not be removed — {e}")
             return 1
+        if res.get("blocked"):
+            print(f"base: the stop could not be removed — {res['why']}")
+            return 1
         print(f"base: ON ({res['why']})" if res["collecting"] else f"base: stop removed, gate still closed ({res['why']})")
         return 0
     if a.cmd == "set-key":
-        ok = client.save_credentials(a.install_id, a.key, a.url)
+        home = paths.vp_home()
+        link_info = gate_mod._read_active_link(home)
+        lkh = link_info[0] if link_info else None
+        lat = link_info[1].strftime("%Y-%m-%dT%H:%M:%SZ") if link_info else None
+        ok = client.save_credentials(a.install_id, a.key, a.url, link_key_hash=lkh, linked_at=lat, home=home)
         print("saved" if ok else "invalid credentials")
         return 0 if ok else 2
     return 2

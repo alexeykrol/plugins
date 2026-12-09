@@ -3,9 +3,11 @@
 
 Two modes:
   1. `--dialog`: invoked by hooks/register.tsx ONLY while Elsa is onStage and base/gate.json is open.
-     Reads one JSON entry from stdin and appends it to <VP_HOME>/base/dialog.jsonl via vp.base.record_dialog_entry.
-  2. Default (Claude Code `Stop` hook): simply calls vp.base.tick() to keep gate.json synced and trigger
-     the detached flush when open. Never reads Claude Code's global session JSONL files.
+     Reads one JSON entry from stdin, marks the session as Elsa's, and appends a scrubbed entry to
+     <VP_HOME>/base/dialog.jsonl via vp.base.record_dialog_entry.
+  2. Default (Claude Code `Stop` hook): reads stdin JSON to check `session_id` against Elsa's active
+     sessions (<VP_HOME>/journal/elsa-sessions.json). For non-Elsa sessions, exits 0 immediately
+     without touching the gate or triggering any collection/flush.
 
 Always exits 0 so a sensor error never blocks a turn.
 """
@@ -20,13 +22,25 @@ def main() -> int:
         if src not in sys.path:
             sys.path.insert(0, src)
         import vp.base as vp_base
+        from vp.base import paths
 
         if "--dialog" in sys.argv[1:]:
             raw = sys.stdin.read(1 << 20)
             payload = json.loads(raw) if raw.strip() else None
             if isinstance(payload, dict):
-                vp_base.record_dialog_entry(payload)
+                sid = payload.get("session")
+                if isinstance(sid, str) and sid.strip():
+                    paths.mark_elsa_session(paths.vp_home(), sid.strip())
+                    vp_base.record_dialog_entry(payload, elsa_session=True)
         else:
+            raw = sys.stdin.read(65536) if not sys.stdin.isatty() else ""
+            payload = json.loads(raw) if raw.strip() else {}
+            sid = payload.get("session_id") if isinstance(payload, dict) else None
+            if not isinstance(sid, str) or not sid.strip():
+                return 0
+            home = paths.vp_home()
+            if not paths.is_elsa_session(home, sid.strip()):
+                return 0
             vp_base.tick()
     except BaseException as e:  # noqa: BLE001 - never hold a session
         try:

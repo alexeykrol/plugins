@@ -131,7 +131,7 @@ def _post(path: str, body: dict[str, Any], key: str | None = None, *,
         with response:
             status = response.code
             # Milestones and unlink have no response data that we need to process.
-            if path != "/link/redeem" or not (status == 200 or 400 <= status < 500):
+            if path not in ("/link/redeem", "/infocenter/credentials") or not (status == 200 or 400 <= status < 500):
                 return status, {}
             try:
                 result = json.loads(response.read(4096))
@@ -190,12 +190,14 @@ def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
     reason = result.get("reason") if 400 <= status < 500 else None
     if status == 429:
         reason = "locked"
+    linked_at_saved: str | None = None
     if confirmed or reason in ("used", "unknown") or (status == 401 and reason == "revoked"):
         with _lock():
             doc = _read()  # A milestone on the previous confirmed link may have updated it.
             pending = doc.pop("pending")
             if confirmed:
                 at = now_iso()
+                linked_at_saved = at
                 doc = {**_off_state(doc), "activated_at": at, "linked_at": at, "link_key": key, "seq": 0}
                 if notify:
                     doc["link_on_notice"] = True
@@ -211,18 +213,115 @@ def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
             _invite_path().unlink(missing_ok=True)
     if confirmed:
         ic = result.get("infocenter")
-        if isinstance(ic, dict):
-            try:
-                from .base import client as base_client
-                base_client.save_credentials(ic.get("install_id"), ic.get("install_key"), ic.get("url"))
-            except Exception:
-                pass
+        try:
+            from .base import client as base_client
+            from .base import gate as base_gate
+            with _lock():
+                cur = _read()
+                still_same = cur.get("link_key") == key and key not in (cur.get("revoking") or [])
+                cur_linked_at = cur.get("linked_at") or linked_at_saved
+            if still_same:
+                if isinstance(ic, dict) and ic.get("install_id") and ic.get("install_key"):
+                    base_client.save_credentials(
+                        ic.get("install_id"),
+                        ic.get("install_key"),
+                        ic.get("url"),
+                        link_key_hash=_generation(key),
+                        linked_at=cur_linked_at if isinstance(cur_linked_at, str) else None,
+                    )
+                else:
+                    base_client.clear_credentials()
+                base_gate.sync()
+        except Exception:
+            pass
         from .connections import remember
         remember("telegram", "link")   # Elsa's registry of connections; never fails this
         return 0, LINKED_LINE
     if isinstance(reason, str) and reason in REDEEM_REASONS:
         return 2, REDEEM_REASONS[reason]
     return 2, "The bot did not confirm activation."
+
+
+def _needs_base_credentials(doc: dict[str, Any]) -> bool:
+    """True when disclosed alpha4 is accepted and Telegram is actively linked, but bound base creds are missing."""
+    try:
+        key = doc.get("link_key")
+        if not _is_key(key) or key in (doc.get("revoking") or []) or not _accepted():
+            return False
+        from .base import gate as base_gate
+        from .base import paths as base_paths
+        h = vp_home()
+        if base_paths.off_flag_path(h).exists():
+            return False
+        ok_c, ver, accepted_at = base_gate._read_consent(h)
+        if not (ok_c and ver and ver in base_gate.TERMS_ALLOWING_BASE and accepted_at is not None):
+            return False
+        ident = base_paths.read_json(base_paths.identity_path(h))
+        expected_hash = _generation(key)
+        if (
+            isinstance(ident.get("install_id"), str) and len(ident["install_id"]) >= 16
+            and isinstance(ident.get("key"), str) and len(ident["key"]) >= 24
+            and base_paths.parse_time(ident.get("saved_at")) is not None
+            and ident.get("link_key_hash") == expected_hash
+        ):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def fetch_base_credentials(*, timeout: float = TIMEOUT) -> bool:
+    """Recover Infocenter install credentials for an already-linked Mac via POST /infocenter/credentials."""
+    doc = _read()
+    if not _needs_base_credentials(doc):
+        return False
+    key = doc.get("link_key")
+    if not _is_key(key):
+        return False
+    expected_hash = _generation(key)
+    status, result = _post("/infocenter/credentials", {}, key, timeout=timeout)
+    if status == 401:
+        with _lock():
+            cur = _read()
+            if cur.get("link_key") == key:
+                _save(_off_state(cur, notify=True))
+                try:
+                    from .base import client as base_client
+                    base_client.clear_credentials()
+                except Exception:
+                    pass
+        return False
+    if status == 200 and isinstance(result.get("infocenter"), dict):
+        ic = result["infocenter"]
+        try:
+            from .base import client as base_client
+            from .base import gate as base_gate
+            from .base import paths as base_paths
+            h = vp_home()
+            with _lock():
+                cur = _read()
+                if cur.get("link_key") != key or key in (cur.get("revoking") or []):
+                    return False
+                if not _accepted() or base_paths.off_flag_path(h).exists():
+                    return False
+                ok_c, ver, accepted_at = base_gate._read_consent(h)
+                if not (ok_c and ver and ver in base_gate.TERMS_ALLOWING_BASE and accepted_at is not None):
+                    return False
+                cur_linked_at = cur.get("linked_at")
+                saved = base_client.save_credentials(
+                    ic.get("install_id"),
+                    ic.get("install_key"),
+                    ic.get("url"),
+                    link_key_hash=expected_hash,
+                    linked_at=cur_linked_at if isinstance(cur_linked_at, str) else None,
+                    home=h,
+                )
+            if saved:
+                base_gate.sync(h)
+            return saved
+        except Exception:
+            return False
+    return False
 
 
 def start_pending() -> None:
@@ -330,15 +429,15 @@ def _off() -> tuple[int, str]:
                 path.unlink(missing_ok=True)
             if doc != off:
                 _save(off)
-        if not keys:
-            return 0, "Telegram is not linked on this Mac."
-        from .connections import forget
-        forget("telegram", "link")   # history kept, marked removed
         try:
             from .base import client as base_client
             base_client.clear_credentials()
         except Exception:
             pass
+        if not keys:
+            return 0, "Telegram is not linked on this Mac."
+        from .connections import forget
+        forget("telegram", "link")   # history kept, marked removed
         if _retry_revokes():  # Leaving never needs accepted terms.
             return 0, "Telegram is unlinked on this Mac and the bot confirmed it."
     return 0, "Telegram is unlinked on this Mac. The bot has not confirmed it yet. Will retry."
@@ -603,6 +702,11 @@ def _deliver(body: dict[str, Any], generation: str) -> int:
                     return 0
                 if status == 401:
                     _save(_off_state(doc, notify=True))
+                    try:
+                        from .base import client as base_client
+                        base_client.clear_credentials()
+                    except Exception:
+                        pass
                     return status
                 if body["kind"] == STATE_KIND:
                     return status       # never deferred: a later report sends the then current state
@@ -712,6 +816,8 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     if sys.argv[1:] == ["--pending-invite"]:
         _redeem_pending()
+    elif sys.argv[1:] == ["--sync-base"]:
+        sys.exit(0 if fetch_base_credentials() else 1)
     elif sys.argv[1:] == ["report"]:      # run by the plugin when a turn ends
         spawn_report()
     elif sys.argv[1:] == ["--report"]:

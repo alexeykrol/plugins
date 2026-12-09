@@ -29,6 +29,10 @@ class CostJournal:
         for k in _NUMERIC:
             rec[k] = fields.pop(k, 0) or 0
         rec.update(fields)
+        from ..base import paths as base_paths
+        elsa_sid = base_paths.current_elsa_session(self.path.parent)
+        if elsa_sid and "elsa_session" not in rec:
+            rec["elsa_session"] = elsa_sid
         append_line(self.path, json.dumps(rec, ensure_ascii=False, default=str))
         from .. import telemetry
         # numbers and model/op names only; the job id stays local (vp.telemetry allowlist)
