@@ -579,11 +579,6 @@
   }
 
   function receiveSettings(message) {
-    if (message.open === true) {
-      // The terms are not accepted: the panel opens where they are.
-      activateTab(byId('tab-settings'));
-      return;
-    }
     if (!settingsPending || settingsOffline || message.id !== settingsPending.id) return;
     const state = sanitizeSettings(message.state);
     const action = settingsPending.action;

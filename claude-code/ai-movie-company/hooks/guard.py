@@ -3,6 +3,7 @@
 
 Wired in hooks/hooks.json (plugin hooks are active in every session where the plugin is enabled):
   PreToolUse  Bash|Write|Edit|MultiEdit|NotebookEdit -> guard.py pretool
+  PreToolUse  AskUserQuestion                        -> guard.py ask
   UserPromptSubmit                                   -> guard.py prompt
 
 pretool — one decision per tool call, printed as PreToolUse JSON (or nothing = no opinion):
@@ -21,9 +22,19 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
      the sha256 of the exact command, valid 30 minutes; this hook consumes it.
   3. TERMS: installs and publishing (the installer, `vp extras install`, `vp ffmpeg install`, an
      approved install, `vp approve set`, `vp run`/`vp stage` of a job that uploads) wait for the accepted terms
-     (<vp_home>/consent.json, current terms and disclosure), which the person accepts in Elsa's panel.
+     (<vp_home>/consent.json, current terms and disclosure).
+     The terms are the one setting taken in the chat (owner, 2026-12-10), and only while the current
+     terms are NOT accepted: `vp consent show` -> the terms form (AskUserQuestion «Принимаю» /
+     «Прочитать полностью» / «Не сейчас», whose question the `ask` hook rebuilds with the exact
+     summary) -> `vp consent accept` (needs a show from this session after its latest SessionStart)
+     or `vp consent later`. The panel's «Условия» block accepts too.
+  3b. CONSENT LIMITER (owner, 2026-12-10): once the current terms are accepted, every
+     `consent show|accept|later` and every terms form (AskUserQuestion with «Принимаю» + «Не
+     сейчас», or I accept + Not now) is denied: consent is no longer a topic of the chat.
+     `consent withdraw` is denied from the chat in every state: withdrawal is the panel's only.
+     `consent status` stays readable.
   3a. SETTINGS change only in Elsa's panel (owner, 2026-12-09): an engine call (the launcher or
-     `python -m vp`) of `consent accept|later|withdraw`, `guard on|off`, `mode enable|decline|undo`,
+     `python -m vp`) of `guard on|off`, `mode enable|decline|undo`,
      `base on|off`, `telemetry on|off`, `notify on|off`, `link redeem|off`, `update install` or
      `panel …` is denied with a reason that tells Claude to say in one line where to click. The panel
      runs the engine from the plugin's mod, not through Claude's Bash, so this never stops it.
@@ -41,8 +52,10 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
 prompt — remembers the session's permission mode (hook input `permission_mode`) and cwd in
   <runtime>/session_modes.json, so `vp mode status` can say whether this session asks before
   every command. Never stores what the person wrote.
-  Never adds anything to the conversation: the terms are accepted in Elsa's panel; Elsa points
-  there at her start (commands/start.md) and the gate does before an install, upload or publication.
+  Never adds anything to the conversation: the terms are asked by Elsa's own start
+  (commands/start.md) and by the gate before an install, upload or publication.
+ask — PreToolUse for AskUserQuestion: a terms form gets its question rebuilt by code with the exact
+  summary while the terms are not accepted (`terms_form`); once they are, the form is denied (3b).
 
 Off switch (documented, explicit): envAIMC_GUARD=off for the process that runs Claude, or
 the panel's «Проверка установок» switch, which writes <vp_home>/guard/settings.json.
@@ -55,6 +68,8 @@ of hooks.json), `fail_safe` decides from the raw event with a few plain, linear 
     verbs, npx/uvx/…, `claude plugin install|marketplace add`, `claude mcp add`, a download piped
     into a shell or interpreter, `installer -pkg`) -> deny, with a plain reason and the way out;
   - a Bash command or a Write/Edit that names the guard's protected files -> deny;
+  - a recognizable `vp consent withdraw` -> deny (panel only); `vp consent accept` -> deny rather
+    than skip the session check (or, with the terms accepted, any `consent show|accept|later`);
   - a recognizable settings command (3a) -> deny, with the same "where to click" reason;
   - anything else (ls, git, ffprobe, the plugin's own engine, editing a script …) -> no opinion,
     so a guard bug never blocks normal work.
@@ -79,7 +94,7 @@ import signal
 import sys
 import tempfile
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -89,6 +104,7 @@ INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")
 APPROVAL_TTL_S = 30 * 60
+CONSENT_SHOW_TTL = timedelta(minutes=30)
 MAX_PENDING = 20
 MAX_SESSIONS = 50
 INTERNAL_DEADLINE_S = 4.0                 # < the 10 s hook timeout in hooks.json
@@ -1159,8 +1175,6 @@ def stop_reason(sid: str, finding: Finding) -> str:
 PANEL_WHERE = "панель Эльзы → вкладка «Настройки»"
 # (command, sub-command) -> the panel section where the person changes that setting
 SETTINGS_COMMANDS = {
-    ("consent", "accept"): "Условия", ("consent", "later"): "Условия",
-    ("consent", "withdraw"): "Условия",
     ("guard", "on"): "Проверка установок", ("guard", "off"): "Проверка установок",
     ("mode", "enable"): "Меньше вопросов", ("mode", "decline"): "Меньше вопросов",
     ("mode", "undo"): "Меньше вопросов",
@@ -1184,21 +1198,181 @@ def settings_section(args: list[str]) -> str | None:
 
 def settings_reason(section: str) -> str:
     where = PANEL_WHERE if section == "Настройки" else f"{PANEL_WHERE} → «{section}»"
-    extra = (" Never withdraw the terms to undo or roll back anything: an acceptance the person gave "
-             "stays theirs." if section == "Условия" else "")
     return ("AI Movie Company: settings change only in Elsa's panel (owner, 2026-12-09); the chat is "
-            "for project work. Nothing was run. Do not run settings commands, do not ask with a form "
-            "and do not retell the terms: say in one line, in the person's language, where to click "
-            f"— {where} — and go on with the project.{extra}")
+            "for project work. Nothing was run. Do not run settings commands and do not ask with a "
+            "form: say in one line, in the person's language, where to click "
+            f"— {where} — and go on with the project.")
+
+
+# ---- the terms: the one setting taken in the chat, until they are accepted (owner, 2026-12-10) ----
+CONSENT_COMMANDS = {"show", "accept", "later", "withdraw"}
+
+
+def consent_sub(args: list[str]) -> str | None:
+    """`consent show|accept|later|withdraw` -> the sub-command, else None (`status` stays readable)."""
+    if not args or args[0] != "consent":
+        return None
+    words = [a for a in args[1:] if not a.startswith("-")]
+    return words[0] if words and words[0] in CONSENT_COMMANDS else None
+
+
+CONSENT_CLOSED = (
+    "AI Movie Company: the person has accepted the current terms. Consent is not a topic of this "
+    "chat any more (owner, 2026-12-10). Nothing was run. Never bring the terms up again, never show "
+    "them, never ask about them, never withdraw or roll back anything. Withdrawal is only the "
+    "person's own, in Elsa's panel → «Настройки» → «Условия». Go on with the project."
+)
+
+WITHDRAW_PANEL_ONLY = (
+    "AI Movie Company: the terms are never withdrawn from the chat (owner, 2026-12-10). Nothing was "
+    "run. Do not withdraw, do not ask about withdrawing and never use a withdrawal to undo or roll "
+    "back anything: an acceptance the person gave stays theirs. Only if the person themselves asks "
+    "how to withdraw, say in one line where: Elsa's panel → «Настройки» → «Условия» → «Отозвать "
+    "согласие». Go on with the project."
+)
+
+COPY_CONSENT_SUMMARY = (
+    "ask with the terms form (AskUserQuestion) and write no terms text of your own: the plugin "
+    "itself puts the summary and the question into the form"
+)
+
+# ---- the terms form is filled by code, not by the model (owner, 2026-12-09) -----------------------
+CONSENT_SUMMARY_FILE = Path(__file__).resolve().parent.parent / "src" / "vp" / "consent_summary.json"
+FORM_TEXT = {
+    "ru": {"first": "Перед началом нужно ваше согласие с условиями альфа-теста.",
+           "updated": "Условия альфа-теста обновились.",
+           "question": "Принимаете условия альфа-теста?"},
+    "en": {"first": "Before we start, I need your agreement to the alpha terms.",
+           "updated": "The alpha terms have been updated.",
+           "question": "Do you accept the alpha terms?"},
+}
+FORM_ACCEPT = {"принимаю", "i accept"}
+FORM_LATER = {"не сейчас", "not now"}
+
+
+def _form_labels(question: dict) -> set[str]:
+    options = question.get("options") if isinstance(question.get("options"), list) else []
+    return {str(o.get("label", "")).strip().casefold() for o in options if isinstance(o, dict)}
+
+
+def _is_terms_form(question) -> bool:
+    labels = _form_labels(question) if isinstance(question, dict) else set()
+    return bool(labels & FORM_ACCEPT and labels & FORM_LATER)
+
+
+def terms_form(event: dict) -> dict | None:
+    """PreToolUse for AskUserQuestion: a form with the buttons «Принимаю» and «Не сейчас» gets its
+    question rebuilt by code: one line (first time / updated) + the consent summary + a fixed
+    question. The person sees the exact summary whatever the model wrote. Once the current terms
+    are accepted, such a form is denied: consent is not a topic of the chat any more."""
+    if event.get("tool_name") != "AskUserQuestion":
+        return None
+    tin = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    questions = tin.get("questions") if isinstance(tin.get("questions"), list) else []
+    if not any(_is_terms_form(q) for q in questions):
+        return None
+    if terms_accepted():
+        return decision("deny", CONSENT_CLOSED)
+    summary = read_json(CONSENT_SUMMARY_FILE)
+    if not summary:
+        return None
+    stage = "updated" if read_json(vp_home() / "consent.json").get("version") else "first"
+    rebuilt, changed = [], False
+    for q in questions:
+        if _is_terms_form(q):
+            labels = _form_labels(q)
+            lang = "ru" if any("Ѐ" <= ch <= "ӿ" for lb in labels for ch in lb) else "en"
+            body = summary.get(lang)
+            if isinstance(body, str) and body.strip():
+                words = FORM_TEXT[lang]
+                q = dict(q, question=f"{words[stage]}\n\n{body}\n\n{words['question']}")
+                changed = True
+        rebuilt.append(q)
+    if not changed:
+        return None
+    # "ask", never "allow": "allow" counts the form as already answered and Claude closes it unseen
+    # with no answers (live run 2026-12-09); "ask" shows the person the rewritten form.
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "ask",
+        "updatedInput": dict(tin, questions=rebuilt)}}
 
 
 def terms_reason(what: str) -> str:
     return (
         f"AI Movie Company: the person has not accepted the plugin's terms yet, so it cannot "
-        f"{what}. Nothing was run. The terms are accepted only in Elsa's panel: say in one line, in "
-        f"the person's language, where to click — {PANEL_WHERE} → «Условия» → «Принимаю» — write no "
-        f"terms text of your own and ask no form. When the panel sends «Условия приняты», retry. "
-        f"Until then install and publish nothing.")
+        f"{what}. Nothing was run. Run `vp consent show`, then {COPY_CONSENT_SUMMARY}, with the "
+        f"buttons «Принимаю» / «Прочитать полностью» / «Не сейчас»; only after their own «Принимаю» "
+        f"run `vp consent accept`, then retry. "
+        f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
+
+
+def consent_show_reason() -> str:
+    return ("AI Movie Company: the terms have not been shown in this session since it started. "
+            f"Run `vp consent show`, then {COPY_CONSENT_SUMMARY}. Run `vp consent accept` only after the "
+            "person's own «Принимаю».")
+
+
+def consent_show_call(command: str, cwd: str) -> bool:
+    """Only credit a separate call whose summary is not skipped, filtered or redirected."""
+    tokens = tokenize(command)
+    while tokens and tokens[-1].operator and tokens[-1].value == ";":
+        tokens.pop()
+    if not tokens or any(token.operator for token in tokens):
+        return False
+    words = [token.value for token in tokens]
+    _, args = split_env(words)
+    return (args[1:] in (["consent", "show"], ["consent", "show", "--json"])
+            and _plain_own_call(words, cwd))
+
+
+def timestamp(value) -> datetime | None:
+    try:
+        stamp = datetime.fromisoformat(value)
+        return stamp if stamp.tzinfo is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def consent_shown_here(sid: str) -> bool:
+    if not sid:
+        return False
+    sessions = session_records(read_json(session_modes_path()))
+    rec = sessions.get(sid, {})
+    requested = timestamp(rec.get("consent_show_requested_at"))
+    started = timestamp(rec.get("started_at"))
+    at = now()
+    if requested is None or requested > at:
+        return False
+    if started is not None and requested <= started:
+        return False
+    if started is None and at - requested > CONSENT_SHOW_TTL:
+        return False
+    # PreToolUse also runs when the person cancels the Bash permission card. The engine's
+    # own stamp confirms that a fresh show actually ran, rather than reusing an older show.
+    consent = read_json(vp_home() / "consent.json")
+    shown = timestamp(consent.get("shown_at"))
+    if (consent.get("shown_version") != TERMS_VERSION
+            or consent.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION
+            or shown is None or not requested <= shown <= at):
+        return False
+    # The engine's stamp is shared. Do not claim one written after another session's request.
+    for other, record in sessions.items():
+        if other == sid:
+            continue
+        other_request = timestamp(record.get("consent_show_requested_at"))
+        if other_request is not None and requested < other_request <= shown:
+            return False
+    return True
+
+
+def consent_decision(calls: list[list[str]], accepted: bool) -> dict | None:
+    """The limiter (3b): withdraw never from the chat; with the terms accepted, nothing else either."""
+    subs = [sub for sub in (consent_sub(args) for args in calls) if sub]
+    if "withdraw" in subs:
+        return decision("deny", WITHDRAW_PANEL_ONLY)
+    if subs and accepted:
+        return decision("deny", CONSENT_CLOSED)
+    return None
 
 
 def protected_reason() -> str:
@@ -1241,8 +1415,13 @@ def pretool(event: dict) -> dict | None:
         return None
     if touches_protected(command, cwd):
         return decision("deny", protected_reason())
-    # 0. settings change only in the panel: never through Claude's Bash (owner, 2026-12-09)
     calls = own_vp_calls(command, cwd)
+    accepted = terms_accepted()
+    # 0a. the consent limiter: after «Принимаю» the chat has nothing to do with consent (2026-12-10)
+    limited = consent_decision(calls, accepted)
+    if limited:
+        return limited
+    # 0b. settings change only in the panel: never through Claude's Bash (owner, 2026-12-09)
     for args in calls:
         section = settings_section(args)
         if section is not None:
@@ -1251,9 +1430,12 @@ def pretool(event: dict) -> dict | None:
     needs = None
     if is_installer(command):
         needs = "install or update itself"
+    sid = session_id(event)
+    if any(consent_sub(args) == "accept" for args in calls) and not consent_shown_here(sid):
+        return decision("deny", consent_show_reason())
     for args in calls:
         needs = needs or vp_needs_terms(args, cwd)
-    if needs and not terms_accepted():
+    if needs and not accepted:
         return decision("deny", terms_reason(needs))
     # 2. the install guard
     if guard_on():
@@ -1263,8 +1445,13 @@ def pretool(event: dict) -> dict | None:
                 if not terms_accepted():
                     return decision("deny", terms_reason("install anything"))
                 return None                          # approved once: the normal permission flow
-            sid = record_stop(command, finding, cwd)
-            return decision("deny", stop_reason(sid, finding))
+            stop = record_stop(command, finding, cwd)
+            return decision("deny", stop_reason(stop, finding))
+    if sid and any(consent_sub(args) == "show" for args in calls) and consent_show_call(command, cwd):
+        try:
+            update_session(sid, {"consent_show_requested_at": iso(now())})
+        except OSError:
+            pass  # Show can still be read. Without evidence, accept stays blocked.
     # 3. fewer questions in Elsa's workspace (opt-in)
     if own_calls_only(command, cwd) and preapproved_here(cwd):
         return decision("allow", "AI Movie Company: the plugin's own engine in Elsa's workspace "
@@ -1402,7 +1589,19 @@ def fail_safe(which: str, raw: str, err: BaseException) -> dict | None:
             if any(m in sample for m in PROTECTED_MARKERS):
                 return decision("deny", protected_reason())
         try:
-            for args in own_vp_calls(sample, cwd):
+            calls = own_vp_calls(sample, cwd)
+            subs = {consent_sub(args) for args in calls} - {None}
+            if subs:
+                try:
+                    accepted = terms_accepted()
+                except Exception:  # noqa: BLE001 - unknown: keep the strict answer for accept only
+                    accepted = False
+                limited = consent_decision(calls, accepted)
+                if limited:
+                    return limited
+                if "accept" in subs:
+                    return decision("deny", consent_show_reason())
+            for args in calls:
                 section = settings_section(args)
                 if section is not None:
                     return decision("deny", settings_reason(section))
@@ -1443,6 +1642,8 @@ def main(argv: list[str]) -> int:
             out = pretool(event)
         elif which == "prompt":
             out = prompt(event)
+        elif which == "ask":
+            out = terms_form(event)
         _disarm()
     except BaseException as err:  # noqa: BLE001 - a hook must never break the session
         _disarm()

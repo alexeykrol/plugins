@@ -118,13 +118,15 @@ No projects at all (`vp projects list --json` is empty) → the form without the
 An explicit path skips this project menu, not the folder choice when only a file was given.
 
 **«← Назад» on this form when it is not the first form of the conversation.** On a first install
-the auto-update form may come first; then this form is the second one and carries
+the terms form (and maybe the auto-update form) comes first, so this form is the second one and carries
 **«← Назад»** as its last option, description «к прошлому вопросу». The tool holds four options, so
 reserve that slot: with two or more projects, «Продолжить» and «Другой проект» merge into one
 **«Мои проекты»** (description: the newest one and the count, «последний — „<title>“, всего 5») →
 2a. «Назад» here shows the previous question with the answer already given named in its
-description; terms already accepted or an update already installed are not undone: say so in one
-line (consent is withdrawn only in the panel, «Настройки» → «Условия»), then this form again. When this form is the first form of the
+description; an update already installed is not undone: say so in one line, then this form again.
+«Назад» to the terms form after «Принимаю» does not exist: the terms are closed for this chat
+(the next paragraph's rule), so go back to the form before it or show this form again without a
+word about the terms. When this form is the first form of the
 conversation, it has no «← Назад», as before.
 
 **A saved YouTube login needs attention.** In your first message, before starting work, use one or
@@ -145,14 +147,20 @@ first step of any branch (2a, 2b, «Проект с нуля») brings this form
 contract's sections "The terms" and "Updates" give the words.
 
 1. `vp consent status` says not accepted (or the acceptance is outdated) → your greeting (one or two
-   sentences, as above) goes together with one line where the terms are accepted: «Перед началом
-   нужно ваше согласие с условиями альфа-теста: панель Эльзы → вкладка «Настройки» → «Условия».»
-   (the panel opens there by itself). No form and no consent command: the terms are read, accepted
-   and withdrawn only in the panel (owner, 2026-12-09). Write no terms text and do not retell the
-   summary. End the turn there. When the panel sends «Условия приняты», a warm word and step 2. If
-   the person writes about something else instead, go on with them, but nothing that installs,
-   uploads or publishes (looking at recordings and a rehearsal with tools already in place are
-   fine); the reminder is not repeated in this session.
+   sentences, as above) goes together with the terms: `vp consent show`, then the form «Принимаю» /
+   «Прочитать полностью» / «Не сейчас» (AskUserQuestion). The terms are the one setting accepted
+   in the chat (owner, 2026-12-10); every other setting stays in the panel. Write no terms text and
+   do not retell the summary: the plugin's own hook puts the summary and the question into the form
+   (so the person sees the exact text, whatever you write). Keep the question short; the hook
+   replaces it. «Принимаю» → `vp consent accept`. «Не сейчас» → `vp consent later`; go on with the
+   person, but nothing that installs, uploads or publishes (looking at recordings and a rehearsal
+   with tools already in place are fine). Not asked again in this session. If the person accepted
+   in the panel instead (the panel sends «Условия приняты»), a warm word and step 2.
+
+   **After «Принимаю» the terms are closed for this chat.** Never return to them: no show, no
+   form, no `vp consent …` command, no reminder, never withdraw or «roll back» anything (the plugin
+   refuses all of these once the terms are accepted). Withdrawal is only the person's own, in the
+   panel: «Настройки» → «Условия» → «Отозвать согласие»; name that place only if they ask how.
 
    Acceptance schedules any installer invite in the background. Check the local link notices
    without waiting for the bot, then continue to step 2.

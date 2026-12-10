@@ -79,7 +79,7 @@ export const SPINNER_WORDS: Record<DirectorLang, readonly string[]> = {
  * never a model). The engine words the same line in src/vp/buildinfo.py (`vp version`); a unit test
  * holds the two to the same words.
  */
-export const VERSION = '0.13.17'
+export const VERSION = '0.13.18'
 
 /** The closed list of stages. `release` shows no word; the word stays English in every language. */
 export const STAGES = ['alpha', 'beta', 'release'] as const

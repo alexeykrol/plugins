@@ -8,7 +8,12 @@ The hook `hooks/guard.py` enforces the consent, approval and permission records.
   vp consent show [--json]        the short summary + where the full text is; stamps "shown"
   vp consent accept               after the person's own «Принимаю» (human gate) -> consent.json
   vp consent later                «Не сейчас»: nothing installs or publishes until accepted
-  vp consent withdraw             takes the acceptance back
+  vp consent withdraw             REFUSED: withdrawal is only in the panel (`vp panel withdraw`)
+
+  The terms are the one setting taken in the chat (owner, 2026-12-10), and only until the current
+  terms are accepted. After that (the limiter; it holds even with the hook switched off): `show`
+  stamps nothing and says they are accepted, `accept` is a no-op, `later` is refused (it never
+  overwrites an acceptance).
 
   vp guard status [--json]        on/off, the latest stops (id, what, when)
   vp guard approve <id> --verdict clean|caution [--report P] [--command C]
@@ -41,7 +46,7 @@ The hook `hooks/guard.py` enforces the consent, approval and permission records.
   vp panel link redeem|off        the invite code (on stdin) and the Telegram unlink
 
 Settings change only in the panel (owner, 2026-12-09): hooks/guard.py denies every setting command
-above (and `vp panel …` itself) when Claude runs it through Bash. The panel runs the engine
+above except the terms' chat acceptance (and `vp panel …` itself) when Claude runs it through Bash. The panel runs the engine
 directly from the plugin's mod, outside Claude's tools: its click is the person's own input, so
 `vp panel` needs no record from vp.gates.human.
 
@@ -217,7 +222,7 @@ def require_consent(publisher_kind: str | None, what: str = "upload or publish")
         why = "the terms are not accepted"
     raise ConsentRequired(
         f"{why}; {what} on {publisher_kind or 'youtube'} waits until the person accepts the "
-        f"terms {TERMS_VERSION} in Elsa's panel (Settings tab → «Условия» → «Принимаю»). "
+        f"terms {TERMS_VERSION} in the dialog (`vp consent show`, then their own «Принимаю»). "
         f"Nothing was sent. Rehearsals (publisher: fake) are not affected.")
 
 
@@ -238,6 +243,26 @@ def consent_main(argv: list[str]) -> int:
         # --json: `accepted` carries the answer; exit 0 so the first check of a new install does
         # not show as a failed command (clean-Mac test 2026-12-04, C1). Plain form keeps exit 5.
         return 0 if st["accepted"] or a.json else RC_NOT_ACCEPTED
+    if a.cmd == "withdraw":
+        # Never from the chat (owner, 2026-12-10): the panel withdraws through `vp panel withdraw`.
+        print(f"REFUSED chat-withdraw: the terms are withdrawn only by the person in "
+              f"{PANEL_WHERE} → «Условия» → «Отозвать согласие». Nothing was changed. Never "
+              f"withdraw to undo or roll back anything.")
+        return RC_REFUSED
+    if consent_state()["accepted"]:
+        # The limiter (owner, 2026-12-10): after «Принимаю» the chat has nothing to do with consent.
+        if a.cmd == "accept":
+            print(f"ALREADY ACCEPTED terms {TERMS_VERSION}: nothing to do. Do not bring the terms up again.")
+            return 0
+        if a.cmd == "later":
+            print("REFUSED already-accepted: the current terms are accepted; «later» never overwrites "
+                  "an acceptance. Nothing was changed. Do not bring the terms up again.")
+            return RC_REFUSED
+        data = {"version": TERMS_VERSION, "accepted": True, "files": terms_files()}
+        _out(data, a.json, [f"ACCEPTED terms {TERMS_VERSION}: the person has accepted them. Nothing "
+                            f"to show or ask: do not bring the terms up again. The full text is in "
+                            f"{PANEL_WHERE} → «Условия»."])
+        return 0
     if a.cmd == "show":
         c["shown_at"] = _iso()
         c["shown_version"] = TERMS_VERSION
@@ -245,16 +270,17 @@ def consent_main(argv: list[str]) -> int:
         c["shown_via"] = "chat"
         _write(path, c)
         data = {"version": TERMS_VERSION, "summary_ru": SUMMARY_RU,
-                "summary_en": SUMMARY_EN, "files": terms_files()}
+                "summary_en": SUMMARY_EN, "files": terms_files(),
+                "buttons_ru": ["Принимаю", "Прочитать полностью", "Не сейчас"]}
         _out(data, a.json, [f"full text: {data['files']['ru']}", f"English: {data['files']['en']}", "",
-                            f"NEXT: the terms are accepted only in Elsa's panel. Do not ask in the chat "
-                            f"and do not retell the terms: say in one line where to click "
-                            f"({PANEL_WHERE} → «Условия» → «Принимаю»).",
+                            "NEXT: ask with the terms form (AskUserQuestion: «Принимаю» / "
+                            "«Прочитать полностью» / «Не сейчас»). The plugin itself puts the summary "
+                            "and the question into the form: do not write or retell the terms.",
                             "", data["summary_ru"]])
         return 0
     if a.cmd == "accept":
         if c.get("shown_version") != TERMS_VERSION or c.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION:
-            print("REFUSED terms-not-shown: the terms are accepted in Elsa's panel (Settings tab)")
+            print("REFUSED terms-not-shown: run `vp consent show`, show it to the person, ask")
             return RC_USER_INPUT
         try:
             human.require_user_after([("terms", c.get("shown_at"))])
@@ -263,13 +289,9 @@ def consent_main(argv: list[str]) -> int:
         _accept(c, "chat")
         print(f"ACCEPTED terms {TERMS_VERSION}")
         return 0
-    if a.cmd == "later":
-        c["later_at"] = _iso()
-        _write(path, c)
-        print("LATER: nothing will be installed or published until the terms are accepted")
-        return 0
-    _withdraw(c)
-    print("WITHDRAWN: installs and publishing wait for the terms again")
+    c["later_at"] = _iso()
+    _write(path, c)
+    print("LATER: nothing will be installed or published until the terms are accepted")
     return 0
 
 
@@ -360,7 +382,7 @@ def guard_main(argv: list[str]) -> int:
             print(f"REFUSED unknown-stop {a.id}: run the command once to get a stop id")
             return RC_REFUSED
         if not consent_state()["accepted"]:
-            print(f"REFUSED terms-not-accepted: the terms are accepted in {PANEL_WHERE} → «Условия»")
+            print("REFUSED terms-not-accepted: `vp consent show` first")
             return RC_NOT_ACCEPTED
         try:
             human.require_user_after([(a.id, item.get("at"))])
@@ -638,9 +660,9 @@ def panel_state(show_terms: bool = False) -> dict[str, Any]:
     if show_terms and not st["accepted"]:
         c = _read(consent_path())
         at = _iso()
-        c.update({"shown_at": at, "shown_version": TERMS_VERSION,
-                  "shown_disclosure": TERMS_DISCLOSURE_VERSION, "shown_via": "panel",
-                  "panel_shown_at": at, "panel_shown_version": TERMS_VERSION,
+        # Only the panel's own stamp: the chat's show (`shown_at`) times the chat form's answer,
+        # and a panel read in between must not move it (owner, 2026-12-10: the chat form is back).
+        c.update({"panel_shown_at": at, "panel_shown_version": TERMS_VERSION,
                   "panel_shown_disclosure": TERMS_DISCLOSURE_VERSION})
         _write(consent_path(), c)
         terms["summary"] = {"ru": SUMMARY_RU, "en": SUMMARY_EN}

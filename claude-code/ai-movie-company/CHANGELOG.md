@@ -9,6 +9,22 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.18 alpha — build 84 — 2026-12-10 03:42 UTC
+
+- The terms are accepted in the chat again, as before 0.13.17: at her start Elsa shows the form
+  «Принимаю» / «Прочитать полностью» / «Не сейчас» with the exact summary. This is the one setting
+  taken in the chat; every other setting still changes only in the panel.
+- After «Принимаю» the chat has nothing more to do with the terms: Elsa never shows them again,
+  never asks about them and never withdraws or rolls back anything. The install guard refuses every
+  consent command and every terms form once the current terms are accepted, and the engine holds
+  the same line on its own.
+- Withdrawing consent is only in the panel: «Настройки» → «Условия» → «Отозвать согласие». A
+  withdrawal from the chat is always refused.
+- The panel no longer opens on «Настройки» by itself when the terms are not accepted. Its
+  «Условия» block stays: the state, «Принимаю» and «Отозвать согласие».
+- Help pages, tester instructions, tutorials, the README and the start pages describe the terms
+  form in the chat again.
+
 ## 0.13.17 alpha — build 82 — 2026-12-10 02:55 UTC
 
 - The terms no longer appear by themselves inside a conversation. They are asked when Elsa

@@ -191,8 +191,9 @@ Run `/ai-movie-company:doctor` after installing: it shows what is missing.
 How to install is at the top of this page ("How to install"). No Terminal, no passwords, no GitHub or
 Google Cloud accounts.
 
-**Update** — Elsa offers **Install** when she finds a newer release in the public store and work is
-idle. She refreshes a local-folder store only when you say yes. If the new release is already on
+**Update** — when Elsa finds a newer release in the public store and work is idle, she says so in
+one line; you install it in her panel: Settings → Update → **Install update**. A local-folder store
+is refreshed only when you press it. If the new release is already on
 disk, she offers **Restart Claude** instead. You can also rerun the installer.
 
 The installer uses the Claude command line already on your Mac. If it cannot find it, install
@@ -224,16 +225,19 @@ normal work. If it keeps failing, the way out is the switch in Elsa's panel (Set
 «Проверка установок»); Elsa tells you this herself when it happens.
 
 The guard also keeps its own records (your acceptance of the terms, approvals, its settings, the
-record of your answers) out of reach of Claude's file tools. **All of Elsa's settings change only in her panel**, on the
-Settings tab (owner decision 2026-12-09): the install check, the terms, fewer permission
+record of your answers) out of reach of Claude's file tools. **All of Elsa's settings except accepting the terms change only in
+her panel**, on the Settings tab (owner decision 2026-12-09): the install check, withdrawing the terms, fewer permission
 questions, the invite code and the Telegram link, memory and telemetry, notifications and
 installing an update. In the chat Elsa only says in one line where to click; the guard refuses her
 settings commands. What the guard does not catch: code you install outside Claude, a repository
 cloned and built by hand, a program that downloads more code by itself after it was approved.
 
-**The terms.** Until you accept them, Elsa's panel opens on its Settings tab with a short summary
-of [TERMS.md](TERMS.md) (Russian: [TERMS.ru.md](TERMS.ru.md)), «Принимаю» and the full text;
-«Отозвать согласие» is there too, with a confirmation. The version and date of your acceptance are stored only on your computer
+**The terms.** On the first start Elsa shows a short summary of [TERMS.md](TERMS.md) (Russian:
+[TERMS.ru.md](TERMS.ru.md)) in the chat with three buttons: «Принимаю» / «Прочитать полностью» /
+«Не сейчас» — the one setting accepted in the chat (owner decision 2026-12-10). After «Принимаю»
+Elsa never returns to the terms in that chat: the guard and the engine refuse every consent
+command and terms form once they are accepted. Withdrawing is only in the panel: Settings →
+«Условия» → «Отозвать согласие», with a confirmation (the panel can accept too). The version and date of your acceptance are stored only on your computer
 (`~/.ai_video_pipeline/consent.json`). Elsa and her Python runtime are already installed at this
 point. Until you accept, Elsa does not install FFmpeg or upload or publish anything. The terms
 are a **draft** until a lawyer has read them.
@@ -374,7 +378,7 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
 - **Published version check** for the public `krol` store, after you accept the terms: reads fixed
   manifest and build paths on `raw.githubusercontent.com`. The check sends no install ID or
   personal data and works with telemetry off. It is skipped for the private store. Pressing
-  **Install** asks Claude Code to refresh the plugin's store and download the update.
+  **Install update** in Elsa's panel asks Claude Code to refresh the plugin's store and download the update.
 - **Services you connect with your own key**, only when a job needs them: ElevenLabs
   (api.elevenlabs.io: speech recognition, voice, music), Gemini (generativelanguage.googleapis.com)
   or OpenAI (api.openai.com) for pictures, Pexels and Pixabay for stock footage and images. Only the

@@ -259,22 +259,6 @@ async function settings($: EngineInterface, conn: Connection, id: string, action
   }
 }
 
-/** The terms are not accepted: the panel opens on its Settings tab, where they are accepted. */
-async function openOnTerms($: EngineInterface, conn: Connection): Promise<void> {
-  const python = await conn.settings.python().catch(() => undefined)
-  if (!python) return
-  try {
-    const read = await $.process.run(['/usr/bin/env', `PYTHONPATH=${$.plugin.root}/src`, python, '-B', '-m', 'vp',
-      'panel', 'state', '--json'], { timeoutMs: SETTINGS_TIMEOUT_MS })
-    const terms = record(record(JSON.parse(read.stdout)).terms)
-    if (read.exitCode === 0 && (terms.state === 'none' || terms.state === 'outdated') && active === conn && conn.healthy) {
-      void post($, conn, { op: 'settings', open: true })
-    }
-  } catch {
-    // The tab is still there for the person to open.
-  }
-}
-
 let active: Connection | undefined
 let warned = false
 let revision = 0
@@ -433,7 +417,7 @@ function line($: EngineInterface, conn: Connection, text: string): void {
     if (conn.focusOnReady) {
       void focus($, conn)
     }
-    void openOnTerms($, conn)
+    // No opening on Settings for the terms: the chat's terms form asks them (owner, 2026-12-10).
   } else if (event.event === 'press' && typeof event.id === 'string') {
     void press($, conn, event.id, event.revision).catch(() => undefined)
   } else if (event.event === 'look' && isLook(event.look) && active === conn && conn.healthy) {

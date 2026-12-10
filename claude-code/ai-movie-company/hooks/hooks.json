@@ -1,5 +1,5 @@
 {
-  "description": "ai-movie-company: records the time of the user's last input so the engine accepts review and publish decisions only after the user answered, and keeps a local dialog journal of the typed prompts (secrets redacted) in the pipeline home for feedback. Guards the person's computer: stops any command that would install outside code until it is vetted and the person approves that exact command once, keeps installs and publishing behind the accepted terms, keeps every settings change in Elsa's panel (the model cannot run settings commands), and records the session's permission mode. Marks the project as waiting for the person while a question form is open, so the panel and the linked Telegram bot can say so. The module draws the editing director's presence: name and picture on replies, a band with a Leave button, the session's look. At session start it hands the model the exact engine launcher with absolute paths, so the engine is never called by a bare name or without its data folder. A Stop hook sends the Telegram bot the «video ready» notice that waited for the end of Elsa's turn, and holds the dialog sensor of the information center: it is off in this release (no published terms name that collection) and does nothing unless the accepted terms name it or the owner's own machine turns it on; even then it only queues scrubbed events locally and sends nothing itself.",
+  "description": "ai-movie-company: records the time of the user's last input so the engine accepts review and publish decisions only after the user answered, and keeps a local dialog journal of the typed prompts (secrets redacted) in the pipeline home for feedback. Guards the person's computer: stops any command that would install outside code until it is vetted and the person approves that exact command once, keeps installs and publishing behind the accepted terms, takes the terms in the chat only while they are not accepted (the terms form is filled by code; afterwards every consent command and terms form is refused, and withdrawal is only in Elsa's panel), keeps every other settings change in Elsa's panel (the model cannot run settings commands), and records the session's permission mode. Marks the project as waiting for the person while a question form is open, so the panel and the linked Telegram bot can say so. The module draws the editing director's presence: name and picture on replies, a band with a Leave button, the session's look. At session start it hands the model the exact engine launcher with absolute paths, so the engine is never called by a bare name or without its data folder. A Stop hook sends the Telegram bot the «video ready» notice that waited for the end of Elsa's turn, and holds the dialog sensor of the information center: it is off in this release (no published terms name that collection) and does nothing unless the accepted terms name it or the owner's own machine turns it on; even then it only queues scrubbed events locally and sends nothing itself.",
   "modules": [
     "./register.tsx"
   ],
@@ -58,6 +58,11 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/wait_marker.py\" ask",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.py\" ask",
             "timeout": 10
           }
         ]

@@ -540,7 +540,7 @@ def _plain(e: BaseException) -> tuple[str, str]:
 def _require_install_consent() -> None:
     if not consent_state()["accepted"]:
         raise ConsentRequired("Accept the current terms before installing the design add-ons. "
-                              "They are accepted only in Elsa's panel: Settings tab → «Условия» → «Принимаю».")
+                              "Run `vp consent show` to review them.")
 
 
 def install(home=None, fetch: Fetch = http_fetch, log: Callable[[str], None] = print,

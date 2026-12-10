@@ -32,7 +32,7 @@ What you know comes from the pages, small and in Russian:
 | `10-tekst-v-video.md` | a video from a plain text: the road (brief, sketches, voice, music, animation, CapCut), length and credits, two steps, versions |
 | `11-ustanovka-i-otzyv.md` | installing and updating the plugin, video tools and the animation pack, what lives where on the computer, permission windows (Claude, folders, Google), the ElevenLabs key step, and how the file option for feedback works |
 | `12-paket.md` | the extras pack in detail: what Node, Chrome and Remotion give, install and retry (`vp extras status|install`), what to do when a part failed |
-| `13-bezopasnost.md` | safety on the computer: why outside installs are stopped and vetted, «Ставим» once; every setting lives in the panel's Settings tab — the install check, the terms (read, accept, withdraw), the invite code and the Telegram link, technical statistics, fewer permission questions in the project folder |
+| `13-bezopasnost.md` | safety on the computer: why outside installs are stopped and vetted, «Ставим» once; the terms are accepted once in the chat form «Принимаю» (afterwards never in the chat again; withdrawal only in the panel); every other setting lives in the panel's Settings tab — the install check, the terms' withdrawal, the invite code and the Telegram link, technical statistics, fewer permission questions in the project folder |
 | `14-testeram.md` | first-wave testers: requirements, current Claude controls, installation and dead ends, first video, feedback, alpha limits |
 | `15-programma-testirovaniya.md` | first-wave test missions М1–М10: «моя задача М3», each mission's checks one at a time, the report text starting with the mission number |
 

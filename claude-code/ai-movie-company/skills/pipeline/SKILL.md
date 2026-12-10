@@ -774,9 +774,12 @@ it does not send before current consent. `vp settings show` gives both switch st
   computer"): any command that would install outside code is stopped by the plugin's guard
   ("install guard: STOPPED (id …)") → the `vet` skill of this plugin, never a workaround. Installs
   (`vp ffmpeg install`, `vp extras install`, the installer), uploads and publishing wait for the accepted terms ("not
-  accepted the plugin's terms" → one line where they are accepted: Elsa's panel → «Настройки» →
-  «Условия»; no form, write no terms text, do not retell it). Every setting changes only in the
-  panel (owner, 2026-12-09). The only settings file the plugin ever writes is Elsa's own workspace
+  accepted the plugin's terms" → `vp consent show`, then the terms form «Принимаю» / «Прочитать
+  полностью» / «Не сейчас»; the plugin fills it, write no terms text, do not retell it; «Принимаю»
+  → `vp consent accept`). The terms are the one setting taken in the chat, and only until they are
+  accepted: after «Принимаю» never return to them, never withdraw or roll back anything (the plugin
+  refuses it; withdrawal is only in the panel, «Настройки» → «Условия»). Every other setting
+  changes only in the panel (owner, 2026-12-09). The only settings file the plugin ever writes is Elsa's own workspace
   settings, through the panel's «Меньше вопросов» switch; never the global
   `~/.claude/settings.json`, never the session's mode selector.
 - **Other folders**: work only in the selected project, reading exact originals the person
@@ -823,7 +826,7 @@ Repeat, at most 40 rounds:
 | `LOCKED` | another runner holds `job.lock` | report; stop. Never unlock on your own |
 | exit 2 (`FAILED` / `ABANDONED`) | a step failed | report the class (Failures); stop |
 | exit 3 | internal error (a bug) | report the `ERROR` / `FAILED ... internal` line; stop |
-| exit 5, `REFUSED consent-required ...` | real YouTube, but the terms are not accepted; nothing was sent | one line where the terms are accepted (Elsa's panel → «Настройки» → «Условия»); after the panel's «Условия приняты», go to 1. Headless: report the line; never accept for the person |
+| exit 5, `REFUSED consent-required ...` | real YouTube, but the terms are not accepted; nothing was sent | the terms flow (`vp consent show`, the terms form, the person's own «Принимаю» → `vp consent accept`), then go to 1. Headless: report the line; never accept for the person |
 
 Two rounds in a row with the same `WAITING_JUDGMENT` and nothing answered → stop and report.
 

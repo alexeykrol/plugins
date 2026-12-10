@@ -92,7 +92,8 @@ flag different — is a new stop. Prefer installing into a private folder over a
 - Never get around the guard: no rewording of the command to dodge it, no `bash -c`, no script
   file, no turning it off. If the person wants it off, that is their own switch in Elsa's panel
   («Настройки» → «Проверка установок»): say where it is in one line, never run `vp guard on|off`.
-- The terms come first: if the engine says the terms are not accepted, say in one line where they
-  are accepted (Elsa's panel → «Настройки» → «Условия») before anything is installed.
+- The terms come first: if the engine says the terms are not accepted, show them (`vp consent
+  show` and the terms form) before anything is installed. Once they are accepted, never return to
+  them in the chat.
 - A headless run (no person in the dialog): do not approve anything; report the stop and the
   verdict and stop.
