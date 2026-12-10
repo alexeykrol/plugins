@@ -38,6 +38,11 @@ def main() -> int:
             sid = payload.get("session_id") if isinstance(payload, dict) else None
             if not isinstance(sid, str) or not sid.strip():
                 return 0
+            try:  # «video ready» waited for this turn to end (vp.link.defer)
+                from vp import link as vp_link
+                vp_link.turn_ended(sid.strip())
+            except BaseException:  # noqa: BLE001
+                pass
             home = paths.vp_home()
             if not paths.is_elsa_session(home, sid.strip()):
                 return 0

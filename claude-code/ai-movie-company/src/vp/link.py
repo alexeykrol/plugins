@@ -204,9 +204,9 @@ def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
             if confirmed:
                 at = now_iso()
                 linked_at_saved = at
-                doc = {**_off_state(doc), "activated_at": at, "linked_at": at, "link_key": key, "seq": 0,
-                       # The bot redeems a code only after the terms were accepted: it knows them already.
-                       "terms_reported": _terms_mark(key)}
+                # The accepted terms go to the bot by /link/terms (report_terms) for a new link too:
+                # the bot must not have to infer them from the plugin version of the redeem.
+                doc = {**_off_state(doc), "activated_at": at, "linked_at": at, "link_key": key, "seq": 0}
                 if notify:
                     doc["link_on_notice"] = True
             if reason == "revoked":
@@ -608,12 +608,22 @@ def _spawn(body: dict[str, Any], generation: str) -> None:
 def emit(kind: str, route: str, job_path: str | Path) -> bool:
     """Claim a milestone once per job, reserve its sequence, and return without waiting for HTTP."""
     try:
+        return _emit_digest(kind, route, _job_digest(job_path))
+    except Exception:
+        return False  # Never fail an engine command or expose link state.
+
+
+def _job_digest(job_path: str | Path) -> str:
+    return hashlib.sha256(os.fsencode(Path(job_path).resolve())).hexdigest()
+
+
+def _emit_digest(kind: str, route: str, digest: str) -> bool:
+    try:
         if kind not in KINDS or route not in ROUTES or not _is_key(_read().get("link_key")):
             return False
-        if not _accepted():
+        if not _accepted() or not re.fullmatch(r"[0-9a-f]{64}", digest):
             return False
         body: dict[str, Any] = {"kind": kind, "route": route, "at": _utc(now_iso())}
-        digest = hashlib.sha256(os.fsencode(Path(job_path).resolve())).hexdigest()
         with _lock():
             doc = _read()
             key = doc.get("link_key")
@@ -634,6 +644,110 @@ def emit(kind: str, route: str, job_path: str | Path) -> bool:
         return True
     except Exception:
         return False  # Never fail an engine command or expose link state.
+
+
+# «Video ready» goes to the bot when Elsa's turn ends, not when she marks the video shown: after
+# that mark she still sends the file, exports to CapCut, checks frames (owner, 2026-12-09: the
+# notice came 1.5 minutes before the work was done). Called from an engine command inside an open
+# Claude turn, the milestone waits in link-pending/ until that session's Stop hook (`turn_ended`);
+# outside a turn it goes at once. A worker sends it anyway after DEFER_FALLBACK_S.
+PENDING_DIR = "link-pending"
+TURN_END_FILE = "turn_end.json"
+DEFER_FALLBACK_S = 1800
+_SID_RE = re.compile(r"[A-Za-z0-9_-]{1,200}")
+
+
+def _session_id() -> str | None:
+    sid = (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
+    return sid if _SID_RE.fullmatch(sid) else None
+
+
+def _runtime_json(name: str) -> dict[str, Any]:
+    try:
+        from .gates.human import runtime_dir
+        data = json.loads((runtime_dir() / name).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _turn_open(sid: str | None) -> bool:
+    """The session's last prompt from the person came after its last turn end."""
+    if not sid:
+        return False
+    try:
+        from .gates.human import USER_INPUT_FILE
+        prompt = ((_runtime_json(USER_INPUT_FILE).get("sessions") or {}).get(sid) or {}).get("at")
+        ended = (_runtime_json(TURN_END_FILE).get("sessions") or {}).get(sid)
+        if not prompt:
+            return False
+        return not ended or parse_iso(prompt) > parse_iso(ended)
+    except Exception:
+        return False
+
+
+def defer(kind: str, route: str, job_path: str | Path) -> bool:
+    """Send the milestone when the current turn of Elsa ends (see PENDING_DIR)."""
+    try:
+        sid = _session_id()
+        if not _turn_open(sid):
+            return emit(kind, route, job_path)
+        if kind not in KINDS or route not in ROUTES or not _is_key(_read().get("link_key")):
+            return False
+        if not _accepted():
+            return False
+        digest = _job_digest(job_path)
+        if (vp_home() / "link-milestones" / f"{digest}.{kind}").exists():
+            return False
+        folder = vp_home() / PENDING_DIR
+        folder.mkdir(mode=0o700, exist_ok=True)
+        atomic_write(folder / f"{digest}.{kind}",
+                     json.dumps({"kind": kind, "route": route, "digest": digest, "session": sid,
+                                 "at": time.time()}))
+        _spawn_worker(["--deferred-fallback"])
+        return True
+    except Exception:
+        return False
+
+
+def flush_deferred(sid: str | None = None, *, older_than: float | None = None) -> int:
+    """Send the waiting milestones of one session (all, with sid None); with `older_than`, only
+    those waiting at least that many seconds. Returns how many were handed to the sender."""
+    sent = 0
+    try:
+        items = sorted((vp_home() / PENDING_DIR).glob("*.*"))
+    except Exception:
+        return 0
+    for path in items:
+        try:
+            item = json.loads(path.read_text(encoding="utf-8"))
+            if sid is not None and item.get("session") != sid:
+                continue
+            if older_than is not None and time.time() - float(item.get("at") or 0) < older_than:
+                continue
+            path.unlink(missing_ok=True)
+            sent += bool(_emit_digest(str(item.get("kind")), str(item.get("route")),
+                                      str(item.get("digest"))))
+        except Exception:
+            continue
+    return sent
+
+
+def turn_ended(sid: str) -> int:
+    """Stop hook: remember the session's turn end and send what waited for it."""
+    if not isinstance(sid, str) or not _SID_RE.fullmatch(sid):
+        return 0
+    try:
+        from .gates.human import runtime_dir
+        doc = _runtime_json(TURN_END_FILE)
+        sessions = doc.get("sessions") if isinstance(doc.get("sessions"), dict) else {}
+        sessions[sid] = now_iso()
+        if len(sessions) > 50:
+            sessions = dict(sorted(sessions.items(), key=lambda kv: str(kv[1]))[-50:])
+        atomic_write(runtime_dir() / TURN_END_FILE, json.dumps({"sessions": sessions}))
+    except Exception:
+        pass
+    return flush_deferred(sid)
 
 
 def emit_service(service: str) -> bool:
@@ -921,6 +1035,9 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     if sys.argv[1:] == ["--pending-invite"]:
         _redeem_pending()
+    elif sys.argv[1:] == ["--deferred-fallback"]:
+        time.sleep(DEFER_FALLBACK_S)
+        flush_deferred(older_than=DEFER_FALLBACK_S - 5)
     elif sys.argv[1:] == ["--sync-base"]:
         sys.exit(0 if fetch_base_credentials() else 1)
     elif sys.argv[1:] == ["report"]:      # run by the plugin when a turn ends

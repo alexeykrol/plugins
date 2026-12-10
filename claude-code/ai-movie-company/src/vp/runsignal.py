@@ -177,10 +177,11 @@ def video_ready(folder: str | os.PathLike) -> bool:
 
 
 def link_milestone(kind: str, route: str, folder: str | os.PathLike) -> None:
-    """Hand a genuine workflow transition to the Telegram link, never to telemetry."""
+    """Hand a genuine workflow transition to the Telegram link, never to telemetry. «Video ready»
+    waits for the end of Elsa's turn (vp.link.defer): she still works after marking it."""
     try:
-        from .link import emit
-        emit(kind, route, folder)
+        from .link import defer, emit
+        (defer if kind == "video_ready" else emit)(kind, route, folder)
     except Exception:  # noqa: BLE001 - this optional signal cannot stop the job
         pass
 

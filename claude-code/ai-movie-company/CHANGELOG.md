@@ -9,6 +9,16 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.15 alpha — build 80 — 2026-12-10 02:07 UTC
+
+- The Telegram bot's «video ready» now comes when Elsa has finished her turn and waits for the
+  person, not when she marks the video shown. After that mark she still sends the file, exports
+  the CapCut project and checks frames: the notice came 1.5 minutes early on a short clip and could
+  come tens of minutes early on a long job. Inside a turn the notice waits for the session's Stop
+  hook; outside a turn it goes at once; if no turn end comes, it goes after 30 minutes.
+- A new Telegram link tells the bot the accepted terms by itself (`/link/terms`), as an existing
+  link already did; the bot no longer has to infer them from the plugin version.
+
 ## 0.13.14 alpha — build 78 — 2026-12-10 01:23 UTC
 
 - The engine now prompts Elsa to offer fewer questions as soon as the person chooses a project
