@@ -9,6 +9,12 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.13 alpha — build 77 — 2026-12-10 00:12 UTC
+
+- The "send conversations" switch now covers Elsa's Telegram bot too: when it is off, the plugin tells the
+  bot, and the bot stops sending this person's texts to the center. "On" is told to the bot only after the
+  person turned the switch on, so a fresh install or another Mac never silently undoes an "off".
+
 ## 0.13.12 alpha — build 75 — 2026-12-09 23:57 UTC
 
 - Telegram: once the terms are accepted and Telegram is linked, the plugin tells Elsa's bot which terms

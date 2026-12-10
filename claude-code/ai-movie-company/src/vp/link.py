@@ -54,6 +54,9 @@ QUIET_REVOKE_TIMEOUT = 1.0
 # Accepted terms are told to the bot once per link and version, so it does not ask for consent again
 # (owner, 2026-12-09). A failed report is tried again at most once an hour.
 TERMS_RETRY_S = 3600
+# The current position of the "send conversations" switch is told to the bot after every new link and
+# every change; off also stops the bot's own texts going to the center (owner, 2026-12-09).
+COLLECT_RETRY_S = 300
 BACKOFF = (0.15, 0.35)
 # Private one-turn handoff from hooks/journal_prompt.py, not an expiry on the invite itself.
 DIALOG_MAX_AGE = 600
@@ -345,6 +348,63 @@ def _terms_due(doc: dict[str, Any], now: float | None = None) -> bool:
     return _accepted()
 
 
+def _collecting() -> bool:
+    """The person's choice of the switch (vp base off / on), not whether the gate is open now."""
+    from .base import gate
+    return gate.evaluate().enabled is not False
+
+
+def _collect_mark(key: str, collecting: bool) -> str:
+    return _generation(key)[:16] + (":on" if collecting else ":off")
+
+
+def _collect_due(doc: dict[str, Any], now: float | None = None) -> bool:
+    key = doc.get("link_key")
+    if not _is_key(key) or key in (doc.get("revoking") or []):
+        return False
+    collecting = _collecting()
+    # On is told only after the person turned the switch on here: a fresh install or another Mac must not
+    # silently undo an "off" the bot keeps. Without any signal the bot treats a link as on.
+    if collecting and not doc.get("collect_on_at"):
+        return False
+    mark = _collect_mark(key, collecting)
+    if doc.get("collect_reported") == mark:
+        return False
+    now = time.time() if now is None else now
+    return not (doc.get("collect_tried") == mark
+                and now - float(doc.get("collect_tried_ts", 0) or 0) < COLLECT_RETRY_S)
+
+
+def mark_collect_on() -> None:
+    """The person turned the switch on (vp base on): from now on "on" may be told to the bot."""
+    with _lock():
+        doc = _read()
+        doc["collect_on_at"] = now_iso()
+        _save(doc)
+
+
+def report_collect(*, timeout: float = TIMEOUT) -> bool:
+    """Tell the bot the current position of the switch; True once the bot confirmed it (200)."""
+    with _lock():
+        doc = _read()
+        if not _collect_due(doc):
+            key = doc.get("link_key")
+            return _is_key(key) and doc.get("collect_reported") == _collect_mark(key, _collecting())
+        key, collecting = doc["link_key"], _collecting()
+        mark = _collect_mark(key, collecting)
+        doc["collect_tried"], doc["collect_tried_ts"] = mark, time.time()
+        _save(doc)
+    status, _ = _post("/link/collect", {"collecting": collecting}, key, timeout=timeout)
+    if status != 200:
+        return False
+    with _lock():
+        cur = _read()
+        if cur.get("link_key") == key:
+            cur["collect_reported"] = mark
+            _save(cur)
+    return True
+
+
 def report_terms(*, timeout: float = TIMEOUT) -> bool:
     """Tell the bot which terms the person accepted; True once the bot confirmed (200)."""
     from .safety import TERMS_VERSION
@@ -370,7 +430,7 @@ def start_pending() -> None:
     """Schedule retries off the dialog path. Only revokes can run without consent."""
     try:
         doc = _read()
-        if doc.get("revoking") or _terms_due(doc) or (
+        if doc.get("revoking") or _collect_due(doc) or _terms_due(doc) or (
                 (_invite_path().is_file() or doc.get("deferred_events")) and _accepted()):
             _spawn_worker(["--pending-invite"])
     except Exception:
@@ -391,6 +451,7 @@ def _redeem_pending() -> None:
                     for body in doc.get("deferred_events", {}).values():
                         if _is_event(body):
                             _deliver(body, generation)
+        report_collect()
         report_terms()
     except Exception:
         pass  # Another attempt is in progress, or local state could not be read or saved.

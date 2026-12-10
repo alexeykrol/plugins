@@ -93,12 +93,19 @@ def main(argv: list[str]) -> int:
         calm = (not stopped or stopped.startswith(("gate closed", "no server address", "no install credentials"))
                 or stopped in ("another flush is running", "retry_after"))
         return int(not calm or res.get("quarantined", 0) > 0)
+    if a.cmd in ("off", "on"):
+        try:
+            from .. import link as vp_link
+            _notify_bot = vp_link.start_pending  # tells the bot the switch's new position, in the background
+        except Exception:  # noqa: BLE001
+            _notify_bot = lambda: None  # noqa: E731
     if a.cmd == "off":
         try:
             res = client.set_enabled(False)
         except OSError as e:
             print(f"base: NOT stopped — {e}")
             return 1
+        _notify_bot()
         print("base: OFF — nothing is collected, queued or sent"
               + (f"; {res['dropped_files']} file(s) deleted" if res["dropped_files"] else ""))
         return 0
@@ -111,6 +118,11 @@ def main(argv: list[str]) -> int:
         if res.get("blocked"):
             print(f"base: the stop could not be removed — {res['why']}")
             return 1
+        try:
+            vp_link.mark_collect_on()
+        except Exception:  # noqa: BLE001
+            pass
+        _notify_bot()
         print(f"base: ON ({res['why']})" if res["collecting"] else f"base: stop removed, gate still closed ({res['why']})")
         return 0
     if a.cmd == "set-key":
