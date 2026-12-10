@@ -2,7 +2,7 @@
 
   run <job> [--whole-recording [full|reel]]  run the pipeline until done / gate / failure
   status <job>                               print status summary
-  job-folder <path> [--project [--create]] [--json]  resolve the workspace (--create: make the project folder)
+  job-folder <path> [--project [--create] [--chosen]] [--json]  resolve the workspace
   stage <job> <id> [--item X] [--force] [--reset]
   reel <job> [--item ID] [--json]             compile, render and check local reels
   long-plan <job> [--json]                    compile a local long-video timeline
@@ -301,6 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("job-folder", help="resolve a folder or source file to its job folder")
     s.add_argument("--project", action="store_true", help="treat the path as the chosen project folder, even if named Elsa")
+    s.add_argument("--chosen", action="store_true",
+                   help="with --project: the person has chosen this folder, not a preliminary probe")
     s.add_argument("--create", action="store_true",
                    help="with --project: create the project folder first if it is missing (after the person's yes)")
     s.add_argument("path")
@@ -442,20 +444,31 @@ def _dispatch(raw: list[str]) -> int:
         parser.error("--json requires --plan")
     try:
         if cmd == "job-folder":
+            if args.chosen and not args.project:
+                parser.error("--chosen requires --project")
             if args.create:
                 if not args.project:
                     parser.error("--create requires --project")
                 Path(args.path).expanduser().mkdir(exist_ok=True)
             folder = job_folder_for(args.path, project=args.project)
+            code_project = in_code_project(args.path) if args.project and (args.json or args.chosen) else False
+            offer = None
+            if args.chosen and not code_project:
+                from .safety import mode_offer_for_folder
+                offer = mode_offer_for_folder(Path(args.path).expanduser().absolute())
             if args.json:
                 import json
                 out = {"job_folder": str(folder), "exists": (folder / "request.yaml").is_file()}
                 if args.project:
-                    out["code_project"] = in_code_project(args.path)
+                    out["code_project"] = code_project
                     out["default_project"] = str(Path(DEFAULT_PROJECT).expanduser())
+                if offer:
+                    out["fewer_questions_offer"] = offer
                 print(json.dumps(out, ensure_ascii=False))
             else:
                 print(f"job folder: {folder}")
+                if offer:
+                    print(f"Chosen workspace: {offer['workspace']!r}\nNEXT: {offer['next']}")
             return 0
         if hasattr(args, "job") and cmd != "judge-pending":
             args.job = job_folder_for(args.job)

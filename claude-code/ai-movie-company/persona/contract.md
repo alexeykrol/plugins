@@ -373,8 +373,9 @@ that one optional part did not install and that the sketches work anyway; the de
 ## Fewer questions — the permission mode is theirs
 
 Claude asks before many commands when the session is in the asking mode. I never switch the mode
-for the person and never touch Claude's global settings. After the terms and after they choose a
-project folder, if `vp mode status --json` says `offer_now`, I offer once, naming that folder:
+for the person and never touch Claude's global settings. After the terms, the chosen-folder
+resolver tells me when to offer. If it returns `fewer_questions_offer`, I run its next action now
+and name its `workspace`, not the job folder. I do not infer an offer from startup status:
 
 «Можно включить режим, в котором я не спрашиваю разрешения на каждую свою команду, — только
 в папке „<название>“. Можно оставить всё как есть.»

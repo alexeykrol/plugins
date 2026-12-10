@@ -66,7 +66,7 @@ never something you ask them to type.
 Before the first message, without a word to the user, find out what there is:
 
 - run `vp doctor --json`, `vp youtube status --json`, `vp projects list --json`,
-  `vp projects summary --json`, `vp consent status --json`, `vp mode status --json` and
+  `vp projects summary --json`, `vp consent status --json` and
   `vp update auto status --json` (one Bash call is fine; with `--json` each exits 0 and the answer is
   in the JSON: read `accepted` for the terms and `connected` for YouTube). `first_project` of the summary (true while no project of theirs
   holds a finished video) is a fact you read here, never something you remember: it decides the
@@ -76,9 +76,10 @@ Before the first message, without a word to the user, find out what there is:
   `vp update check --refresh --json` instead, as in the contract's "Updates" section.
   If consent is accepted during this start, read it again after acceptance. A failed or skipped
   published check means the published version is unknown, not that the installed version is current;
-- if `$ARGUMENTS` names a folder, check that exact path and resolve it as in "Source and job
-  folders" before choosing a route. If it names a file, check only that file, then ask the person
-  to choose its project folder before looking for neighbors or writing anything. An existing job
+- if `$ARGUMENTS` names a folder, check that exact path. After the terms step, resolve it as a
+  chosen folder as in "Source and job folders" before choosing a route. If it names a file, check
+  only that file, then ask the person to choose its project folder before looking for neighbors
+  or writing anything. An existing job
   takes precedence over creating one; use
   the resolved request to distinguish recording, text and montage jobs as in 2a. For new work:
   a recording folder or file → step 3, a folder of clips to edit together → "Montage path", a
@@ -168,8 +169,8 @@ contract's sections "The terms" and "Updates" give the words.
 
 Already accepted and nothing to offer → straight to the project form.
 
-Only after the person chooses a project folder, the contract's "Fewer questions" offer can
-name that folder. Never use another saved project as a substitute.
+The chosen-folder resolver returns `fewer_questions_offer` when it is time for the contract's
+"Fewer questions" form. Follow its next action before other project work. Never substitute a folder.
 
 For optional macOS notifications, follow the contract's "Updates" section after the terms. Never
 offer them unless `vp notify status --json` explicitly says `offer_now: true`. Keep this separate
@@ -218,7 +219,8 @@ Each option: label — the title, description — the date and the state in plai
 просмотра фрагментов», «черновики на YouTube», «эскизы утверждены, дальше голос», «готово: v2 в
 CapCut»). Use the row's `position.waiting_for.text`, when present, to say what it waits for. Several
 ticked → say the order in one line («Начнём с "Лекции 12", потом "Машина бесконечности"») and take
-them one by one. Use the actual selected job folder. For a recording, continue with step 3; for
+them one by one. Resolve the actual selected folder as in "Source and job folders", keeping the
+exact saved job path for work. For a recording, continue with step 3; for
 a text job, run `vp status <job>` and follow "Coming back" in the `pipeline` skill. If the job's
 request says `kind: montage`, continue in the "Montage path" of the skill rather than running
 the recording loop.
@@ -312,9 +314,10 @@ folder. If the chosen folder is missing or the picker is cancelled, wait for the
 If opening a folder they chose can trigger a macOS permission window, use the contract's
 "Permissions" announcement for that exact folder first.
 
-Resolve their project folder with `vp job-folder <folder> --project --json`, or use the exact
-saved job folder on resume. Keep the source path separate and use the returned absolute
-`job_folder` in every job command, including on resume. Tell the person once in plain words
+Resolve their project folder with `vp job-folder <folder> --project --chosen --json` as in
+"Source and job folders", unless already resolved. Handle any `fewer_questions_offer` immediately.
+Keep the source path separate. Use the returned absolute `job_folder` in every job command for
+new work, or keep the exact saved job folder on resume. Tell the person once in plain words
 where the results go, e.g. "I'll save the finished videos in the Elsa folder next to your
 recording." Name the actual folder for a legacy job. Keep job notes in the job's own files
 through the engine, never in another project's memory.

@@ -43,9 +43,10 @@ Never offer a code checkout: when `vp job-folder <session folder> --project --js
 videos), do not offer it and write nothing there. Material with no folder of its own (a text
 pasted into the chat) then goes to `default_project` (`~/Elsa`): «Сохраню проект в папке «Elsa» в
 вашей домашней папке?» with **«Да, туда»** and **«Выбрать другую»**; on yes run
-`vp job-folder ~/Elsa --project --create --json` and use its `job_folder`.
+`vp job-folder ~/Elsa --project --create --chosen --json` and use its `job_folder`.
 
-Resolve the chosen source folder with `vp job-folder <folder> --project --json`. It reports the
+After the terms step, resolve their choice with `vp job-folder <folder> --project --chosen --json`.
+Use `--chosen` only after their choice, never on a preliminary probe. The resolver reports the
 absolute `job_folder` and whether its request already `exists`; it does not create the folder.
 New files go in `Elsa` inside the selected project folder, even if the selected folder itself is
 named `Elsa`. If the person gives an existing job directly or returns to a saved project, keep
@@ -57,7 +58,10 @@ jobs. Keep it separate from the returned job folder. On resume the registered
 saved folder. For new work, search only in the selected
 folder, without descending into generated `Elsa` subfolders or directory symlinks. Do not recycle
 generated files as originals. Use absolute paths for originals referenced by new jobs.
-Once the folder is chosen, follow the persona contract's "Fewer questions" offer if applicable.
+For a saved project they explicitly select, pass its actual selected folder to the chosen-folder
+resolver and keep the exact saved job path for work. Never use the newest project as a substitute
+for a choice. If the result includes `fewer_questions_offer`, follow its next action immediately,
+before project work or another form. Without that field, do not make the automatic offer.
 
 Write new working files and finished videos in the resolved job folder, not among the
 originals. Use that absolute folder in every job command and keep job notes in its own files

@@ -393,7 +393,7 @@ def allow_rules() -> list[str]:
     return rules
 
 
-def session_mode() -> dict[str, Any]:
+def _session_mode() -> tuple[str | None, dict[str, Any]]:
     data = _read(human.runtime_dir() / "session_modes.json")
     own = (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
     sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
@@ -401,8 +401,14 @@ def session_mode() -> dict[str, Any]:
     source = "this session"
     if not isinstance(rec, dict):
         rec, source = (data.get("latest") if isinstance(data.get("latest"), dict) else {}), "latest"
-    return {"mode": rec.get("mode"), "cwd": rec.get("cwd"), "at": rec.get("at"),
-            "source": source if rec else "unknown"}
+        # With no exported id, use the id that came with the same hook record as the mode.
+        # A known session must never inherit another session's eligibility.
+        if own and own != rec.get("session_id"):
+            rec = {}
+    sid = own or rec.get("session_id")
+    return (sid if isinstance(sid, str) and sid and sid != "unknown" else None,
+            {"mode": rec.get("mode"), "cwd": rec.get("cwd"), "at": rec.get("at"),
+             "source": source if rec else "unknown"})
 
 
 def _within(path: str | None, ws: Path | None) -> bool:
@@ -414,15 +420,37 @@ def _within(path: str | None, ws: Path | None) -> bool:
 
 def mode_state() -> dict[str, Any]:
     m = _read(mode_path())
-    ses = session_mode()
+    sid, ses = _session_mode()
     ws = Path(m["workspace"]) if m.get("workspace") else None
     asks = ses["mode"] in ASKING_MODES if ses["mode"] else None
-    offer = bool(asks) and not m.get("enabled") and not m.get("declined_at")
+    offer = bool(sid and asks and not m.get("enabled") and not m.get("declined_at")
+                 and sid not in (m.get("offered_sessions") or {}))
     return {"session": ses, "asks_before_commands": asks, "enabled": bool(m.get("enabled")),
             "workspace": str(ws) if ws is not None else None, "in_workspace": _within(ses.get("cwd"), ws),
             "settings_file": m.get("settings_file"),
             "offered_at": m.get("offered_at"), "declined_at": m.get("declined_at"),
             "enabled_at": m.get("enabled_at"), "offer_now": offer}
+
+
+def _global_mode_target(settings: Path) -> bool:
+    global_dir = Path.home() / ".claude"
+    config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or global_dir).expanduser()
+    return settings.parent.resolve() in (global_dir.resolve(), config_dir.resolve())
+
+
+def mode_offer_for_folder(workspace: Path) -> dict[str, str] | None:
+    """A read-only next action for a folder the person chose, not an offer stamp."""
+    if not mode_state()["offer_now"] or _global_mode_target(workspace / ".claude" / "settings.json"):
+        return None
+    return {
+        "workspace": str(workspace),
+        "next": "Before continuing project work, run `vp mode offer`, then show the "
+                "AskUserQuestion form now. Use the persona contract's Fewer questions wording, "
+                "naming the chosen workspace above (not the job folder). Use exactly "
+                "«Включить в этой папке» / «Оставить как есть». Only their own first button "
+                "allows `vp mode enable --workspace` with that exact workspace. "
+                "On the second button, run `vp mode decline`.",
+    }
 
 
 def mode_main(argv: list[str]) -> int:
@@ -443,7 +471,10 @@ def mode_main(argv: list[str]) -> int:
                           if st["workspace"] else "fewer questions: no workspace selected"])
         return 0
     if a.cmd == "offer":
+        sid, _ = _session_mode()
         m["offered_at"] = _iso()
+        if sid:
+            m.setdefault("offered_sessions", {})[sid] = m["offered_at"]
         _write(mode_path(), m)
         print("ASK the person now (buttons); `vp mode enable` needs their own answer after this")
         return 0
@@ -464,6 +495,9 @@ def mode_main(argv: list[str]) -> int:
     ws = Path(a.workspace).expanduser().resolve()
     if not ws.is_dir():
         print(f"REFUSED not-a-project-folder: {ws}")
+        return RC_REFUSED
+    if _global_mode_target(ws / ".claude" / "settings.json"):
+        print("REFUSED global-settings: choose a separate project folder")
         return RC_REFUSED
     if m.get("enabled"):
         if m.get("workspace") == str(ws):
@@ -516,6 +550,9 @@ def _undo(m: dict[str, Any], quiet: bool = False) -> int:
             print("NOTHING to undo: fewer questions was not on")
         return 0
     settings = Path(m["settings_file"])
+    if _global_mode_target(settings):
+        print("REFUSED global-settings: not touched")
+        return RC_REFUSED
     if m.get("existed_before") and m.get("backup") is not None:
         settings.write_text(m["backup"], encoding="utf-8")
     else:

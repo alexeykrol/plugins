@@ -9,6 +9,12 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.14 alpha — build 78 — 2026-12-10 01:23 UTC
+
+- The engine now prompts Elsa to offer fewer questions as soon as the person chooses a project
+  folder, for recordings and text alike. A folder preview does not trigger it. The mode still
+  changes only after the person chooses to enable it.
+
 ## 0.13.13 alpha — build 77 — 2026-12-10 00:12 UTC
 
 - The "send conversations" switch now covers Elsa's Telegram bot too: when it is off, the plugin tells the
