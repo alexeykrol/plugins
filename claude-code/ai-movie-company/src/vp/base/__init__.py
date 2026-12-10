@@ -92,6 +92,11 @@ def _try_recover_base_credentials(home: Path) -> bool:
 def tick() -> bool:
     """Called after Elsa-session commands or Elsa Stop hook: sync gate and spawn detached flush."""
     try:
+        from .. import link as vp_link
+        vp_link.start_pending()  # e.g. tell the bot the accepted terms; spawns only when due
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         from . import client, gate, paths
         h = paths.vp_home()
         g = gate.sync(h)

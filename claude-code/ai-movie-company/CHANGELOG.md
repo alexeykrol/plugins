@@ -9,6 +9,11 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.12 alpha — build 75 — 2026-12-09 23:57 UTC
+
+- Telegram: once the terms are accepted and Telegram is linked, the plugin tells Elsa's bot which terms
+  were accepted (once per link and version), so the bot no longer asks for consent again.
+
 ## 0.13.11 alpha — build 74 — 2026-12-09 23:30 UTC
 
 - Feedback: Elsa now asks for it right here in the conversation when it reaches us (`vp base show` says

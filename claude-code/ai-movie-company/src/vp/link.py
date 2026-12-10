@@ -51,6 +51,9 @@ QUIET_HOURS = (22, 9)   # local time: the bot delivers without sound
 SEND_KNOWN = True
 TIMEOUT = 5.0  # callers are detached workers, or the person is waiting for this answer
 QUIET_REVOKE_TIMEOUT = 1.0
+# Accepted terms are told to the bot once per link and version, so it does not ask for consent again
+# (owner, 2026-12-09). A failed report is tried again at most once an hour.
+TERMS_RETRY_S = 3600
 BACKOFF = (0.15, 0.35)
 # Private one-turn handoff from hooks/journal_prompt.py, not an expiry on the invite itself.
 DIALOG_MAX_AGE = 600
@@ -198,7 +201,9 @@ def _redeem(code: str, *, notify: bool = False) -> tuple[int, str]:
             if confirmed:
                 at = now_iso()
                 linked_at_saved = at
-                doc = {**_off_state(doc), "activated_at": at, "linked_at": at, "link_key": key, "seq": 0}
+                doc = {**_off_state(doc), "activated_at": at, "linked_at": at, "link_key": key, "seq": 0,
+                       # The bot redeems a code only after the terms were accepted: it knows them already.
+                       "terms_reported": _terms_mark(key)}
                 if notify:
                     doc["link_on_notice"] = True
             if reason == "revoked":
@@ -324,11 +329,49 @@ def fetch_base_credentials(*, timeout: float = TIMEOUT) -> bool:
     return False
 
 
+def _terms_mark(key: str) -> str:
+    from .safety import TERMS_VERSION
+    return _generation(key)[:16] + ":" + TERMS_VERSION
+
+
+def _terms_due(doc: dict[str, Any], now: float | None = None) -> bool:
+    """A live link whose accepted terms the bot has not confirmed yet, and no recent attempt."""
+    key = doc.get("link_key")
+    if not _is_key(key) or key in (doc.get("revoking") or []) or doc.get("terms_reported") == _terms_mark(key):
+        return False
+    now = time.time() if now is None else now
+    if doc.get("terms_tried") == _terms_mark(key) and now - float(doc.get("terms_tried_ts", 0) or 0) < TERMS_RETRY_S:
+        return False
+    return _accepted()
+
+
+def report_terms(*, timeout: float = TIMEOUT) -> bool:
+    """Tell the bot which terms the person accepted; True once the bot confirmed (200)."""
+    from .safety import TERMS_VERSION
+    with _lock():
+        doc = _read()
+        if not _terms_due(doc):
+            return doc.get("terms_reported") == _terms_mark(doc.get("link_key") or "")
+        key = doc["link_key"]
+        doc["terms_tried"], doc["terms_tried_ts"] = _terms_mark(key), time.time()
+        _save(doc)
+    status, _ = _post("/link/terms", {"terms_version": TERMS_VERSION}, key, timeout=timeout)
+    if status != 200:
+        return False
+    with _lock():
+        cur = _read()
+        if cur.get("link_key") == key:
+            cur["terms_reported"] = _terms_mark(key)
+            _save(cur)
+    return True
+
+
 def start_pending() -> None:
     """Schedule retries off the dialog path. Only revokes can run without consent."""
     try:
         doc = _read()
-        if doc.get("revoking") or ((_invite_path().is_file() or doc.get("deferred_events")) and _accepted()):
+        if doc.get("revoking") or _terms_due(doc) or (
+                (_invite_path().is_file() or doc.get("deferred_events")) and _accepted()):
             _spawn_worker(["--pending-invite"])
     except Exception:
         pass  # The next Elsa start can try again.
@@ -348,6 +391,7 @@ def _redeem_pending() -> None:
                     for body in doc.get("deferred_events", {}).values():
                         if _is_event(body):
                             _deliver(body, generation)
+        report_terms()
     except Exception:
         pass  # Another attempt is in progress, or local state could not be read or saved.
 
