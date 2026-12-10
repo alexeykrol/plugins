@@ -67,7 +67,7 @@ REDEEM_REASONS = {
     "revoked": "The bot no longer accepts this Telegram link.",
 }
 LINKED_LINE = ("Я связалась с Эльзой в Telegram. Там можно спросить меня и оставить отзыв. "
-               "Отключить: «Эльза, отключи Telegram».")
+               "Отключить — в моей панели: «Настройки» → «Telegram».")
 
 
 def _path() -> Path:
@@ -546,6 +546,29 @@ def _off() -> tuple[int, str]:
         if _retry_revokes():  # Leaving never needs accepted terms.
             return 0, "Telegram is unlinked on this Mac and the bot confirmed it."
     return 0, "Telegram is unlinked on this Mac. The bot has not confirmed it yet. Will retry."
+
+
+def panel_redeem(raw: str) -> str:
+    """The invite code typed in the panel's Telegram field: a fixed answer code, never the code."""
+    if not _accepted():
+        return "terms"
+    with _lock(REDEEM_LOCK):
+        code = re.sub(r"[\s-]", "", raw or "")
+        if not code.isascii() or not CODE_RE.fullmatch(code.upper()):
+            return "invalid"
+        rc, message = _redeem(code.upper())
+    if rc == 0:
+        return "linked"
+    if rc == 5:
+        return "terms"
+    return next((key for key, text in REDEEM_REASONS.items() if text == message), "failed")
+
+
+def panel_off() -> str:
+    _, message = _off()
+    if message.startswith("Telegram is not linked"):
+        return "not_linked"
+    return "off_unconfirmed" if "not confirmed" in message else "off"
 
 
 def _utc(value: str) -> str:

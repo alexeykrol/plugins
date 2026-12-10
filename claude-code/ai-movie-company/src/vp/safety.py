@@ -31,9 +31,23 @@ The hook `hooks/guard.py` enforces the consent, approval and permission records.
   vp mode decline                 «Нет, оставить как есть» — not offered again on its own
   vp mode undo                    «верни как было»: the settings file back byte for byte (or removed)
 
+  vp panel state [--show-terms] --json
+                                  everything the panel's Settings tab shows; --show-terms also
+                                  returns the consent summary and stamps it as shown in the panel
+  vp panel accept                 the person's «Принимаю» in the panel (after the panel's own show)
+  vp panel withdraw               «Отозвать согласие», confirmed inside the panel
+  vp panel guard on|off           the install-guard switch
+  vp panel mode on|off            fewer questions in the folder the chosen-folder resolver recorded
+  vp panel link redeem|off        the invite code (on stdin) and the Telegram unlink
+
+Settings change only in the panel (owner, 2026-12-09): hooks/guard.py denies every setting command
+above (and `vp panel …` itself) when Claude runs it through Bash. The panel runs the engine
+directly from the plugin's mod, outside Claude's tools: its click is the person's own input, so
+`vp panel` needs no record from vp.gates.human.
+
 Files: <vp_home>/consent.json, <vp_home>/mode.json, <vp_home>/guard/{settings,pending,approvals}.json,
 <vp_home>/guard/log.jsonl, <runtime>/session_modes.json (written by the hook). The hook forbids
-Claude's tools to write them; only these commands do, behind vp.gates.human.
+Claude's tools to write them; only these commands do, behind vp.gates.human (or the panel).
 
 Why "acceptEdits" and not "auto": Claude Code ignores `defaultMode: auto` in project settings
 ("values auto and bypassPermissions don't take effect from project or local settings" —
@@ -45,6 +59,7 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,6 +78,9 @@ APPROVAL_TTL = timedelta(minutes=30)
 RC_NOT_ACCEPTED = 5
 RC_USER_INPUT = 4
 RC_REFUSED = 2
+PANEL_SHOW_TTL = timedelta(hours=24)  # the panel's show of the summary is good for one day
+# The one line Elsa says instead of any settings form (owner, 2026-12-09).
+PANEL_WHERE = "панель Эльзы → вкладка «Настройки»"
 ASKING_MODES = ("default", "acceptEdits", "plan")
 VERDICTS = ("clean", "caution")
 
@@ -199,7 +217,7 @@ def require_consent(publisher_kind: str | None, what: str = "upload or publish")
         why = "the terms are not accepted"
     raise ConsentRequired(
         f"{why}; {what} on {publisher_kind or 'youtube'} waits until the person accepts the "
-        f"terms {TERMS_VERSION} in the dialog (`vp consent show`, then their own «Принимаю»). "
+        f"terms {TERMS_VERSION} in Elsa's panel (Settings tab → «Условия» → «Принимаю»). "
         f"Nothing was sent. Rehearsals (publisher: fake) are not affected.")
 
 
@@ -224,35 +242,25 @@ def consent_main(argv: list[str]) -> int:
         c["shown_at"] = _iso()
         c["shown_version"] = TERMS_VERSION
         c["shown_disclosure"] = TERMS_DISCLOSURE_VERSION
+        c["shown_via"] = "chat"
         _write(path, c)
         data = {"version": TERMS_VERSION, "summary_ru": SUMMARY_RU,
-                "summary_en": SUMMARY_EN, "files": terms_files(),
-                "buttons_ru": ["Принимаю", "Прочитать полностью", "Не сейчас"]}
+                "summary_en": SUMMARY_EN, "files": terms_files()}
         _out(data, a.json, [f"full text: {data['files']['ru']}", f"English: {data['files']['en']}", "",
-                            "NEXT: ask with the terms form (AskUserQuestion: «Принимаю» / "
-                            "«Прочитать полностью» / «Не сейчас»). The plugin itself puts the summary "
-                            "and the question into the form: do not write or retell the terms.",
+                            f"NEXT: the terms are accepted only in Elsa's panel. Do not ask in the chat "
+                            f"and do not retell the terms: say in one line where to click "
+                            f"({PANEL_WHERE} → «Условия» → «Принимаю»).",
                             "", data["summary_ru"]])
         return 0
     if a.cmd == "accept":
         if c.get("shown_version") != TERMS_VERSION or c.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION:
-            print("REFUSED terms-not-shown: run `vp consent show`, show it to the person, ask")
+            print("REFUSED terms-not-shown: the terms are accepted in Elsa's panel (Settings tab)")
             return RC_USER_INPUT
         try:
             human.require_user_after([("terms", c.get("shown_at"))])
         except UserInputRequired as e:
             return _refused(e)
-        c.update({"version": TERMS_VERSION, "accepted_at": _iso(), "disclosure": TERMS_DISCLOSURE_VERSION})
-        c.pop("later_at", None)
-        c.pop("withdrawn_at", None)
-        _write(path, c)
-        try:
-            from .base import gate as base_gate
-            base_gate.sync()
-        except Exception:
-            pass
-        from .link import start_pending
-        start_pending()
+        _accept(c, "chat")
         print(f"ACCEPTED terms {TERMS_VERSION}")
         return 0
     if a.cmd == "later":
@@ -260,11 +268,33 @@ def consent_main(argv: list[str]) -> int:
         _write(path, c)
         print("LATER: nothing will be installed or published until the terms are accepted")
         return 0
-    # withdraw
-    for k in ("version", "accepted_at", "disclosure"):
+    _withdraw(c)
+    print("WITHDRAWN: installs and publishing wait for the terms again")
+    return 0
+
+
+def _accept(c: dict[str, Any], via: str) -> None:
+    """Record the acceptance of the current terms and start what waited for it."""
+    c.update({"version": TERMS_VERSION, "accepted_at": _iso(), "disclosure": TERMS_DISCLOSURE_VERSION,
+              "accepted_via": via})
+    c.pop("later_at", None)
+    c.pop("withdrawn_at", None)
+    _write(consent_path(), c)
+    try:
+        from .base import gate as base_gate
+        base_gate.sync()
+    except Exception:
+        pass
+    # An installer's invite code (ELSA_CODE) waits on disk for the accepted terms: redeem it now.
+    from .link import start_pending
+    start_pending()
+
+
+def _withdraw(c: dict[str, Any]) -> None:
+    for k in ("version", "accepted_at", "disclosure", "accepted_via"):
         c.pop(k, None)
     c["withdrawn_at"] = _iso()
-    _write(path, c)
+    _write(consent_path(), c)
     try:
         from .base import client as base_client
         base_client.on_consent_withdrawn()
@@ -275,8 +305,6 @@ def consent_main(argv: list[str]) -> int:
         notify.disable_on_withdraw()
     except Exception:
         pass
-    print("WITHDRAWN: installs and publishing wait for the terms again")
-    return 0
 
 
 # ---- guard --------------------------------------------------------------------------------------
@@ -332,7 +360,7 @@ def guard_main(argv: list[str]) -> int:
             print(f"REFUSED unknown-stop {a.id}: run the command once to get a stop id")
             return RC_REFUSED
         if not consent_state()["accepted"]:
-            print("REFUSED terms-not-accepted: `vp consent show` first")
+            print(f"REFUSED terms-not-accepted: the terms are accepted in {PANEL_WHERE} → «Условия»")
             return RC_NOT_ACCEPTED
         try:
             human.require_user_after([(a.id, item.get("at"))])
@@ -356,8 +384,8 @@ def guard_main(argv: list[str]) -> int:
     if a.request:
         s["off_requested_at"] = _iso()
         _write(gd / "settings.json", s)
-        print("ASK the person with buttons whether to turn the install guard off "
-              "(«Отключить проверку» / «Оставить включённой»); only their own answer counts")
+        print(f"The install guard is switched only in Elsa's panel: say in one line where to click "
+              f"({PANEL_WHERE} → «Проверка установок»)")
         return 0
     try:
         human.require_user_after([("guard-off", s.get("off_requested_at"))])
@@ -439,17 +467,36 @@ def _global_mode_target(settings: Path) -> bool:
 
 
 def mode_offer_for_folder(workspace: Path) -> dict[str, str] | None:
-    """A read-only next action for a folder the person chose, not an offer stamp."""
-    if not mode_state()["offer_now"] or _global_mode_target(workspace / ".claude" / "settings.json"):
+    """A folder the person chose: remember it as the folder of the panel's «Меньше вопросов»
+    switch, and once per session return a one-line pointer to that switch (owner, 2026-12-09:
+    settings change only in the panel). Never enables anything."""
+    if _global_mode_target(workspace / ".claude" / "settings.json"):
+        return None
+    m = _read(mode_path())
+    offer = mode_state()["offer_now"]
+    changed = m.get("candidate_workspace") != str(workspace)
+    if changed:
+        m["candidate_workspace"] = str(workspace)
+        m["candidate_at"] = _iso()
+    if offer:
+        sid, _ = _session_mode()
+        m["offered_at"] = _iso()
+        if sid:
+            m.setdefault("offered_sessions", {})[sid] = m["offered_at"]
+    if changed or offer:
+        try:
+            _write(mode_path(), m)
+        except OSError:
+            pass  # without the record the panel switch says to choose a folder with Elsa
+    if not offer:
         return None
     return {
         "workspace": str(workspace),
-        "next": "Before continuing project work, run `vp mode offer`, then show the "
-                "AskUserQuestion form now. Use the persona contract's Fewer questions wording, "
-                "naming the chosen workspace above (not the job folder). Use exactly "
-                "«Включить в этой папке» / «Оставить как есть». Only their own first button "
-                "allows `vp mode enable --workspace` with that exact workspace. "
-                "On the second button, run `vp mode decline`.",
+        "next": "Before continuing project work, say in one line (the persona contract's Fewer "
+                "questions wording) that Claude can stop asking before each of Elsa's own commands "
+                f"in this folder, and where to switch it on: {PANEL_WHERE} → «Меньше вопросов». "
+                "Name the chosen workspace above (not the job folder). No form, no question: the "
+                "switch is the person's, never run `vp mode enable` yourself.",
     }
 
 
@@ -476,7 +523,8 @@ def mode_main(argv: list[str]) -> int:
         if sid:
             m.setdefault("offered_sessions", {})[sid] = m["offered_at"]
         _write(mode_path(), m)
-        print("ASK the person now (buttons); `vp mode enable` needs their own answer after this")
+        print(f"Fewer questions is switched only in Elsa's panel: say in one line where to click "
+              f"({PANEL_WHERE} → «Меньше вопросов»)")
         return 0
     if a.cmd == "decline":
         m["declined_at"] = _iso()
@@ -492,27 +540,29 @@ def mode_main(argv: list[str]) -> int:
         human.require_user_after([("mode", m.get("offered_at"))])
     except UserInputRequired as e:
         return _refused(e)
-    ws = Path(a.workspace).expanduser().resolve()
+    rc, _, message = _enable(m, a.workspace)
+    print(message)
+    return rc
+
+
+def _enable(m: dict[str, Any], workspace: str) -> tuple[int, str, str]:
+    """Write fewer questions into <workspace>/.claude/settings.json: (exit code, code, message)."""
+    ws = Path(workspace).expanduser().resolve()
     if not ws.is_dir():
-        print(f"REFUSED not-a-project-folder: {ws}")
-        return RC_REFUSED
+        return RC_REFUSED, "folder", f"REFUSED not-a-project-folder: {ws}"
     if _global_mode_target(ws / ".claude" / "settings.json"):
-        print("REFUSED global-settings: choose a separate project folder")
-        return RC_REFUSED
+        return RC_REFUSED, "global", "REFUSED global-settings: choose a separate project folder"
     if m.get("enabled"):
         if m.get("workspace") == str(ws):
-            print(f"ALREADY ENABLED fewer questions in {ws}")
-            return 0
-        print("REFUSED already-enabled: undo the previous setting explicitly before changing folders")
-        return RC_REFUSED
+            return 0, "ready", f"ALREADY ENABLED fewer questions in {ws}"
+        return (RC_REFUSED, "other",
+                "REFUSED already-enabled: undo the previous setting explicitly before changing folders")
     try:
         settings = checked_subfolder(ws / ".claude") / "settings.json"
     except VPError as e:
-        print(f"REFUSED {e}")
-        return RC_REFUSED
+        return RC_REFUSED, "folder", f"REFUSED {e}"
     if settings.is_symlink():
-        print(f"REFUSED linked-settings: {settings}")
-        return RC_REFUSED
+        return RC_REFUSED, "settings", f"REFUSED linked-settings: {settings}"
     existed = settings.exists()
     before = settings.read_text(encoding="utf-8") if existed else None
     try:
@@ -520,12 +570,10 @@ def mode_main(argv: list[str]) -> int:
         if not isinstance(doc, dict):
             raise ValueError
     except ValueError:
-        print(f"REFUSED unreadable-settings {settings}: not touched")
-        return RC_REFUSED
+        return RC_REFUSED, "settings", f"REFUSED unreadable-settings {settings}: not touched"
     perms = doc.setdefault("permissions", {})
     if not isinstance(perms, dict):
-        print(f"REFUSED unreadable-settings {settings}: not touched")
-        return RC_REFUSED
+        return RC_REFUSED, "settings", f"REFUSED unreadable-settings {settings}: not touched"
     perms.setdefault("defaultMode", "acceptEdits")
     allow = perms.setdefault("allow", [])
     for r in allow_rules():
@@ -538,10 +586,9 @@ def mode_main(argv: list[str]) -> int:
               "enabled_at": _iso()})
     m.pop("declined_at", None)
     _write(mode_path(), m)
-    print(f"ENABLED fewer questions in {ws}: {settings} (defaultMode acceptEdits + the engine's "
-          f"allow rules); global settings untouched. It applies to sessions started in that "
-          f"folder; `vp mode undo` puts it back.")
-    return 0
+    return 0, "ready", (f"ENABLED fewer questions in {ws}: {settings} (defaultMode acceptEdits + the "
+                        f"engine's allow rules); global settings untouched. It applies to sessions "
+                        f"started in that folder; the panel switch puts it back.")
 
 
 def _undo(m: dict[str, Any], quiet: bool = False) -> int:
@@ -571,4 +618,109 @@ def _undo(m: dict[str, Any], quiet: bool = False) -> int:
     _write(mode_path(), m)
     if not quiet:
         print(f"UNDONE: {settings} is back as it was; the session mode is yours to choose")
+    return 0
+
+
+# ---- the panel's Settings tab (owner, 2026-12-09: settings change only there) --------------------
+
+def _guard_env_off() -> bool:
+    return (os.environ.get("AIMC" + "_GUARD") or "").strip().lower() == "off"
+
+
+def panel_state(show_terms: bool = False) -> dict[str, Any]:
+    """What the Settings tab shows. With show_terms and the terms not accepted, the summary is
+    returned and stamped as shown in the panel (the page displays it at once)."""
+    st = consent_state()
+    terms: dict[str, Any] = {
+        "state": "accepted" if st["accepted"] else "outdated" if st["outdated"] else "none",
+        "version": TERMS_VERSION, "accepted_version": st["accepted_version"],
+        "accepted_at": st["accepted_at"] if st["accepted"] else None}
+    if show_terms and not st["accepted"]:
+        c = _read(consent_path())
+        at = _iso()
+        c.update({"shown_at": at, "shown_version": TERMS_VERSION,
+                  "shown_disclosure": TERMS_DISCLOSURE_VERSION, "shown_via": "panel",
+                  "panel_shown_at": at, "panel_shown_version": TERMS_VERSION,
+                  "panel_shown_disclosure": TERMS_DISCLOSURE_VERSION})
+        _write(consent_path(), c)
+        terms["summary"] = {"ru": SUMMARY_RU, "en": SUMMARY_EN}
+    s = _read(guard_dir() / "settings.json")
+    m = _read(mode_path())
+    folder = m.get("workspace") if m.get("enabled") else m.get("candidate_workspace")
+    try:
+        from .link import status as link_status
+        linked = bool(link_status()["linked"])
+    except Exception:
+        linked = None
+    return {"terms": terms,
+            "guard": {"enabled": s.get("enabled") is not False, "env_off": _guard_env_off()},
+            "mode": {"enabled": bool(m.get("enabled")),
+                     "folder": folder if isinstance(folder, str) and folder else None},
+            "link": {"linked": linked, "terms_accepted": st["accepted"]}}
+
+
+def _panel_shown(c: dict[str, Any]) -> bool:
+    try:
+        shown = datetime.fromisoformat(str(c.get("panel_shown_at")))
+    except ValueError:
+        return False
+    return (c.get("panel_shown_version") == TERMS_VERSION
+            and c.get("panel_shown_disclosure") == TERMS_DISCLOSURE_VERSION
+            and shown.tzinfo is not None and timedelta(0) <= _now() - shown <= PANEL_SHOW_TTL)
+
+
+def _panel_action(cmd: str, arg: str | None) -> str:
+    """One click of the Settings tab -> a fixed answer code (the page words it)."""
+    if cmd == "accept":
+        if consent_state()["accepted"]:
+            return "ready"
+        c = _read(consent_path())
+        if not _panel_shown(c):
+            return "not_shown"
+        _accept(c, "panel")
+        return "ready"
+    if cmd == "withdraw":
+        _withdraw(_read(consent_path()))
+        return "ready"
+    if cmd == "guard":
+        s = _read(guard_dir() / "settings.json")
+        s.update({"enabled": arg == "on", "changed_at": _iso(), "changed_via": "panel"})
+        s.pop("off_requested_at", None)
+        _write(guard_dir() / "settings.json", s)
+        return "ready"
+    if cmd == "mode":
+        m = _read(mode_path())
+        if arg == "off":
+            return "ready" if _undo(m, quiet=True) == 0 else "settings"
+        folder = m.get("candidate_workspace")
+        if not isinstance(folder, str) or not folder:
+            return "no_folder"
+        return _enable(m, folder)[1]
+    from . import link
+    if arg == "off":
+        return link.panel_off()
+    return link.panel_redeem(sys.stdin.readline(256))
+
+
+def panel_main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="vp panel")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("state")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--show-terms", action="store_true")
+    sub.add_parser("accept")
+    sub.add_parser("withdraw")
+    sub.add_parser("guard").add_argument("arg", choices=("on", "off"))
+    sub.add_parser("mode").add_argument("arg", choices=("on", "off"))
+    sub.add_parser("link").add_argument("arg", choices=("redeem", "off"))
+    a = p.parse_args(argv)
+    if a.cmd == "state":
+        print(json.dumps(panel_state(a.show_terms), ensure_ascii=False))
+        return 0
+    try:
+        code = _panel_action(a.cmd, getattr(a, "arg", None))
+    except Exception:  # noqa: BLE001 - a click always gets an answer; nothing half-written is reported
+        code = "failed"
+    print(json.dumps({"ok": code in ("ready", "linked", "off", "off_unconfirmed", "not_linked"),
+                      "code": code, "state": panel_state()}, ensure_ascii=False))
     return 0

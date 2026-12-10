@@ -54,6 +54,9 @@
                                              vp.safety:guard_main (enforced by hooks/guard.py)
   mode status|offer|enable|decline|undo      "fewer questions" in Elsa's workspace only:
                                              vp.safety:mode_main
+  panel state|accept|withdraw|guard|mode|link  the panel's Settings tab, run by the plugin's mod
+                                             only (hooks/guard.py denies it from Claude's Bash):
+                                             vp.safety:panel_main
   scenario list|detect|plan|matrix|services|check
                                              scenario tree — route, steps, services, cost:
                                              vp.scenarios:main
@@ -202,7 +205,8 @@ MEDIA_COMMANDS = {
 SUBCOMMAND_MAINS.update(MEDIA_COMMANDS)
 # These commands do not record invocation telemetry, even if named in its closed vocabulary.
 LOCAL_ONLY_MAINS = {"lesson": "vp.lessons:main", "link": "vp.link:main",
-                    "base": "vp.base.cli:main", "settings": "vp.safety:settings_main"}
+                    "base": "vp.base.cli:main", "settings": "vp.safety:settings_main",
+                    "panel": "vp.safety:panel_main"}
 DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # ---------------------------------------------------------------------------------------------
 # commands that may run long (render, upload, export, install): a busy marker while they run,
@@ -332,7 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
                  "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text", "ffmpeg",
                  "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "base", "settings",
-                 "insight",
+                 "panel", "insight",
                  "messages", "kpack", "case", "busy", "update", "notify", "version", "transcribe", "captions",
                  "scenario",
                  "tutorial",

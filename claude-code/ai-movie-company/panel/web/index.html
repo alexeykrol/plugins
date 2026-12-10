@@ -70,6 +70,58 @@
       </div>
     </section>
     <section id="settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
+      <p id="settings-note" class="setting-hint" data-text-ru="Все настройки Эльзы меняются здесь. Чат — для работы над проектом.">All of Elsa's settings change here. The chat is for project work.</p>
+      <p id="settings-problem" class="setting-note" role="status" hidden></p>
+      <div id="terms-setting" class="setting">
+        <h2 data-text-ru="Условия">Terms</h2>
+        <p id="terms-status" class="setting-hint" role="status"></p>
+        <div id="terms-summary" class="terms-summary" hidden></div>
+        <div class="setting-actions">
+          <button id="terms-accept" class="primary" type="button" data-text-ru="Принимаю" hidden disabled>I accept</button>
+          <button id="terms-withdraw" class="quiet" type="button" data-text-ru="Отозвать согласие" hidden disabled>Withdraw consent</button>
+          <button class="link-button" type="button" data-external-id="terms" data-text-ru="Полный текст условий">Full terms</button>
+        </div>
+        <div id="terms-confirm" class="setting-confirm" role="group" aria-labelledby="terms-confirm-text" hidden>
+          <p id="terms-confirm-text" data-text-ru="Отозвать согласие? Пока условия не приняты, Эльза ничего не устанавливает и не публикует, а связь с Telegram стоит на паузе.">Withdraw consent? Until the terms are accepted, Elsa installs and publishes nothing, and the Telegram link pauses.</p>
+          <button id="terms-withdraw-yes" class="quiet" type="button" data-text-ru="Да, отозвать">Yes, withdraw</button>
+          <button id="terms-withdraw-no" class="primary" type="button" data-text-ru="Оставить как есть">Keep it</button>
+        </div>
+        <p id="terms-note" class="setting-note" role="status" hidden></p>
+      </div>
+      <div id="guard-setting" class="setting">
+        <label class="switch-row">
+          <input id="guard" type="checkbox" aria-describedby="guard-hint guard-note" disabled>
+          <span data-text-ru="Проверка установок">Install check</span>
+        </label>
+        <p id="guard-hint" class="setting-hint" data-text-ru="Эльза останавливает любую установку чужих программ, проверяет её и ставит только после вашего «Ставим».">Elsa stops any install of outside software, checks it and installs only after your «Install».</p>
+        <p id="guard-note" class="setting-note" role="status" hidden></p>
+      </div>
+      <div id="mode-setting" class="setting">
+        <label class="switch-row">
+          <input id="mode" type="checkbox" aria-describedby="mode-hint mode-folder mode-note" disabled>
+          <span data-text-ru="Меньше вопросов в папке проекта">Fewer questions in the project folder</span>
+        </label>
+        <p id="mode-hint" class="setting-hint" data-text-ru="Claude не спрашивает разрешения на каждую команду Эльзы в этой папке. Окна Mac, вход в Google и чужие установки не меняются.">Claude stops asking before each of Elsa's commands in this folder. Mac windows, Google sign-in and outside installs do not change.</p>
+        <p id="mode-folder" class="setting-hint"></p>
+        <p id="mode-note" class="setting-note" role="status" hidden></p>
+      </div>
+      <div id="link-setting" class="setting">
+        <h2>Telegram</h2>
+        <p id="link-status" class="setting-hint" role="status"></p>
+        <form id="link-form" class="setting-actions">
+          <label for="link-code" class="sr-only" data-text-ru="Код приглашения">Invite code</label>
+          <input id="link-code" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Invite code" data-placeholder-ru="Код приглашения" disabled>
+          <button id="link-redeem" class="primary" type="submit" data-text-ru="Связать" disabled>Link</button>
+        </form>
+        <button id="link-off" class="quiet" type="button" data-text-ru="Отвязать" hidden disabled>Unlink</button>
+        <p id="link-note" class="setting-note" role="status" hidden></p>
+      </div>
+      <div id="update-setting" class="setting">
+        <h2 data-text-ru="Обновление">Update</h2>
+        <p id="update-status" class="setting-hint" role="status"></p>
+        <button id="update-install" class="primary" type="button" data-text-ru="Установить обновление" hidden disabled>Install update</button>
+        <p id="update-note" class="setting-note" role="status" hidden></p>
+      </div>
       <fieldset id="looks" disabled>
         <legend><h2 data-text-ru="Цвет Эльзы">Elsa's colour</h2></legend>
         <div class="look-grid">
@@ -131,7 +183,6 @@
         <p id="telemetry-hint" class="setting-hint" data-text-ru="Отправляет технические данные использования (команды, ошибки, версии) для стабильности и развития плагина.">Sends technical usage data (commands, errors, versions) to keep the plugin stable and improve it.</p>
         <p id="telemetry-note" class="setting-note" role="status" hidden></p>
       </div>
-      <button class="quiet collection-terms" type="button" data-external-id="terms" data-text-ru="Условия использования">Terms of Service</button>
     </section>
 
     <section id="side" role="tabpanel" aria-labelledby="tab-side" tabindex="0" hidden>

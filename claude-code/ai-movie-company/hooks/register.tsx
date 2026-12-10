@@ -143,7 +143,7 @@ import {
 } from './persona'
 import type { BuildInfo, Ink, LookId } from './persona'
 import { panelOpen, panelPrepare, panelRefresh } from './panel'
-import type { PanelCard, ProjectView } from './panel'
+import type { PanelCard, ProjectView, UpdateView } from './panel'
 import { splashAlt, splashSvg, SPLASH_HEIGHT, SPLASH_WIDTH } from './splash'
 
 const IDLE_WORK: TurnWork = { isRunning: false, startedAt: null, label: null, tasks: [] }
@@ -635,7 +635,83 @@ function openPanel($: EngineInterface, explicit = false): void {
   }, {
     run: (args, timeoutMs) => runNotify($, args, timeoutMs),
     lang: () => read($, lang),
-  }, () => statusPython($), explicit)
+  }, {
+    python: () => statusPython($),
+    say: text => sayFromPanel($, text),
+    lang: () => read($, lang),
+    update: () => panelUpdate($),
+    install: version => panelInstall($, version),
+  }, explicit)
+}
+
+/** The Settings tab's Update block: the release check, worded here in the person's language. */
+async function panelUpdate($: EngineInterface): Promise<UpdateView | undefined> {
+  if (!(await isChannelReady($))) {
+    return undefined
+  }
+  const asked = await $.process.run(vpArgv($, 'update', 'check', '--json'), { timeoutMs: 25_000 })
+  if (asked.exitCode !== 0 || asked.isStdoutTruncated) {
+    return undefined
+  }
+  const answer = asRecord(JSON.parse(asked.stdout))
+  const words = await read($, lang)
+  const published = typeof answer.published_newest === 'string' && RELEASE_VERSION.test(answer.published_newest)
+    ? answer.published_newest : null
+  const available = answer.update_available === true && published !== null
+  const restart = !available && answer.restart_needed === true && typeof answer.installed_newest === 'string' &&
+    RELEASE_VERSION.test(answer.installed_newest)
+  let label: string | null = null
+  if (available && published !== null) {
+    const stage = asRecord(answer.published_newest_build).stage
+    label = releaseLabel(words, published, {
+      ...buildInfoOf(answer.published_newest_build), stage: stage === 'alpha' || stage === 'beta' ? stage : 'release',
+    })
+  } else if (restart) {
+    label = releaseLabel(words, String(answer.installed_newest), buildInfoOf(answer.installed_newest_build))
+  }
+  return { checked: answer.published_checked === true, available, version: available ? published : null, label, restart }
+}
+
+/**
+ * «Установить обновление» in the panel: the same engine path as the update notice's Install. A
+ * restart it needs comes as the notice's restart card, when the moment is quiet.
+ */
+async function panelInstall($: EngineInterface, version: string): Promise<string> {
+  const channel = await channelOf($)
+  if (channel.installing || !(await isQuiet($))) {
+    return 'busy'
+  }
+  channel.installing = true
+  let code = 'failed'
+  try {
+    const result = await $.process.run(vpArgv($, 'update', 'install', '--json', '--version', version), { timeoutMs: 190_000 })
+    let answer: Record<string, unknown>
+    try {
+      answer = asRecord(JSON.parse(result.stdout))
+    } catch {
+      answer = { reason: /pretooluse|blocked by|denied by|guard/i.test(result.stderr) ? 'blocked' : 'failed' }
+    }
+    if (result.exitCode !== 0 || answer.ok !== true) {
+      code = answer.reason === 'blocked' ? 'blocked' : answer.reason === 'busy' ? 'busy' : 'failed'
+    } else {
+      code = 'installed'
+      channel.pending = channel.pending.filter(one => one.source !== 'install')
+      await update($, notice, current => current?.source === 'install' ? null : current)
+      if (answer.restart_needed === true && typeof answer.installed_newest === 'string' &&
+          RELEASE_VERSION.test(answer.installed_newest)) {
+        const words = await read($, lang)
+        const line = releaseLabel(words, answer.installed_newest, buildInfoOf(answer.installed_newest_build))
+        channel.pending = [{ source: 'restart', id: 0, kind: answer.installed_newest,
+          text: updateReadyText(words, line), lang: words }, ...channel.pending.filter(one => one.source !== 'restart')]
+      }
+    }
+  } catch (error) {
+    code = /pretooluse|blocked by|denied by|guard/i.test(String(error)) ? 'blocked' : 'failed'
+  } finally {
+    channel.installing = false
+  }
+  void showNotice($, channel, true).catch(() => undefined)
+  return code
 }
 
 /** `vp notify …` for the panel's switch, with the existing interpreter (no first-run install mid-session).

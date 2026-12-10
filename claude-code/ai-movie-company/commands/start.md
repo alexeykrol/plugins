@@ -118,13 +118,13 @@ No projects at all (`vp projects list --json` is empty) → the form without the
 An explicit path skips this project menu, not the folder choice when only a file was given.
 
 **«← Назад» on this form when it is not the first form of the conversation.** On a first install
-the terms form (and maybe the update offer) comes first, so this form is the second one and carries
+the auto-update form may come first; then this form is the second one and carries
 **«← Назад»** as its last option, description «к прошлому вопросу». The tool holds four options, so
 reserve that slot: with two or more projects, «Продолжить» and «Другой проект» merge into one
 **«Мои проекты»** (description: the newest one and the count, «последний — „<title>“, всего 5») →
 2a. «Назад» here shows the previous question with the answer already given named in its
 description; terms already accepted or an update already installed are not undone: say so in one
-line (to withdraw: «Отзови согласие»), then this form again. When this form is the first form of the
+line (consent is withdrawn only in the panel, «Настройки» → «Условия»), then this form again. When this form is the first form of the
 conversation, it has no «← Назад», as before.
 
 **A saved YouTube login needs attention.** In your first message, before starting work, use one or
@@ -145,36 +145,39 @@ first step of any branch (2a, 2b, «Проект с нуля») brings this form
 contract's sections "The terms" and "Updates" give the words.
 
 1. `vp consent status` says not accepted (or the acceptance is outdated) → your greeting (one or two
-   sentences, as above) goes together with the terms: `vp consent show`, then the form «Принимаю» /
-   «Прочитать полностью» / «Не сейчас» (AskUserQuestion). Write no terms text and do not retell the
-   summary: the plugin's own hook puts the summary and the question into the form (so the person
-   sees the exact text, whatever you write). Keep the question short; the hook replaces it.
-   «Принимаю» → `vp consent accept`. «Не сейчас» → `vp consent later`; go on with the person,
-   but nothing that installs, uploads or publishes (looking at recordings and a rehearsal with
-   tools already in place are fine). Not asked again in this session.
+   sentences, as above) goes together with one line where the terms are accepted: «Перед началом
+   нужно ваше согласие с условиями альфа-теста: панель Эльзы → вкладка «Настройки» → «Условия».»
+   (the panel opens there by itself). No form and no consent command: the terms are read, accepted
+   and withdrawn only in the panel (owner, 2026-12-09). Write no terms text and do not retell the
+   summary. End the turn there. When the panel sends «Условия приняты», a warm word and step 2. If
+   the person writes about something else instead, go on with them, but nothing that installs,
+   uploads or publishes (looking at recordings and a rehearsal with tools already in place are
+   fine); the reminder is not repeated in this session.
 
-   Acceptance schedules any installer invite in the background. If the person supplied a code
-   in this dialog, follow the persona contract's private handoff after acceptance. Check the
-   local link notices without waiting for the bot, then continue to step 2.
+   Acceptance schedules any installer invite in the background. Check the local link notices
+   without waiting for the bot, then continue to step 2.
 2. Then, only if `vp update auto status --json` has `supported: true`, `auto_update: false` and
    `offered: false` → the one recommendation of auto-update (the contract's "Updates" gives the
    words), the line «## Нажмите одну из кнопок ниже» and the form «Включить автообновление
    (рекомендуем)» / «Не сейчас». Yes → `vp update auto on`; no → `vp update decline`. For the
    folder-installed store (`supported: false`), skip the auto-update offer and use step 3.
-3. Before project work, use the contract's published-update offer if `update_available: true`
+3. Before project work, use the contract's published-update line if `update_available: true`
    and `offer_deferred` is not true. Claim it for this session first: if the mod already offered
-   it, do not repeat it in chat. «Не сейчас» returns straight to the project form above. The
-   update is optional and never a prerequisite for work. Keep the greeting and project form
-   unchanged (without repeating the greeting).
+   it, do not repeat it in chat. It is one line where to install it in the panel, not a form;
+   the project form follows in the same message. The update is optional and never a prerequisite
+   for work. Keep the greeting and project form unchanged (without repeating the greeting).
 
 Already accepted and nothing to offer → straight to the project form.
 
 The chosen-folder resolver returns `fewer_questions_offer` when it is time for the contract's
-"Fewer questions" form. Follow its next action before other project work. Never substitute a folder.
+"Fewer questions" line: one line where the panel switch is, never a form or a `vp mode` command.
+Never substitute a folder.
 
-For optional macOS notifications, follow the contract's "Updates" section after the terms. Never
-offer them unless `vp notify status --json` explicitly says `offer_now: true`. Keep this separate
-from the greeting and project form and from a result waiting for the person's answer (offer it only after they answered about the video), and only enable them after the person's own yes.
+For optional macOS notifications, follow the contract's "Updates" section after the terms: only
+when `vp notify status --json` explicitly says `offer_now: true`, one line that they are switched
+on in the panel («Настройки» → «Уведомления об обновлениях»), separate from the greeting and
+project form and from a result waiting for the person's answer (only after they answered about
+the video). Never `vp notify on|off`.
 
 No road map in the first message and no "step N of 8": the road is said once you know what the
 person brings — the case and the road, one line each, before work starts (step 3 for a recording,

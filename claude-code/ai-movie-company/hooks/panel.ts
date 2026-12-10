@@ -37,6 +37,19 @@ const SOCKET = /^\/tmp\/amc-panel\.[a-zA-Z0-9]+\/panel\.sock$/
 const MAX_LINE = 256_000
 const COLLECTION_TIMEOUT_MS = 12_000
 const COLLECTION_ID = /^\d{1,12}$/
+// The Settings tab (owner, 2026-12-09: every setting changes only there). The page sends a fixed
+// action; only an invite code the person typed travels with one.
+const SETTINGS_TIMEOUT_MS = 30_000
+const SETTINGS_ARGS: Readonly<Record<string, readonly string[]>> = {
+  'terms-accept': ['accept'], 'terms-withdraw': ['withdraw'],
+  'guard-on': ['guard', 'on'], 'guard-off': ['guard', 'off'],
+  'mode-on': ['mode', 'on'], 'mode-off': ['mode', 'off'],
+  'link-redeem': ['link', 'redeem'], 'link-off': ['link', 'off'],
+}
+const SETTINGS_ACTIONS = new Set(['read', 'update-install', ...Object.keys(SETTINGS_ARGS)])
+const SETTINGS_CODE = /^[a-z_]{1,24}$/
+const INVITE = /^[A-Za-z0-9 -]{1,32}$/
+const TERMS_ACCEPTED: Record<'ru' | 'en', string> = { ru: 'Условия приняты', en: 'Terms accepted' }
 const SIDE_SYSTEM = 'You are a separate side chat. Answer in the person’s language. You have no access to the main conversation or its tools.'
 // Added when the panel's «Отправить отзыв» opened the chat: the person is leaving feedback, not asking for work.
 const SIDE_FEEDBACK = 'This is a feedback chat: the person opened it to tell the team what to improve, what gets in the way or what is missing. ' +
@@ -62,6 +75,26 @@ async function sideSystem($: EngineInterface, feedback = false): Promise<string>
   }
 }
 
+/** The Update block: what `vp update check` says, worded by the mod (the page gets no engine text). */
+export type UpdateView = {
+  checked: boolean
+  available: boolean
+  version: string | null
+  label: string | null
+  restart: boolean
+}
+
+/** What the Settings tab needs from the rest of the mod. */
+export type SettingsHost = {
+  python: () => Promise<string | undefined>
+  /** A message to the chat as the person's own, the way the Projects tab's Continue sends one. */
+  say: (text: string) => Promise<void>
+  lang: () => Promise<'ru' | 'en'>
+  update: () => Promise<UpdateView | undefined>
+  /** The update notice's own install path (the restart card stays as it was); a fixed code back. */
+  install: (version: string) => Promise<string>
+}
+
 type Connection = {
   viewOf: () => Promise<ProjectView>
   chooseLook: (look: LookId) => Promise<void>
@@ -77,9 +110,12 @@ type Connection = {
   answers: Set<string>
   projects?: ProjectsFeed
   notify?: NotifyFeed
-  settingsPython: () => Promise<string | undefined>
+  settings: SettingsHost
   collectionBusy?: boolean
   collectionRead?: string
+  settingsBusy?: boolean
+  settingsRead?: string
+  updateVersion?: string
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -98,7 +134,7 @@ async function collection($: EngineInterface, conn: Connection, id: string, item
   conn.collectionBusy = true
   try {
     let result: object = { code: 'unreadable' }
-    const python = await conn.settingsPython().catch(() => undefined)
+    const python = await conn.settings.python().catch(() => undefined)
     if (!python) {
       result = { code: 'engine' }
     } else {
@@ -138,6 +174,104 @@ async function collection($: EngineInterface, conn: Connection, id: string, item
     if (queued && active === conn && conn.healthy) {
       void collection($, conn, queued)
     }
+  }
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 && value.length <= 8000 ? value : null
+}
+
+/** Only the fields the page draws cross the bridge: fixed words, booleans, the summary, a folder. */
+function settingsView(raw: Record<string, unknown>, update: UpdateView | undefined): Record<string, unknown> {
+  const terms = record(raw.terms)
+  const guard = record(raw.guard)
+  const mode = record(raw.mode)
+  const link = record(raw.link)
+  const summary = record(terms.summary)
+  const state = ['accepted', 'outdated', 'none'].includes(String(terms.state)) ? terms.state : null
+  if (state === null || typeof guard.enabled !== 'boolean' || typeof mode.enabled !== 'boolean') {
+    throw new Error('Invalid settings state')
+  }
+  return {
+    terms: {
+      state, version: text(terms.version), acceptedAt: text(terms.accepted_at),
+      ...(text(summary.ru) && text(summary.en) ? { summary: { ru: summary.ru, en: summary.en } } : {}),
+    },
+    guard: { enabled: guard.enabled, envOff: guard.env_off === true },
+    mode: { enabled: mode.enabled, folder: text(mode.folder) },
+    link: { linked: typeof link.linked === 'boolean' ? link.linked : null, termsAccepted: link.terms_accepted === true },
+    update: update === undefined ? { checked: false, available: false, label: null, restart: false }
+      : { checked: update.checked, available: update.available, label: update.label, restart: update.restart },
+  }
+}
+
+async function settings($: EngineInterface, conn: Connection, id: string, action: string, code?: string) {
+  conn.settingsBusy = true
+  try {
+    let result: object = { code: 'unreadable' }
+    const python = await conn.settings.python().catch(() => undefined)
+    if (!python) {
+      result = { code: 'engine' }
+    } else {
+      const run = (args: readonly string[], stdin?: string) => $.process.run(
+        ['/usr/bin/env', `PYTHONPATH=${$.plugin.root}/src`, python, '-B', '-m', 'vp', 'panel', ...args],
+        { timeoutMs: SETTINGS_TIMEOUT_MS, ...(stdin === undefined ? {} : { stdin }) })
+      let answer = 'ready'
+      if (action === 'update-install') {
+        const version = conn.updateVersion
+        answer = version === undefined ? 'failed' : await conn.settings.install(version).catch(() => 'failed')
+      } else if (action !== 'read') {
+        try {
+          const done = await run(SETTINGS_ARGS[action] ?? [], action === 'link-redeem' ? `${code ?? ''}\n` : undefined)
+          const reply = record(JSON.parse(done.stdout))
+          answer = done.exitCode === 0 && typeof reply.code === 'string' && SETTINGS_CODE.test(reply.code) ? reply.code : 'failed'
+        } catch {
+          answer = 'failed'
+        }
+      }
+      if (action === 'terms-accept' && answer === 'ready') {
+        // The person accepted in the panel: Elsa hears it in the chat and goes on.
+        const words = await conn.settings.lang().catch(() => 'ru' as const)
+        void conn.settings.say(TERMS_ACCEPTED[words]).catch(() => undefined)
+      }
+      try {
+        // The page shows the summary whenever the terms are not accepted, so every read is a show.
+        const read = await run(['state', '--show-terms', '--json'])
+        if (read.exitCode === 0 && !read.isStdoutTruncated) {
+          const update = await conn.settings.update().catch(() => undefined)
+          conn.updateVersion = update?.available === true && update.version !== null ? update.version : undefined
+          result = { code: answer, state: settingsView(record(JSON.parse(read.stdout)), update) }
+        }
+      } catch {
+        // A failed read leaves the tab unknown, including after a click.
+      }
+    }
+    if (active === conn && conn.healthy) {
+      void post($, conn, { op: 'settings', id, ...result })
+    }
+  } finally {
+    conn.settingsBusy = false
+    const queued = conn.settingsRead
+    conn.settingsRead = undefined
+    if (queued && active === conn && conn.healthy) {
+      void settings($, conn, queued, 'read')
+    }
+  }
+}
+
+/** The terms are not accepted: the panel opens on its Settings tab, where they are accepted. */
+async function openOnTerms($: EngineInterface, conn: Connection): Promise<void> {
+  const python = await conn.settings.python().catch(() => undefined)
+  if (!python) return
+  try {
+    const read = await $.process.run(['/usr/bin/env', `PYTHONPATH=${$.plugin.root}/src`, python, '-B', '-m', 'vp',
+      'panel', 'state', '--json'], { timeoutMs: SETTINGS_TIMEOUT_MS })
+    const terms = record(record(JSON.parse(read.stdout)).terms)
+    if (read.exitCode === 0 && (terms.state === 'none' || terms.state === 'outdated') && active === conn && conn.healthy) {
+      void post($, conn, { op: 'settings', open: true })
+    }
+  } catch {
+    // The tab is still there for the person to open.
   }
 }
 
@@ -299,6 +433,7 @@ function line($: EngineInterface, conn: Connection, text: string): void {
     if (conn.focusOnReady) {
       void focus($, conn)
     }
+    void openOnTerms($, conn)
   } else if (event.event === 'press' && typeof event.id === 'string') {
     void press($, conn, event.id, event.revision).catch(() => undefined)
   } else if (event.event === 'look' && isLook(event.look) && active === conn && conn.healthy) {
@@ -316,6 +451,19 @@ function line($: EngineInterface, conn: Connection, text: string): void {
       else void collection($, conn, id)
     } else if (fields === 4 && !conn.collectionBusy && (item === 'memory' || item === 'telemetry') && typeof on === 'boolean') {
       void collection($, conn, id, item, on)
+    }
+  } else if (event.event === 'settings' && active === conn && conn.healthy &&
+      typeof event.id === 'string' && COLLECTION_ID.test(event.id) &&
+      typeof event.action === 'string' && SETTINGS_ACTIONS.has(event.action)) {
+    const { id, action, code } = event
+    const fields = Object.keys(event).length
+    if (action === 'read' && fields === 3) {
+      if (conn.settingsBusy) conn.settingsRead = id
+      else void settings($, conn, id, action)
+    } else if (!conn.settingsBusy && action === 'link-redeem' && fields === 4 && typeof code === 'string' && INVITE.test(code)) {
+      void settings($, conn, id, action, code)
+    } else if (!conn.settingsBusy && action !== 'read' && action !== 'link-redeem' && fields === 3) {
+      void settings($, conn, id, action)
     }
   } else if (event.event === 'ask' && typeof event.chat === 'string' && /^[\da-f-]{36}$/i.test(event.chat)) {
     void sideChat($, conn, event.chat, event.messages, event.kind === 'feedback')
@@ -406,7 +554,7 @@ async function focus($: EngineInterface, conn: Connection): Promise<void> {
 }
 
 export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>, chooseLook: Connection['chooseLook'],
-  projects: ProjectsHost, notify: NotifyHost, settingsPython: Connection['settingsPython'], explicit = false): void {
+  projects: ProjectsHost, notify: NotifyHost, settings: SettingsHost, explicit = false): void {
   if (active !== undefined) {
     if (explicit) {
       if (active.socket === undefined) {
@@ -422,7 +570,7 @@ export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>
     return
   }
   const conn: Connection = {
-    viewOf, chooseLook, settingsPython, healthy: false, sending: false, dirty: false, focusing: false,
+    viewOf, chooseLook, settings, healthy: false, sending: false, dirty: false, focusing: false,
     focusOnReady: explicit, answers: new Set(),
   }
 

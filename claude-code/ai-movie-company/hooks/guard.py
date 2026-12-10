@@ -21,12 +21,17 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
      the sha256 of the exact command, valid 30 minutes; this hook consumes it.
   3. TERMS: installs and publishing (the installer, `vp extras install`, `vp ffmpeg install`, an
      approved install, `vp approve set`, `vp run`/`vp stage` of a job that uploads) wait for the accepted terms
-     (<vp_home>/consent.json, current terms and disclosure; `vp consent …`).
-     `vp consent accept` also requires a show from this session after its latest SessionStart.
+     (<vp_home>/consent.json, current terms and disclosure), which the person accepts in Elsa's panel.
+  3a. SETTINGS change only in Elsa's panel (owner, 2026-12-09): an engine call (the launcher or
+     `python -m vp`) of `consent accept|later|withdraw`, `guard on|off`, `mode enable|decline|undo`,
+     `base on|off`, `telemetry on|off`, `notify on|off`, `link redeem|off`, `update install` or
+     `panel …` is denied with a reason that tells Claude to say in one line where to click. The panel
+     runs the engine from the plugin's mod, not through Claude's Bash, so this never stops it.
+     `vp guard approve` (one install, after the person's own «Ставим») stays in the chat.
   4. PROTECTED state: Claude's tools may not write the guard's own files (consent, approvals,
      guard settings, mode, the user-input record) — only the plugin's engine does, behind the
      human gate. Reading them with cat/ls/grep is fine.
-  5. FEWER QUESTIONS (opt-in, `vp mode enable`): in Elsa's workspace plain calls of the plugin's
+  5. FEWER QUESTIONS (opt-in, the panel's «Меньше вопросов»): in Elsa's workspace plain calls of the plugin's
      own engine are allowed without Claude's permission card (permissionDecision allow): one call,
      or several joined by `;` / `&&` / `||`, each with the safe env only (VP_JUDGE,
      CLAUDE_PLUGIN_DATA) and the launcher written literally; output to /dev/null or `2>&1`; the
@@ -36,17 +41,12 @@ pretool — one decision per tool call, printed as PreToolUse JSON (or nothing =
 prompt — remembers the session's permission mode (hook input `permission_mode`) and cwd in
   <runtime>/session_modes.json, so `vp mode status` can say whether this session asks before
   every command. Never stores what the person wrote.
-  It also brings the terms into any of Elsa's sessions: when the current terms are not accepted
-  (the record is outdated, or none was and the person did not withdraw), the first prompt of an
-  Elsa session gets additional context for Claude (UserPromptSubmit hookSpecificOutput
-  .additionalContext): show the terms now (`vp consent show`, summary, the form). Once per
-  session and disclosure revision (<runtime>/terms_nudged.json). Not on `/ai-movie-company:start`,
-  whose own flow shows them. A session is Elsa's when it is in <home>/journal/elsa-sessions.json
-  or the prompt calls her (same rule as hooks/journal_prompt.py).
+  Never adds anything to the conversation: the terms are accepted in Elsa's panel; Elsa points
+  there at her start (commands/start.md) and the gate does before an install, upload or publication.
 
-Off switch (documented, explicit): env AIMC_GUARD=off for the process that runs Claude, or
-`vp guard off` (behind the person's own answer) which writes <vp_home>/guard/settings.json.
-The terms gate and the protected state stay on even then.
+Off switch (documented, explicit): envAIMC_GUARD=off for the process that runs Claude, or
+the panel's «Проверка установок» switch, which writes <vp_home>/guard/settings.json.
+The terms gate, the settings rule (3a) and the protected state stay on even then.
 
 FAILS CLOSED on what matters, open on the rest (owner decision 2026-11-19). If the decision above
 crashes or runs past INTERNAL_DEADLINE_S (a SIGALRM watchdog, well inside the 10 s hook timeout
@@ -55,10 +55,10 @@ of hooks.json), `fail_safe` decides from the raw event with a few plain, linear 
     verbs, npx/uvx/…, `claude plugin install|marketplace add`, `claude mcp add`, a download piped
     into a shell or interpreter, `installer -pkg`) -> deny, with a plain reason and the way out;
   - a Bash command or a Write/Edit that names the guard's protected files -> deny;
-  - a recognizable `vp consent accept` -> deny rather than skip the session check;
+  - a recognizable settings command (3a) -> deny, with the same "where to click" reason;
   - anything else (ls, git, ffprobe, the plugin's own engine, editing a script …) -> no opinion,
     so a guard bug never blocks normal work.
-  The guard's off switch is honoured on this path too: with AIMC_GUARD=off (or `vp guard off`)
+  The guard's off switch is honoured on this path too: with AIMC_GUARD=off (or the panel's switch)
   install-shaped commands go through, so a broken hook can never brick the session — the way out
   is to start Claude with AIMC_GUARD=off (Elsa says so in the stop reason and in her contract).
   If fail_safe itself fails, the hook prints nothing (no opinion).
@@ -79,7 +79,7 @@ import signal
 import sys
 import tempfile
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -89,7 +89,6 @@ INSTALLER_ENV = re.compile(r"ELSA_LANG=(?:ru|en)|ELSA_CODE=[A-HJKMNP-Z2-9]{8}")
 INSTALLER_URL = ("https://raw.githubusercontent.com/alexeykrol/plugins/main/claude-code/"
                  "ai-movie-company/install.sh")
 APPROVAL_TTL_S = 30 * 60
-CONSENT_SHOW_TTL = timedelta(minutes=30)
 MAX_PENDING = 20
 MAX_SESSIONS = 50
 INTERNAL_DEADLINE_S = 4.0                 # < the 10 s hook timeout in hooks.json
@@ -882,16 +881,39 @@ def _runs_one_of(w: list[str], names: set[str]) -> bool:
     return False
 
 
+_PYTHON = re.compile(r"python[0-9.]*")
+
+
+def module_vp_args(w: list[str]) -> list[str] | None:
+    """`python … -m vp ARGS` (the engine without its launcher) -> ARGS, else None."""
+    if not w or not _PYTHON.fullmatch(os.path.basename(w[0])):
+        return None
+    i = 1
+    while i < len(w):
+        word = w[i]
+        if word == "-m" and i + 1 < len(w) and w[i + 1] == "vp":
+            return vp_args(w[i + 1:])
+        if word == "-mvp":
+            return vp_args(w[i:])
+        if not word.startswith("-") or word.startswith(("-c", "-m")):
+            return None                  # a script, `-c` code or another module runs instead
+        i += 2 if word in ("-W", "-X") else 1
+    return None
+
+
 def own_vp_calls(command: str, cwd: str, depth: int = 0) -> list[list[str]]:
-    """Arguments of every plugin-engine call in the command."""
+    """Arguments of every plugin-engine call in the command (the launcher or `python -m vp`)."""
     if depth > 3:
         return []
     out = []
     header, bodies = split_heredocs(command)
     for _, words, redirects in command_segments(_tokenize_header(header)):
         w = unwrap(words)
+        module = module_vp_args(w)
         if w and is_own_vp(w[0], cwd):
             out.append(vp_args(w))
+        elif module is not None:
+            out.append(module)
         else:
             script = shell_script(w, redirects, bodies).script
             if script is not None:
@@ -1133,135 +1155,58 @@ def stop_reason(sid: str, finding: Finding) -> str:
         f"off yourself.")
 
 
-COPY_CONSENT_SUMMARY = (
-    "ask with the terms form (AskUserQuestion) and write no terms text of your own: the plugin "
-    "itself puts the summary and the question into the form"
-)
-
-# ---- the terms form is filled by code, not by the model (owner, 2026-12-09) -----------------------
-CONSENT_SUMMARY_FILE = Path(__file__).resolve().parent.parent / "src" / "vp" / "consent_summary.json"
-FORM_TEXT = {
-    "ru": {"first": "Перед началом нужно ваше согласие с условиями альфа-теста.",
-           "updated": "Условия альфа-теста обновились.",
-           "question": "Принимаете условия альфа-теста?"},
-    "en": {"first": "Before we start, I need your agreement to the alpha terms.",
-           "updated": "The alpha terms have been updated.",
-           "question": "Do you accept the alpha terms?"},
+# ---- settings change only in Elsa's panel (owner, 2026-12-09) ----------------------------------
+PANEL_WHERE = "панель Эльзы → вкладка «Настройки»"
+# (command, sub-command) -> the panel section where the person changes that setting
+SETTINGS_COMMANDS = {
+    ("consent", "accept"): "Условия", ("consent", "later"): "Условия",
+    ("consent", "withdraw"): "Условия",
+    ("guard", "on"): "Проверка установок", ("guard", "off"): "Проверка установок",
+    ("mode", "enable"): "Меньше вопросов", ("mode", "decline"): "Меньше вопросов",
+    ("mode", "undo"): "Меньше вопросов",
+    ("base", "on"): "Память и улучшение Эльзы", ("base", "off"): "Память и улучшение Эльзы",
+    ("telemetry", "on"): "Техническая телеметрия", ("telemetry", "off"): "Техническая телеметрия",
+    ("notify", "on"): "Уведомления об обновлениях", ("notify", "off"): "Уведомления об обновлениях",
+    ("link", "redeem"): "Telegram", ("link", "off"): "Telegram",
+    ("update", "install"): "Обновление",
 }
-FORM_ACCEPT = {"принимаю", "i accept"}
-FORM_LATER = {"не сейчас", "not now"}
 
 
-def _form_labels(question: dict) -> set[str]:
-    options = question.get("options") if isinstance(question.get("options"), list) else []
-    return {str(o.get("label", "")).strip().casefold() for o in options if isinstance(o, dict)}
-
-
-def terms_form(event: dict) -> dict | None:
-    """PreToolUse for AskUserQuestion: a form with the buttons «Принимаю» and «Не сейчас» gets its
-    question rebuilt by code: one line (first time / updated) + the consent summary + a fixed
-    question. The person sees the exact summary whatever the model wrote."""
-    if event.get("tool_name") != "AskUserQuestion":
+def settings_section(args: list[str]) -> str | None:
+    """The panel section of a settings command, else None. `vp panel …` is the panel's own entry."""
+    if not args:
         return None
-    tin = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
-    questions = tin.get("questions") if isinstance(tin.get("questions"), list) else []
-    summary = read_json(CONSENT_SUMMARY_FILE)
-    if not questions or not summary:
-        return None
-    stage = "updated" if read_json(vp_home() / "consent.json").get("version") else "first"
-    rebuilt, changed = [], False
-    for q in questions:
-        labels = _form_labels(q) if isinstance(q, dict) else set()
-        if labels & FORM_ACCEPT and labels & FORM_LATER:
-            lang = "ru" if any("Ѐ" <= ch <= "ӿ" for lb in labels for ch in lb) else "en"
-            body = summary.get(lang)
-            if isinstance(body, str) and body.strip():
-                words = FORM_TEXT[lang]
-                q = dict(q, question=f"{words[stage]}\n\n{body}\n\n{words['question']}")
-                changed = True
-        rebuilt.append(q)
-    if not changed:
-        return None
-    # "ask", never "allow": "allow" counts the form as already answered and Claude closes it unseen
-    # with no answers (live run 2026-12-09); "ask" shows the person the rewritten form.
-    return {"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "ask",
-        "updatedInput": dict(tin, questions=rebuilt)}}
+    if args[0] == "panel":
+        return "Настройки"
+    words = [a for a in args[1:] if not a.startswith("-")]
+    return SETTINGS_COMMANDS.get((args[0], words[0])) if words else None
+
+
+def settings_reason(section: str) -> str:
+    where = PANEL_WHERE if section == "Настройки" else f"{PANEL_WHERE} → «{section}»"
+    extra = (" Never withdraw the terms to undo or roll back anything: an acceptance the person gave "
+             "stays theirs." if section == "Условия" else "")
+    return ("AI Movie Company: settings change only in Elsa's panel (owner, 2026-12-09); the chat is "
+            "for project work. Nothing was run. Do not run settings commands, do not ask with a form "
+            "and do not retell the terms: say in one line, in the person's language, where to click "
+            f"— {where} — and go on with the project.{extra}")
 
 
 def terms_reason(what: str) -> str:
     return (
         f"AI Movie Company: the person has not accepted the plugin's terms yet, so it cannot "
-        f"{what}. Nothing was run. Run `vp consent show`, then {COPY_CONSENT_SUMMARY}, with the "
-        f"buttons «Принимаю» / «Прочитать полностью» / «Не сейчас»; only after their own «Принимаю» "
-        f"run `vp consent accept`, then retry. "
-        f"«Не сейчас» -> `vp consent later` and do not install or publish anything.")
-
-
-def consent_show_reason() -> str:
-    return ("AI Movie Company: the terms have not been shown in this session since it started. "
-            f"Run `vp consent show`, then {COPY_CONSENT_SUMMARY}. Run `vp consent accept` only after the "
-            "person's own «Принимаю».")
-
-
-def consent_show_call(command: str, cwd: str) -> bool:
-    """Only credit a separate call whose summary is not skipped, filtered or redirected."""
-    tokens = tokenize(command)
-    while tokens and tokens[-1].operator and tokens[-1].value == ";":
-        tokens.pop()
-    if not tokens or any(token.operator for token in tokens):
-        return False
-    words = [token.value for token in tokens]
-    _, args = split_env(words)
-    return (args[1:] in (["consent", "show"], ["consent", "show", "--json"])
-            and _plain_own_call(words, cwd))
-
-
-def timestamp(value) -> datetime | None:
-    try:
-        stamp = datetime.fromisoformat(value)
-        return stamp if stamp.tzinfo is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def consent_shown_here(sid: str) -> bool:
-    if not sid:
-        return False
-    sessions = session_records(read_json(session_modes_path()))
-    rec = sessions.get(sid, {})
-    requested = timestamp(rec.get("consent_show_requested_at"))
-    started = timestamp(rec.get("started_at"))
-    at = now()
-    if requested is None or requested > at:
-        return False
-    if started is not None and requested <= started:
-        return False
-    if started is None and at - requested > CONSENT_SHOW_TTL:
-        return False
-    # PreToolUse also runs when the person cancels the Bash permission card. The engine's
-    # own stamp confirms that a fresh show actually ran, rather than reusing an older show.
-    consent = read_json(vp_home() / "consent.json")
-    shown = timestamp(consent.get("shown_at"))
-    if (consent.get("shown_version") != TERMS_VERSION
-            or consent.get("shown_disclosure") != TERMS_DISCLOSURE_VERSION
-            or shown is None or not requested <= shown <= at):
-        return False
-    # The engine's stamp is shared. Do not claim one written after another session's request.
-    for other, record in sessions.items():
-        if other == sid:
-            continue
-        other_request = timestamp(record.get("consent_show_requested_at"))
-        if other_request is not None and requested < other_request <= shown:
-            return False
-    return True
+        f"{what}. Nothing was run. The terms are accepted only in Elsa's panel: say in one line, in "
+        f"the person's language, where to click — {PANEL_WHERE} → «Условия» → «Принимаю» — write no "
+        f"terms text of your own and ask no form. When the panel sends «Условия приняты», retry. "
+        f"Until then install and publish nothing.")
 
 
 def protected_reason() -> str:
     return ("AI Movie Company: this touches the plugin's protected safety files (terms acceptance, "
             "install approvals, guard settings, mode, the record of the person's answers). Only "
-            "the plugin's engine changes them, after the person's own answer: use `vp consent`, "
-            "`vp guard`, `vp mode`. Reading them with cat/ls/grep is fine.")
+            "the plugin's engine changes them: the settings in Elsa's panel (Settings tab), a stopped "
+            "install through `vp guard approve` after the person's own «Ставим». Reading them with "
+            "cat/ls/grep is fine.")
 
 
 def edit_sets_guard_switch(tin: dict) -> bool:
@@ -1296,14 +1241,16 @@ def pretool(event: dict) -> dict | None:
         return None
     if touches_protected(command, cwd):
         return decision("deny", protected_reason())
+    # 0. settings change only in the panel: never through Claude's Bash (owner, 2026-12-09)
+    calls = own_vp_calls(command, cwd)
+    for args in calls:
+        section = settings_section(args)
+        if section is not None:
+            return decision("deny", settings_reason(section))
     # 1. the terms gate for the plugin's own installs and publishing
     needs = None
     if is_installer(command):
         needs = "install or update itself"
-    calls = own_vp_calls(command, cwd)
-    sid = session_id(event)
-    if any(args[:2] == ["consent", "accept"] for args in calls) and not consent_shown_here(sid):
-        return decision("deny", consent_show_reason())
     for args in calls:
         needs = needs or vp_needs_terms(args, cwd)
     if needs and not terms_accepted():
@@ -1318,15 +1265,10 @@ def pretool(event: dict) -> dict | None:
                 return None                          # approved once: the normal permission flow
             sid = record_stop(command, finding, cwd)
             return decision("deny", stop_reason(sid, finding))
-    if sid and any(args[:2] == ["consent", "show"] for args in calls) and consent_show_call(command, cwd):
-        try:
-            update_session(sid, {"consent_show_requested_at": iso(now())})
-        except OSError:
-            pass  # Show can still be read. Without evidence, accept stays blocked.
     # 3. fewer questions in Elsa's workspace (opt-in)
     if own_calls_only(command, cwd) and preapproved_here(cwd):
         return decision("allow", "AI Movie Company: the plugin's own engine in Elsa's workspace "
-                                 "(the person chose fewer questions; `vp mode undo` reverts)")
+                                 "(the person chose fewer questions in the panel, which can undo it)")
     return None
 
 
@@ -1342,81 +1284,6 @@ def preapproved_here(cwd: str) -> bool:
     return here == ws or ws in here.parents
 
 
-# ---- the terms in any of Elsa's sessions ----------------------------------------------------------
-# keep in sync with hooks/journal_prompt.py (a test compares them)
-ELSA_SESSIONS_FILE = "elsa-sessions.json"
-ELSA_NAME_RE = re.compile(r"(?<![\w])(эльз[а-яё]{0,4}|elsa)(?![\w])", re.IGNORECASE)
-ELSA_COMMANDS = ("/ai-movie-company:", "/elsa", "/director")
-START_COMMAND = "/ai-movie-company:start"        # its own flow shows the terms (commands/start.md)
-NUDGE_FILE = "terms_nudged.json"
-
-
-def is_elsa_session(sid: str, text: str) -> bool:
-    """Elsa works in this session: it is marked as hers, or this prompt calls her."""
-    ids = read_json(vp_home() / "journal" / ELSA_SESSIONS_FILE).get("sessions")
-    if isinstance(ids, list) and sid in ids:
-        return True
-    first = (text.strip().split() or [""])[0].lower()
-    if first.startswith("/director-off"):
-        return False
-    return first.startswith(ELSA_COMMANDS[0]) or first in ELSA_COMMANDS[1:] or \
-        bool(ELSA_NAME_RE.search(text))
-
-
-def terms_need_showing() -> str | None:
-    """"outdated" (older terms or disclosure), "new" (never accepted), or None (accepted,
-    or the person withdrew on purpose: then Elsa does not bring it up by herself)."""
-    c = read_json(vp_home() / "consent.json")
-    if _current_consent(c):
-        return None
-    if c.get("version"):
-        return "outdated"
-    return None if c.get("withdrawn_at") else "new"
-
-
-def terms_note(why: str) -> str:
-    what = (f"The plugin's terms changed (current version {TERMS_VERSION}); the person accepted an "
-            f"older version or saw an older consent summary" if why == "outdated" else
-            f"The person has not accepted the plugin's terms (version {TERMS_VERSION}) yet")
-    return (
-        f"AI Movie Company: {what}. Until they accept, the Telegram link sends nothing, and "
-        f"installs and publishing stay closed. Before anything else in this reply, in the person's "
-        f"language: greet them in Elsa's voice in one short line, run `vp consent show`, then "
-        f"{COPY_CONSENT_SUMMARY}. The buttons: «Принимаю» / «Прочитать полностью» / «Не сейчас» "
-        f"(English: I accept / Read in full / Not now). «Принимаю» -> `vp consent accept`; «Не сейчас» -> "
-        f"`vp consent later`. Then go on with what the person asked. Never accept for them. "
-        f"This note comes once per session.")
-
-
-def own_plugin_version() -> str:
-    manifest = read_json(Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json")
-    version = manifest.get("version")
-    return version if isinstance(version, str) else ""
-
-
-def terms_nudge(sid: str, text: str) -> dict | None:
-    """Additional context for Claude, once per session, when Elsa works here and the current
-    terms are not accepted; None otherwise."""
-    why = terms_need_showing()
-    if why is None or not sid or sid == "unknown" or not is_elsa_session(sid, text):
-        return None
-    path = runtime_dir() / NUDGE_FILE
-    data = read_json(path)
-    sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
-    # once per session and plugin version: after an update an open conversation hears it again
-    mark = f"{TERMS_DISCLOSURE_VERSION}@{own_plugin_version()}"
-    if sessions.get(sid) == mark:
-        return None
-    sessions[sid] = mark
-    if len(sessions) > MAX_SESSIONS:
-        sessions = dict(list(sessions.items())[-MAX_SESSIONS:])
-    write_json(path, {"sessions": sessions})
-    if text.strip().lower().startswith(START_COMMAND):
-        return None                       # the start flow shows the terms itself
-    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                   "additionalContext": terms_note(why)}}
-
-
 def prompt(event: dict) -> dict | None:
     mode = event.get("permission_mode")
     text = event.get("prompt")
@@ -1425,17 +1292,13 @@ def prompt(event: dict) -> dict | None:
                                                            "<background-agent")):
         return None
     sid = session_id(event) or "unknown"
-    try:
-        nudge = terms_nudge(sid, text if isinstance(text, str) else "")
-    except Exception:  # noqa: BLE001 - the note is optional; the mode record below still runs
-        nudge = None
     rec = {"mode": mode if isinstance(mode, str) else None, "cwd": str(event.get("cwd") or ""),
            "at": iso(now())}
     try:
         update_session(sid, rec, latest=True)
     except OSError:
-        pass                              # the mode record is bookkeeping; the note still goes
-    return nudge
+        pass                              # the mode record is bookkeeping
+    return None
 
 
 # ---- fail-safe: the decision crashed or ran out of time ------------------------------------------
@@ -1497,7 +1360,7 @@ def fail_safe_reason(err: BaseException) -> str:
         f"voice) say that the plugin's safety check broke on this command and that nothing was "
         f"installed. Retry once later; if the guard keeps failing, tell the person the way out: "
         f"quit Claude and start it again with AIMC_GUARD=off (Terminal: `AIMC_GUARD=off claude`), "
-        f"or `vp guard off` after their own answer — and that turning the check off is their "
+        f"or the «Проверка установок» switch in Elsa's panel (Settings tab) — and that turning the check off is their "
         f"choice, not yours. Never try to get around this guard yourself.")
 
 
@@ -1538,12 +1401,13 @@ def fail_safe(which: str, raw: str, err: BaseException) -> dict | None:
         except Exception:
             if any(m in sample for m in PROTECTED_MARKERS):
                 return decision("deny", protected_reason())
-        if "consent" in sample and "accept" in sample:
-            try:
-                if any(args[:2] == ["consent", "accept"] for args in own_vp_calls(sample, cwd)):
-                    return decision("deny", consent_show_reason())
-            except (OSError, ValueError):
-                pass
+        try:
+            for args in own_vp_calls(sample, cwd):
+                section = settings_section(args)
+                if section is not None:
+                    return decision("deny", settings_reason(section))
+        except Exception:  # noqa: BLE001 - this path must not crash on what crashed the main one
+            pass
         if install_shaped(command) and not _guard_off_quiet():
             return decision("deny", fail_safe_reason(err))
     return None
@@ -1579,8 +1443,6 @@ def main(argv: list[str]) -> int:
             out = pretool(event)
         elif which == "prompt":
             out = prompt(event)
-        elif which == "ask":
-            out = terms_form(event)
         _disarm()
     except BaseException as err:  # noqa: BLE001 - a hook must never break the session
         _disarm()

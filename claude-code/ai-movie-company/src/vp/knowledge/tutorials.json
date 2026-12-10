@@ -151,8 +151,8 @@
       "url": "",
       "script": "docs/tutorials/t09-telegram-link.md",
       "card": {
-        "ru": "Код из приглашения нужен, чтобы я сообщала в Telegram, как идут ваши проекты, и отдают его мне, в чат Claude, а не сайту и не боту. Если вы ставили меня по личной ссылке из бота, код уже лежит в тексте установки: после «Принимаю» я сама свяжусь с ботом и скажу об этом одной строкой. Иначе просто напишите мне в чат: «Мой код приглашения» и сам код. Бот только присылает новости об этапах, а отвечаете вы всегда здесь, в Claude; отключить связь можно фразой «отключи Telegram».",
-        "en": "The invite code lets me tell you in Telegram how your projects are going, and you give it to me, in the Claude chat, not to the site and not to the bot. If you installed me from your personal link from the bot, the code is already in the install text: after \"I accept\" I link with the bot myself and say so in one line. Otherwise just write to me in the chat: \"My invite code\" and the code itself. The bot only sends news about the steps, and you always answer here in Claude; to turn the link off, say \"disconnect Telegram\"."
+        "ru": "Код из приглашения нужен, чтобы я сообщала в Telegram, как идут ваши проекты, и вводят его в моей панели, а не на сайте и не боту. Если вы ставили меня по личной ссылке из бота, код уже лежит в тексте установки: после «Принимаю» я сама свяжусь с ботом и скажу об этом одной строкой. Иначе введите его в панели: «Настройки» → «Telegram» → «Связать». Бот только присылает новости об этапах, а отвечаете вы всегда здесь, в Claude; отключить связь можно там же, кнопкой «Отвязать».",
+        "en": "The invite code lets me tell you in Telegram how your projects are going, and you enter it in my panel, not on the site and not to the bot. If you installed me from your personal link from the bot, the code is already in the install text: after \"I accept\" I link with the bot myself and say so in one line. Otherwise enter it in the panel: Settings → Telegram → Link. The bot only sends news about the steps, and you always answer here in Claude; to turn the link off, press Unlink in the same place."
       }
     },
     {

@@ -363,7 +363,31 @@ main { padding: 14px 12px 24px; }
 .setting-hint { margin-top: 4px; padding-left: 26px; color: var(--text); font-size: 0.9rem; }
 .setting-note { margin-top: 6px; padding-left: 26px; color: var(--text); font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .setting-note[data-tone="problem"] { font-weight: 700; }
-.collection-terms { margin-top: 8px; font-size: 0.9rem; }
+/* Owner, 2026-12-09: every setting changes here; the chat only says where to click. */
+#settings-note { padding-left: 0; }
+.setting h2 { font-size: 1rem; }
+.setting h2 + .setting-hint { padding-left: 0; }
+#terms-setting .setting-note, #link-setting .setting-note, #update-setting .setting-note { padding-left: 0; }
+.terms-summary {
+  margin-top: 8px;
+  padding: 8px;
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.terms-summary[hidden] { display: none; }
+.setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.setting-actions input[type="text"] { flex: 1 1 8em; min-width: 0; min-height: 32px; padding: 4px 8px; font: inherit; letter-spacing: 0.08em; text-transform: uppercase; }
+.setting-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding: 8px; border: 1px solid var(--accent); border-radius: 6px; }
+.setting-confirm[hidden] { display: none; }
+.setting-confirm p { flex-basis: 100%; font-size: 0.9rem; }
+#link-off, #update-install { margin-top: 8px; }
 
 .chat-controls {
   display: grid;

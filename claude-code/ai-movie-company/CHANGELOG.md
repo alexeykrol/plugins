@@ -9,6 +9,26 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.17 alpha — build 82 — 2026-12-10 02:55 UTC
+
+- The terms no longer appear by themselves inside a conversation. They are asked when Elsa
+  starts and before an install, upload or publication.
+- All of Elsa's settings now change only in her panel, on the «Настройки» tab. The chat is for
+  project work: when you ask to change a setting, Elsa says in one line where to click and changes
+  nothing herself.
+- The terms are read, accepted and withdrawn in the panel («Настройки» → «Условия»). While they
+  are not accepted, the panel opens on that tab by itself. After «Принимаю» Elsa goes on in the
+  chat. Withdrawing asks once more, right in the panel.
+- New in «Настройки»: the install check switch, «Меньше вопросов в папке проекта» (it shows the
+  folder it applies to), Telegram (status, a field for the invite code, «Отвязать») and
+  «Обновление» with «Установить обновление». The restart after an update is offered above the
+  prompt, as before.
+- Elsa no longer runs settings commands in the chat (terms, install check, fewer questions,
+  memory, telemetry, notifications, Telegram link, update install): the install guard stops them.
+  Approving a stopped install with «Ставим» still happens in the chat.
+- Mentioning Elsa in another conversation no longer starts her journal: only a plugin command,
+  her name alone or with a greeting, or an installer restart draft does.
+
 ## 0.13.15 alpha — build 80 — 2026-12-10 02:07 UTC
 
 - The Telegram bot's «video ready» now comes when Elsa has finished her turn and waits for the

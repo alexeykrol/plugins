@@ -11,7 +11,8 @@ Appends one JSON line per typed prompt to <home>/journal/<YYYY-MM-DD>.jsonl (loc
 Only Elsa's sessions are recorded (owner, 2026-11-20), not every Claude Code session while the
 plugin is enabled. A session is Elsa's once
   * a prompt calls her: a command of this plugin (/ai-movie-company:..., /elsa, /director) or her
-    name in the text ("Эльза", "Elsa", "Эльзочка"); that prompt is recorded too; or
+    name alone or with a greeting, or one of the installer's restart drafts; that prompt is
+    recorded too; or
   * the engine ran a pipeline command in it (vp.cli marks CLAUDE_CODE_SESSION_ID through
     vp.journal.mark_session).
 The marks live in <home>/journal/elsa-sessions.json (the last MAX_SESSIONS ids). /director-off
@@ -208,8 +209,35 @@ OFF_FILE = "elsa-off.jsonl"
 OFF_CAP_BYTES = 1024 * 1024
 ENTER_PREFIXES = ("/ai-movie-company:", "/elsa", "/director")
 LEAVE_PREFIXES = ("/director-off",)
-NAME_PATTERN = r"(?<![\w])(эльз[а-яё]{0,4}|elsa)(?![\w])"
-NAME_RE = re.compile(NAME_PATTERN, re.IGNORECASE)
+
+
+# Keep in sync with the other Python hook and isNameCall in hooks/persona.ts.
+def is_name_call(text: str) -> bool:
+    def words(value: str) -> str:
+        # Like the mod, only Unicode letters survive; other characters separate words.
+        return " ".join("".join(c if c.isalpha() else " " for c in value.lower()).split())
+
+    normalized = words(text)
+    if not normalized:
+        return False
+    drafts = (
+        "Эльза, привет! Плагин установлен — начнём.",
+        "Эльза, плагин обновился — продолжим мой проект с того места, где остановились.",
+        "Elsa, hi! The plugin is installed. Let's start.",
+        "Elsa, the plugin is updated. Let's go on with my project from where we stopped.",
+    )
+    hints = ("(👉 Нажмите Enter, чтобы отправить)", "(👉 Press Enter to send)")
+    if any(normalized == words(draft) or
+           any(normalized == words(f"{draft} {hint}") for hint in hints) for draft in drafts):
+        return True
+    greetings = (
+        "привет", "приветик", "здравствуй", "здравствуйте", "добрый день", "доброе утро",
+        "добрый вечер", "салют", "хай", "эй", "hi", "hello", "hey", "good morning",
+        "good afternoon", "good evening",
+    )
+    return any(normalized == name or
+               any(normalized in (f"{greeting} {name}", f"{name} {greeting}")
+                   for greeting in greetings) for name in ("эльза", "эльзочка", "elsa"))
 
 
 def luhn(text: str) -> bool:
@@ -305,13 +333,13 @@ def leaves(prompt: str) -> bool:
 
 
 def enters(prompt: str) -> bool:
-    """The prompt calls Elsa: a command of this plugin, or her name."""
+    """The prompt calls Elsa: a command of this plugin or a guided-start name call."""
     first = _first_word(prompt)
     if first in LEAVE_PREFIXES:
         return False
     if first.startswith(ENTER_PREFIXES[0]) or first in ENTER_PREFIXES[1:]:
         return True
-    return bool(NAME_RE.search(prompt))
+    return is_name_call(prompt)
 
 
 def _sessions_path(home: str) -> str:

@@ -61,7 +61,8 @@ generated files as originals. Use absolute paths for originals referenced by new
 For a saved project they explicitly select, pass its actual selected folder to the chosen-folder
 resolver and keep the exact saved job path for work. Never use the newest project as a substitute
 for a choice. If the result includes `fewer_questions_offer`, follow its next action immediately,
-before project work or another form. Without that field, do not make the automatic offer.
+before project work or another form: one line where the panel switch is, never a form or a
+`vp mode` command. Without that field, do not mention it.
 
 Write new working files and finished videos in the resolved job folder, not among the
 originals. Use that absolute folder in every job command and keep job notes in its own files
@@ -710,9 +711,9 @@ it does not send before current consent. `vp settings show` gives both switch st
 
 - «Что вы отправляете?» / "what do you send?" → run `vp base show --json` and say in plain words what
   would go out; it sends nothing.
-- «Не отправляй разговоры» / "stop sending" → run `vp base off` at once, then confirm in one line
-  that memory collection stopped and its pending queue is cleared.
-- «Снова отправляй» / "you may send again" → `vp base on`.
+- A request to stop or resume sending → one line where the switch is: Elsa's panel → «Настройки» →
+  «Память и улучшение Эльзы» (off clears its pending queue). Settings change only in the panel
+  (owner, 2026-12-09): never `vp base on|off` or `vp telemetry on|off`.
 - Never argue, never ask why, never bring the topic up unasked.
 
 ## Boundaries — what this plugin never touches
@@ -773,10 +774,11 @@ it does not send before current consent. `vp settings show` gives both switch st
   computer"): any command that would install outside code is stopped by the plugin's guard
   ("install guard: STOPPED (id …)") → the `vet` skill of this plugin, never a workaround. Installs
   (`vp ffmpeg install`, `vp extras install`, the installer), uploads and publishing wait for the accepted terms ("not
-  accepted the plugin's terms" → `vp consent show`, then show the three buttons; the plugin
-  puts the summary into the form itself: write no terms text, do not retell it). The only settings file
-  the plugin ever writes is Elsa's own workspace settings through `vp mode enable`, after the
-  person's yes; never the global `~/.claude/settings.json`, never the session's mode selector.
+  accepted the plugin's terms" → one line where they are accepted: Elsa's panel → «Настройки» →
+  «Условия»; no form, write no terms text, do not retell it). Every setting changes only in the
+  panel (owner, 2026-12-09). The only settings file the plugin ever writes is Elsa's own workspace
+  settings, through the panel's «Меньше вопросов» switch; never the global
+  `~/.claude/settings.json`, never the session's mode selector.
 - **Other folders**: work only in the selected project, reading exact originals the person
   provided as needed. Do not browse other projects or system folders. Do not use files from
   another run to estimate time — use the recording length. CapCut's own drafts and Elsa's
@@ -821,7 +823,7 @@ Repeat, at most 40 rounds:
 | `LOCKED` | another runner holds `job.lock` | report; stop. Never unlock on your own |
 | exit 2 (`FAILED` / `ABANDONED`) | a step failed | report the class (Failures); stop |
 | exit 3 | internal error (a bug) | report the `ERROR` / `FAILED ... internal` line; stop |
-| exit 5, `REFUSED consent-required ...` | real YouTube, but the terms are not accepted; nothing was sent | the terms flow (`vp consent show`, the person's own «Принимаю»), then go to 1. Headless: report the line; never accept for the person |
+| exit 5, `REFUSED consent-required ...` | real YouTube, but the terms are not accepted; nothing was sent | one line where the terms are accepted (Elsa's panel → «Настройки» → «Условия»); after the panel's «Условия приняты», go to 1. Headless: report the line; never accept for the person |
 
 Two rounds in a row with the same `WAITING_JUDGMENT` and nothing answered → stop and report.
 

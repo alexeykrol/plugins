@@ -220,31 +220,32 @@ while Elsa makes a video.
 **If the guard itself breaks, it fails safe.** Should its check crash or take too long, a command
 that looks like an install is stopped anyway (with a plain reason), while ordinary commands —
 reading files, git, ffmpeg, the plugin's own engine — go through, so a guard bug never stops your
-normal work. If it keeps failing, the way out is to quit Claude and start it with
-`AIMC_GUARD=off` (Terminal: `AIMC_GUARD=off claude`); Elsa tells you this herself when it happens.
+normal work. If it keeps failing, the way out is the switch in Elsa's panel (Settings tab →
+«Проверка установок»); Elsa tells you this herself when it happens.
 
 The guard also keeps its own records (your acceptance of the terms, approvals, its settings, the
-record of your answers) out of reach of Claude's file tools. **To turn the guard off** — an
-explicit choice only: tell Elsa "turn off the install check"; she asks with buttons and turns it
-off only on your «Отключить проверку» (`vp guard off --request`, then `--confirm`); "turn the
-check back on" → `vp guard on`. For developers: the environment variable `AIMC_GUARD=off` for the
-process that runs Claude. What it does not catch: code you install outside Claude, a repository
+record of your answers) out of reach of Claude's file tools. **All of Elsa's settings change only in her panel**, on the
+Settings tab (owner decision 2026-12-09): the install check, the terms, fewer permission
+questions, the invite code and the Telegram link, memory and telemetry, notifications and
+installing an update. In the chat Elsa only says in one line where to click; the guard refuses her
+settings commands. What the guard does not catch: code you install outside Claude, a repository
 cloned and built by hand, a program that downloads more code by itself after it was approved.
 
-**The terms.** On the first start Elsa shows a short summary of [TERMS.md](TERMS.md) (Russian:
-[TERMS.ru.md](TERMS.ru.md)) with three buttons: «Принимаю» / «Прочитать полностью» / «Не сейчас».
-The version and date of your acceptance are stored only on your computer
+**The terms.** Until you accept them, Elsa's panel opens on its Settings tab with a short summary
+of [TERMS.md](TERMS.md) (Russian: [TERMS.ru.md](TERMS.ru.md)), «Принимаю» and the full text;
+«Отозвать согласие» is there too, with a confirmation. The version and date of your acceptance are stored only on your computer
 (`~/.ai_video_pipeline/consent.json`). Elsa and her Python runtime are already installed at this
 point. Until you accept, Elsa does not install FFmpeg or upload or publish anything. The terms
 are a **draft** until a lawyer has read them.
 
 **Fewer permission questions — only in the folder you choose.** If your session asks before every
-command (the Manual mode), Elsa can offer to reduce prompts for her own commands after you accept
-the terms and choose the project folder.
-Only after you say yes does she write `<project folder>/.claude/settings.json`
+command (the Manual mode), the panel switch «Меньше вопросов в папке проекта» reduces prompts for
+Elsa's own commands in the project folder you chose with her (the panel names it); Elsa only
+mentions where the switch is. Only when you turn it on does the plugin write
+`<project folder>/.claude/settings.json`
 (`defaultMode: acceptEdits` and allow rules for the plugin's engine), and the guard hook lets a
 plain call of the plugin's engine through there without Claude's card. Your global
-`~/.claude/settings.json` and your mode selector are never touched. "Put it back" (`vp mode undo`)
+`~/.claude/settings.json` and your mode selector are never touched. Turning the switch off
 restores that file byte for byte, or removes it if it was not there. Why not Auto: Claude Code
 does not accept `defaultMode: auto` from a folder's settings, only from your own user settings or
 the selector — which stay your choice.
@@ -367,7 +368,7 @@ hidden note to the conversation saying that she left. Your `brief` is kept in th
   storyboard, subtitles, your edits and approvals), and related metadata, used for cross-channel
   memory, personalization, and recursive self-improvement (RSI). Secrets, emails, phone numbers,
   contact and YouTube links and the user name in paths are removed first; video, sound and pictures
-  stay on the Mac. `vp base show` shows what would be sent, `vp base off` stops it and deletes the
+  stay on the Mac. `vp base show` shows what would be sent; the panel switch «Память и улучшение Эльзы» stops it and deletes the
   local queue (features depending on memory or personalization are unavailable when off). See
   `TERMS.md` and `https://alexeykrol.com/elsa/privacy/`.
 - **Published version check** for the public `krol` store, after you accept the terms: reads fixed

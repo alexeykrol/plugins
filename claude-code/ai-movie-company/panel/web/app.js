@@ -63,6 +63,37 @@
       c_checking: 'Checking…', c_saving: 'Saving…', c_inactive: 'On in Settings, but not active.',
       c_failed: 'Could not save this setting. Try again.', c_unchanged: 'The switch’s setting did not change.',
       c_unreadable: 'Could not check these settings. Reopen Settings to try again.',
+      s_saving: 'Saving…', s_failed: 'Could not save this setting. Try again.',
+      t_accepted: (version, day) => `Accepted: version ${version}${day ? `, ${day}` : ''}.`,
+      t_none: 'Not accepted yet. Until you accept them, Elsa installs and publishes nothing.',
+      t_outdated: 'The terms have been updated. Read the summary and accept to go on.',
+      t_ready_accept: 'Accepted. Elsa goes on in the chat.', t_ready_withdraw: 'Consent withdrawn.',
+      t_not_shown: 'Read the summary above, then press «I accept» again.',
+      g_env: 'Turned off when Claude was started. Open Claude the usual way to turn it back on.',
+      g_off: 'Off: outside installs are not checked.',
+      m_folder: folder => `Folder: ${folder}`,
+      m_no_folder: 'Choose a project folder with Elsa in the chat, and the switch will work for it.',
+      m_on: 'Works in Claude sessions opened in this folder.',
+      m_global: 'This folder holds Claude’s own settings. Choose another project folder.',
+      m_other: 'Already on in another folder. Turn it off first.',
+      m_settings: 'Claude’s settings file in this folder could not be read. Nothing was changed.',
+      m_folder_gone: 'The folder is not there any more.',
+      l_linked: 'Linked to Elsa in Telegram.',
+      l_unlinked: 'Not linked. Enter the code from your invite: it is optional, everything works without it.',
+      l_terms: 'Accept the terms first: the link waits for them.',
+      l_ready_link: 'Done: Telegram is linked.', l_invalid: 'Enter the eight letters or digits from the invite.',
+      l_used: 'This code has already been used. The bot gives a new one with /link.',
+      l_unknown: 'The bot does not know this code.', l_locked: 'Too many tries. Try again later.',
+      l_revoked: 'The bot no longer accepts this link.', l_off: 'Unlinked.',
+      l_off_unconfirmed: 'Unlinked on this Mac. The bot has not confirmed it yet; Elsa will try again.',
+      l_not_linked: 'Telegram was not linked.',
+      u_available: label => `Version ${label} is available.`, u_current: 'No newer version found.',
+      u_unknown: 'Could not check for a new version.',
+      u_restart: label => `Version ${label} is downloaded. Restart Claude with the button above the prompt.`,
+      u_installing: 'Installing… this can take a few minutes.',
+      u_installed: 'Installed. Restart Claude with the button above the prompt when it appears.',
+      u_busy: 'The update will wait until Elsa’s work finishes.', u_blocked: 'Claude blocked the update.',
+      u_failed: 'Could not install the update. Try again later.',
     },
     ru: {
       loadingHistory: 'Загружаем историю…', waiting: 'Ждём ответ…', loadingChat: 'Загружаем чат…',
@@ -106,6 +137,37 @@
       c_checking: 'Проверяем…', c_saving: 'Сохраняем…', c_inactive: 'Включено в настройках, но пока не действует.',
       c_failed: 'Не удалось сохранить настройку. Попробуйте ещё раз.', c_unchanged: 'Положение переключателя не изменилось.',
       c_unreadable: 'Не удалось проверить настройки. Откройте вкладку «Настройки» ещё раз.',
+      s_saving: 'Сохраняем…', s_failed: 'Не удалось сохранить настройку. Попробуйте ещё раз.',
+      t_accepted: (version, day) => `Приняты: версия ${version}${day ? `, ${day}` : ''}.`,
+      t_none: 'Пока не приняты. До этого Эльза ничего не устанавливает и не публикует.',
+      t_outdated: 'Условия обновились. Прочитайте краткое изложение и примите, чтобы продолжить.',
+      t_ready_accept: 'Приняты. Эльза продолжит в чате.', t_ready_withdraw: 'Согласие отозвано.',
+      t_not_shown: 'Прочитайте изложение выше и нажмите «Принимаю» ещё раз.',
+      g_env: 'Выключена при запуске Claude. Откройте Claude как обычно — проверка включится.',
+      g_off: 'Выключена: чужие установки не проверяются.',
+      m_folder: folder => `Папка: ${folder}`,
+      m_no_folder: 'Выберите папку проекта с Эльзой в чате — переключатель заработает для неё.',
+      m_on: 'Действует в сессиях Claude, открытых в этой папке.',
+      m_global: 'В этой папке лежат настройки самого Claude. Выберите другую папку проекта.',
+      m_other: 'Уже включено в другой папке. Сначала выключите там.',
+      m_settings: 'Не удалось прочитать файл настроек Claude в этой папке. Ничего не изменено.',
+      m_folder_gone: 'Этой папки больше нет на месте.',
+      l_linked: 'Связана с Эльзой в Telegram.',
+      l_unlinked: 'Не связана. Введите код из приглашения: он необязателен, всё работает и без него.',
+      l_terms: 'Сначала примите условия: связь ждёт их.',
+      l_ready_link: 'Готово: Telegram связан.', l_invalid: 'Введите восемь букв или цифр из приглашения.',
+      l_used: 'Этот код уже использован. Новый даст бот по команде /link.',
+      l_unknown: 'Бот не знает такого кода.', l_locked: 'Слишком много попыток. Попробуйте позже.',
+      l_revoked: 'Бот больше не принимает эту связь.', l_off: 'Отвязано.',
+      l_off_unconfirmed: 'Отвязано на этом Mac. Бот пока не подтвердил — Эльза попробует ещё раз.',
+      l_not_linked: 'Telegram не был связан.',
+      u_available: label => `Доступна версия ${label}.`, u_current: 'Новой версии не найдено.',
+      u_unknown: 'Не удалось проверить новую версию.',
+      u_restart: label => `Версия ${label} загружена. Перезапустите Claude кнопкой над полем ввода.`,
+      u_installing: 'Устанавливаем… это может занять несколько минут.',
+      u_installed: 'Установлено. Перезапустите Claude кнопкой над полем ввода, когда она появится.',
+      u_busy: 'Обновление подождёт, пока Эльза закончит работу.', u_blocked: 'Claude заблокировал обновление.',
+      u_failed: 'Не удалось установить обновление. Попробуйте позже.',
     },
   };
   // The existing native bridge sends display strings rather than error codes.
@@ -211,6 +273,7 @@
     renderProjects();
     renderNotify();
     renderCollection();
+    renderSettings();
   }
 
   // ---- Settings: macOS notifications. The mod answers with a fixed code; the words are ours.
@@ -347,6 +410,233 @@
     });
   }
   renderCollection();
+
+  // ---- Settings: terms, install check, fewer questions, Telegram, update. The mod runs fixed engine
+  // verbs and answers with a code; every word here is ours and every value goes in through textContent.
+  const SETTINGS_WAIT_MS = 30_000;
+  // Installing an update downloads the new version first.
+  const SETTINGS_INSTALL_WAIT_MS = 200_000;
+  const settingsSections = ['terms', 'guard', 'mode', 'link', 'update'];
+  const settingsWordsByCode = {
+    'terms-accept': {ready: 't_ready_accept', not_shown: 't_not_shown'},
+    'terms-withdraw': {ready: 't_ready_withdraw'},
+    'mode-on': {folder: 'm_folder_gone', global: 'm_global', other: 'm_other', settings: 'm_settings',
+      no_folder: 'm_no_folder'},
+    'mode-off': {settings: 'm_settings'},
+    'link-redeem': {linked: 'l_ready_link', terms: 'l_terms', invalid: 'l_invalid', used: 'l_used',
+      unknown: 'l_unknown', locked: 'l_locked', revoked: 'l_revoked'},
+    'link-off': {off: 'l_off', off_unconfirmed: 'l_off_unconfirmed', not_linked: 'l_not_linked'},
+    'update-install': {installed: 'u_installed', busy: 'u_busy', blocked: 'u_blocked'},
+  };
+  const settingsGood = ['t_ready_accept', 't_ready_withdraw', 'l_ready_link', 'l_off', 'u_installed'];
+  let settingsState = null;
+  let settingsPending = null;   // {id, action}
+  let settingsCode = '';
+  let settingsAction = '';
+  let settingsOffline = false;
+  let settingsId = 0;
+  let settingsTimer = 0;
+  let termsConfirm = false;
+
+  const tf = (key, ...values) => t(key)(...values);
+  const sectionOf = action => action.split('-')[0];
+
+  function settingsNote(section) {
+    if (settingsPending) {
+      return settingsPending.action !== 'read' && sectionOf(settingsPending.action) === section
+        ? {key: settingsPending.action === 'update-install' ? 'u_installing' : 's_saving', tone: 'busy'} : null;
+    }
+    if (!settingsAction || settingsAction === 'read' || sectionOf(settingsAction) !== section) return null;
+    const key = settingsCode === 'failed' ? 's_failed' : settingsWordsByCode[settingsAction]?.[settingsCode] ?? '';
+    if (!key) return null;
+    return {key, tone: settingsGood.includes(key) ? '' : 'problem'};
+  }
+
+  function showNote(node, note) {
+    showText(node, note ? t(note.key) : '');
+    node.dataset.tone = note?.tone ?? '';
+  }
+
+  function renderSettings() {
+    const state = settingsState;
+    const busy = Boolean(settingsPending) || settingsOffline || !state;
+    let top = '';
+    if (settingsOffline) top = 'n_offline';
+    else if (!settingsPending && !state && settingsCode === 'engine') top = 'n_engine';
+    else if (!settingsPending && !state && settingsCode) top = 'c_unreadable';
+    showText(byId('settings-problem'), top ? t(top) : '');
+    byId('settings-problem').dataset.tone = top ? 'problem' : '';
+
+    // Terms.
+    const terms = state?.terms;
+    const open = terms?.state === 'none' || terms?.state === 'outdated';
+    let termsLine = '';
+    if (terms?.state === 'accepted') termsLine = tf('t_accepted', terms.version, dayOf(terms.acceptedAt));
+    else if (terms?.state === 'none') termsLine = t('t_none');
+    else if (terms?.state === 'outdated') termsLine = t('t_outdated');
+    showText(byId('terms-status'), termsLine);
+    showText(byId('terms-summary'), open && terms.summary ? terms.summary[language] : '');
+    const accept = byId('terms-accept');
+    accept.hidden = !(open && terms.summary);
+    accept.disabled = busy;
+    if (terms?.state !== 'accepted') termsConfirm = false;
+    const withdraw = byId('terms-withdraw');
+    withdraw.hidden = terms?.state !== 'accepted' || termsConfirm;
+    withdraw.disabled = busy;
+    byId('terms-confirm').hidden = !termsConfirm;
+    byId('terms-withdraw-yes').disabled = busy;
+    byId('terms-withdraw-no').disabled = Boolean(settingsPending);
+    showNote(byId('terms-note'), settingsNote('terms'));
+
+    // Install check.
+    const guard = byId('guard');
+    const guardState = state?.guard;
+    guard.checked = guardState?.enabled === true && !guardState.envOff;
+    guard.indeterminate = !guardState;
+    guard.disabled = busy || guardState?.envOff === true;
+    const guardNote = settingsNote('guard') ?? (guardState?.envOff ? {key: 'g_env', tone: 'problem'}
+      : guardState?.enabled === false ? {key: 'g_off', tone: 'problem'} : null);
+    showNote(byId('guard-note'), guardNote);
+
+    // Fewer questions in the project folder.
+    const mode = byId('mode');
+    const modeState = state?.mode;
+    mode.checked = modeState?.enabled === true;
+    mode.indeterminate = !modeState;
+    mode.disabled = busy || (!modeState.enabled && !modeState.folder);
+    showText(byId('mode-folder'), !modeState ? '' : modeState.folder ? tf('m_folder', modeState.folder)
+      : t('m_no_folder'));
+    const modeNote = settingsNote('mode');
+    showNote(byId('mode-note'), modeNote);
+    if (modeState?.enabled && !modeNote) showText(byId('mode-note'), t('m_on'));
+
+    // Telegram.
+    const link = state?.link;
+    let linkLine = '';
+    if (link?.linked === true) linkLine = t('l_linked');
+    else if (link?.linked === false) linkLine = link.termsAccepted ? t('l_unlinked') : t('l_terms');
+    showText(byId('link-status'), linkLine);
+    const form = byId('link-form');
+    form.hidden = link?.linked !== false;
+    byId('link-code').disabled = busy || !link?.termsAccepted;
+    byId('link-redeem').disabled = busy || !link?.termsAccepted;
+    const off = byId('link-off');
+    off.hidden = link?.linked !== true;
+    off.disabled = busy;
+    showNote(byId('link-note'), settingsNote('link'));
+
+    // Update.
+    const update = state?.update;
+    let updateLine = '';
+    if (update?.restart && update.label) updateLine = tf('u_restart', update.label);
+    else if (update?.available && update.label) updateLine = tf('u_available', update.label);
+    else if (update?.checked) updateLine = t('u_current');
+    else if (update) updateLine = t('u_unknown');
+    showText(byId('update-status'), updateLine);
+    const install = byId('update-install');
+    install.hidden = !(update?.available && !update.restart);
+    install.disabled = busy;
+    showNote(byId('update-note'), settingsNote('update'));
+  }
+
+  const isBool = value => typeof value === 'boolean';
+
+  function sanitizeSettings(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const {terms, guard, mode, link, update} = raw;
+    if (!['accepted', 'outdated', 'none'].includes(terms?.state) || !isBool(guard?.enabled) ||
+      !isBool(mode?.enabled) || !link || typeof link !== 'object' || !update || typeof update !== 'object') return null;
+    const summary = terms.summary && str(terms.summary.ru) && str(terms.summary.en)
+      ? {ru: str(terms.summary.ru), en: str(terms.summary.en)} : null;
+    return {
+      terms: {state: terms.state, version: str(terms.version), acceptedAt: str(terms.acceptedAt), summary},
+      guard: {enabled: guard.enabled, envOff: guard.envOff === true},
+      mode: {enabled: mode.enabled, folder: str(mode.folder)},
+      link: {linked: isBool(link.linked) ? link.linked : null, termsAccepted: link.termsAccepted === true},
+      update: {checked: update.checked === true, available: update.available === true, label: str(update.label),
+        restart: update.restart === true},
+    };
+  }
+
+  function askSettings(action = 'read', fields = {}) {
+    if (settingsPending || settingsOffline) return;
+    const id = String(++settingsId);
+    settingsPending = {id, action};
+    function unavailable() {
+      settingsPending = null;
+      settingsAction = action;
+      settingsCode = action === 'read' ? 'unreadable' : 'failed';
+      if (action === 'read') settingsState = null;
+      renderSettings();
+    }
+    if (!post({op: 'settings', id, action, ...fields})) {
+      unavailable();
+      return;
+    }
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(unavailable, action === 'update-install' ? SETTINGS_INSTALL_WAIT_MS : SETTINGS_WAIT_MS);
+    renderSettings();
+  }
+
+  function receiveSettings(message) {
+    if (message.open === true) {
+      // The terms are not accepted: the panel opens where they are.
+      activateTab(byId('tab-settings'));
+      return;
+    }
+    if (!settingsPending || settingsOffline || message.id !== settingsPending.id) return;
+    const state = sanitizeSettings(message.state);
+    const action = settingsPending.action;
+    settingsPending = null;
+    clearTimeout(settingsTimer);
+    settingsAction = action;
+    settingsCode = str(message.code);
+    if (state) settingsState = state;
+    else if (action === 'read') settingsState = null;
+    if (action === 'terms-withdraw') termsConfirm = false;
+    if (action === 'link-redeem' && settingsCode === 'linked') byId('link-code').value = '';
+    renderSettings();
+  }
+
+  byId('terms-accept').addEventListener('click', () => askSettings('terms-accept'));
+  byId('terms-withdraw').addEventListener('click', () => {
+    if (settingsPending || settingsOffline) return;
+    termsConfirm = true;
+    renderSettings();
+    byId('terms-withdraw-no').focus();
+  });
+  byId('terms-withdraw-no').addEventListener('click', () => {
+    termsConfirm = false;
+    renderSettings();
+    byId('terms-withdraw').focus();
+  });
+  byId('terms-withdraw-yes').addEventListener('click', () => askSettings('terms-withdraw'));
+  byId('guard').addEventListener('change', event => {
+    const wanted = event.target.checked;
+    if (settingsPending || settingsOffline || !settingsState) { renderSettings(); return; }
+    askSettings(wanted ? 'guard-on' : 'guard-off');
+  });
+  byId('mode').addEventListener('change', event => {
+    const wanted = event.target.checked;
+    if (settingsPending || settingsOffline || !settingsState) { renderSettings(); return; }
+    askSettings(wanted ? 'mode-on' : 'mode-off');
+  });
+  byId('link-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const code = byId('link-code').value.trim();
+    if (!/^[0-9A-Za-z -]{1,32}$/.test(code)) {
+      settingsAction = 'link-redeem';
+      settingsCode = 'invalid';
+      renderSettings();
+      return;
+    }
+    askSettings('link-redeem', {code});
+  });
+  byId('link-off').addEventListener('click', () => askSettings('link-off'));
+  byId('update-install').addEventListener('click', () => askSettings('update-install'));
+  for (const section of settingsSections) byId(section + '-note').hidden = true;
+  renderSettings();
+
 
   // ---- Projects: the engine's state, read only. Every text goes in through textContent.
   const PROJECT_WAIT_MS = 25_000;
@@ -574,6 +864,8 @@
     if (focus) tab.focus();
     syncProjectsWatch();
     if (tab.id === 'tab-settings') {
+      // The settings read goes first: the switches below keep their own order.
+      askSettings();
       askCollection();
       askNotify();
     }
@@ -784,6 +1076,11 @@
     if (message.op === 'state') {
       setLanguage(message.lang);
       setLook(message.look, message.lookControls === true);
+      if (settingsOffline) {
+        settingsOffline = false;
+        if (!byId('settings').hidden) askSettings();
+        else renderSettings();
+      }
       if (collectionOffline) {
         collectionOffline = false;
         if (!byId('settings').hidden) askCollection();
@@ -802,6 +1099,10 @@
       }
     } else if (message.op === 'disconnected') {
       setLook();
+      settingsOffline = true;
+      settingsPending = null;
+      clearTimeout(settingsTimer);
+      renderSettings();
       notifyOffline = true;
       renderNotify();
       collectionOffline = true;
@@ -814,6 +1115,7 @@
     } else if (message.op === 'projects') receiveProjects(message);
     else if (message.op === 'notify') receiveNotify(message);
     else if (message.op === 'collection') receiveCollection(message);
+    else if (message.op === 'settings') receiveSettings(message);
     else if (message.op === 'preferences' && typeof message.alwaysOnTop === 'boolean') setPinned(message.alwaysOnTop);
     else if (message.op === 'side') renderSide(message);
   };
