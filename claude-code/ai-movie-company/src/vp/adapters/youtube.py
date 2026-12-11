@@ -37,10 +37,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from ..core import progress
 from ..core.io import atomic_write, parse_iso
-from ..core.publish_lock import PublishLockedRehearsal, require_publish_unlocked
 from . import youtube_signin as signin
 from .publisher import (API_COSTS, Publisher, PublisherError, UploadOutcomeUnknown,
                         SNIPPET_FIELDS)
@@ -196,6 +196,20 @@ def _write_token(path: Path, text: str) -> None:
     atomic_write(path, text)  # The temporary file is created with mode 0600.
 
 
+def _valid_session_uri(uri: Any) -> bool:
+    # Reject characters that URL parsers or transports can strip or interpret differently.
+    if not isinstance(uri, str) or any(ord(c) <= 32 or ord(c) == 127 for c in uri):
+        return False
+    try:
+        parsed = urlsplit(uri)
+        host = parsed.hostname
+        return (parsed.scheme == "https"
+                and host in {"www.googleapis.com", "youtube.googleapis.com"}
+                and parsed.netloc.lower() in {host, f"{host}:443"})
+    except ValueError:
+        return False
+
+
 # ---- the publisher --------------------------------------------------------------------------
 
 class YouTubePublisher(Publisher):
@@ -218,8 +232,6 @@ class YouTubePublisher(Publisher):
 
     # ---- plumbing ----------------------------------------------------------------------
     def svc(self) -> Any:
-        # Request builders must not load credentials (which may refresh) in rehearsal.
-        require_publish_unlocked()
         if self._service is None:
             from googleapiclient.discovery import build
             creds = self._credentials or load_credentials(self.cfg.get("token_path"))
@@ -231,8 +243,6 @@ class YouTubePublisher(Publisher):
         return self._service
 
     def http(self) -> Any:
-        # Resumable probes and chunks can use a transport without going through svc().
-        require_publish_unlocked()
         return self._http_obj if self._http_obj is not None else self.svc()._http
 
     def _quota(self, api: str) -> None:
@@ -245,7 +255,7 @@ class YouTubePublisher(Publisher):
         self._quota(api)
         try:
             return make(self.svc()).execute(num_retries=0)
-        except (PublishLockedRehearsal, PublisherError, ImportError):
+        except (PublisherError, ImportError):
             raise
         except Exception as e:
             raise classify_exception(e, api) from None
@@ -253,9 +263,10 @@ class YouTubePublisher(Publisher):
     def _raw(self, op: str, uri: str, method: str, body: Any = None,
              headers: dict[str, str] | None = None) -> tuple[Any, bytes]:
         try:
-            resp, content = self.http().request(uri, method=method, body=body, headers=headers or {})
-        except PublishLockedRehearsal:
-            raise
+            # A validated resumable URL must not forward probes or bytes to a different URL.
+            options = {"redirections": 0} if op in ("upload.status", "upload.chunk") else {}
+            resp, content = self.http().request(uri, method=method, body=body,
+                                                headers=headers or {}, **options)
         except Exception as e:
             raise classify_exception(e, op) from None
         return resp, content if isinstance(content, bytes) else (content or "").encode("utf-8")
@@ -318,10 +329,14 @@ class YouTubePublisher(Publisher):
         status = int(resp.status)
         location = resp.get("location")
         if status == 200 and location:
-            return str(location)
+            if not _valid_session_uri(location):
+                raise PublisherError("data", "YouTube returned an untrusted upload session URL")
+            return location
         raise classify_status(status, content, "videos.insert")
 
     def _query(self, session_uri: str, size: int | None) -> dict[str, Any]:
+        if not _valid_session_uri(session_uri):
+            return {"state": "invalid", "reason": "untrusted_session_uri"}
         total = str(size) if size is not None else "*"
         resp, content = self._raw("upload.status", session_uri, "PUT", b"",
                                   {"Content-Range": f"bytes */{total}", "Content-Length": "0"})
@@ -340,14 +355,16 @@ class YouTubePublisher(Publisher):
         raise classify_status(status, content, "upload.status")
 
     def upload_status(self, session_uri) -> dict[str, Any]:
-        st = self._query(str(session_uri), None)
+        st = self._query(session_uri, None)
         st.pop("offset", None)
         return st
 
     def resume_upload(self, session_uri, video_path) -> str | None:
+        if not _valid_session_uri(session_uri):
+            raise PublisherError("data", "untrusted upload session URL")
         path = Path(video_path)
         size = path.stat().st_size
-        st = self._query(str(session_uri), size)
+        st = self._query(session_uri, size)
         if st["state"] == "complete":
             return st["video_id"]
         if st["state"] == "invalid":

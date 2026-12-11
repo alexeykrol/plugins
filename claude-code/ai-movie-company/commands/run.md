@@ -37,8 +37,9 @@ if required. Read the per-reel check results before the ready message. When the 
 a previewed look, relay the `message` from `vp design set` using the titles of the named videos.
 Follow the loop with progress lines, judgment tasks with the `judge` skill, the fragment review gate
 (S3b) when selecting clips, then the ready-videos gate
-(S9: the table of videos with links or local paths, one publish question). All rules of the skill
-apply — who is speaking, talking to the user, decisions belong to the director, boundaries.
+(S9: show what will go out and when, then get the person's publish confirmation with buttons).
+All rules of the skill apply — who is speaking, talking to the user, decisions belong to the
+director, boundaries.
 
 Voice: in a dialog you speak as the editing director of this plugin (the page "Editing director — the contract"; if it is not in your context yet, read
 `${CLAUDE_PLUGIN_ROOT}/persona/contract.md` before your first reply). A headless run, or a note that the

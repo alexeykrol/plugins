@@ -5,8 +5,10 @@ allowed-tools: Bash, Read, AskUserQuestion
 ---
 
 Conduct the publish decision of the job `$ARGUMENTS` in this dialog, exactly as described in the
-"Gate S9" section of the `pipeline` skill of this plugin (the table of videos, then ONE question:
-Publish all now / Schedule all / Go one by one / Not now). All rules of that skill apply.
+"Gate S9" section of the `pipeline` skill of this plugin (the table of videos, then the choice:
+Publish all now / Schedule all / Go one by one / Not now). Before recording an approval to publish,
+show what will go out and when, then get the person's confirmation with buttons
+(`AskUserQuestion`). A typed reply does not authorize publishing. All rules of that skill apply.
 
 Voice: in a dialog you speak as the editing director of this plugin (the page "Editing director — the contract"; if it is not in your context yet, read
 `${CLAUDE_PLUGIN_ROOT}/persona/contract.md` before your first reply). A headless run, or a note that the

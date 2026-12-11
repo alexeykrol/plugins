@@ -9,6 +9,23 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.19 alpha — build 85 — 2026-12-11 00:36 UTC
+
+- YouTube works again for everyone. Since 0.13.2 the engine refused every YouTube request in the
+  alpha (a "rehearsal lock"); the lock is gone. Elsa uploads the finished videos with their titles,
+  descriptions, captions and thumbnails as private drafts, makes the changes the person asks for,
+  and publishes them, now or on a schedule, only on the person's word.
+- Publishing needs an answer with buttons: Elsa shows what goes out and when, and asks. A typed
+  message alone no longer counts as consent to publish. Uploading private drafts needs no extra
+  question.
+- Before changing a video that is already on YouTube, the engine reads its real status there. A
+  video the person published or scheduled in YouTube Studio is no longer overwritten; changes wait
+  for an approved package.
+- Publishing checks the approved package and the local files before it writes anything to YouTube;
+  on a mismatch nothing is written and the item goes back to approval.
+- An interrupted upload resumes only at a Google upload address; any other saved address is dropped
+  and the upload starts again.
+
 ## 0.13.18 alpha — build 84 — 2026-12-10 03:42 UTC
 
 - The terms are accepted in the chat again, as before 0.13.17: at her start Elsa shows the form

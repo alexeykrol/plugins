@@ -9,7 +9,8 @@
       appends one approval.yaml entry {item, package_hash, decision, decided_at, by: dialog,
       publish?}. Refused when: the item was not shown, its package changed since `approve show`,
       --package-hash does not match, the formal review is stale or not ok, the publish choice is
-      invalid or in the past, or no real user input arrived after the item was shown
+      invalid or in the past, or no real user input arrived after the item was shown. An approve
+      additionally requires the latest input to be an answer to a question with buttons
       (vp.gates.human: `REFUSED user-input-required <item>: ...`, exit 4).
       An approve for a real platform (publisher not `fake`) without the accepted terms is
       `REFUSED consent-required: ...`, exit 5 — checked first, also for headless clients.
@@ -176,7 +177,9 @@ def set_decision(job: Job, item: str, decision: str, publish: str | None,
                                  "decided_at": at, "by": BY}
         if decision == "approve":
             entry["publish"] = validate_publish(parse_publish(publish, approval_cfg(job_ctx(job)), at))
-        human.require_user_after([(item, seen.get("shown_at"))])
+            human.require_publish_answer_after(item, seen.get("shown_at"))
+        else:
+            human.require_user_after([(item, seen.get("shown_at"))])
         append_approval(job, [entry])
         print(f"OK {item}: {decision}" + (f" publish {entry['publish']}" if "publish" in entry else "")
               + f" (package {current[:12]})")

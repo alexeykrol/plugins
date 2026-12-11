@@ -37,6 +37,7 @@ from ._package import (extract_links_block, fragment_info, item_meta, link_video
                        platform_video_url, replace_links_block, series_items, strip_links_block,
                        uploaded_ids)
 from .base import Ctx, StepSpec, VPError
+from .s8_upload import observe_publication
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "s10_crosslinks.md"
 TASK = "s10.graph"
@@ -265,7 +266,7 @@ class S10Crosslinks(StepSpec):
             # A published video is never changed without a new approval: its new description is
             # built from the local meta and only goes into the package (PUB applies it once the
             # owner approves that package).
-            frozen = bool((entries.get(it) or {}).get("published"))
+            frozen = observe_publication(ctx, it, entries[it], video)
             base = (item_meta(job, it)["description"] if frozen
                     else (video.get("snippet") or {}).get("description") or "")
             if it in reels and it not in retained:

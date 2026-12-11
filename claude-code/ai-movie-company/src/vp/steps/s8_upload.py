@@ -6,6 +6,7 @@ next action):
   uploading  session_uri saved                             -> upload_status:
                 complete   -> uploaded (video_id from the session)
                 incomplete -> resume_upload (UploadOutcomeUnknown -> ask the session again)
+                untrusted URL -> discard it and return to intent without contacting it
                 invalid    -> find_by_key (with pauses for processing): found -> uploaded,
                               not found -> uncertain + ONE notification
   uncertain  blocks any new upload of this item; only `resolve-upload` lifts it
@@ -13,7 +14,7 @@ next action):
 
 vp_key = make_vp_key(job_id, item, sha256(render.mp4)); tag vp-<12> in the tags. Privacy is
 private ALWAYS. Every later snippet change is a read-modify-write (Publisher.update_snippet).
-Then acceptance: the platform reports private (unless already published by PUB) and processed;
+Then acceptance: the platform reports private (unless already published or scheduled) and processed;
 the vp tag is present.
 
 Output: none declared — uploads.yaml is a job-level journal shared by all item instances and by
@@ -135,8 +136,16 @@ def _drive_upload(ctx: Ctx, item: str, entry: dict[str, Any], render: Path,
             continue
         if state == "uploading":
             uri = entry.get("session_uri")
-            st = ctx.retry(lambda: pub.upload_status(uri)) if uri else {"state": "invalid"}
+            st = (ctx.retry(lambda: pub.upload_status(uri)) if "session_uri" in entry
+                  else {"state": "invalid"})
             s = st.get("state")
+            if s == "invalid" and st.get("reason") == "untrusted_session_uri":
+                entry.pop("session_uri", None)
+                entry["state"] = "intent"
+                ctx.log.event("upload_session_discarded", step="S8", item=item,
+                              reason="untrusted_session_uri")
+                save_entry(ctx.job, item, entry, state_note="untrusted session URL discarded")
+                continue
             if s == "complete" and st.get("video_id"):
                 _set_uploaded(ctx, item, entry, str(st["video_id"]), "session complete")
                 continue
@@ -247,6 +256,28 @@ def _wait_processed(ctx: Ctx, item: str, video_id: str) -> dict[str, Any]:
                                f"{cfg['processing_polls']} polls; the next run continues")
 
 
+def observe_publication(ctx: Ctx, item: str, entry: dict[str, Any],
+                        video: dict[str, Any]) -> bool:
+    """Freeze externally published/scheduled videos without inventing an approval."""
+    if entry.get("published"):
+        return True
+    status = video.get("status") or {}
+    privacy = status.get("privacyStatus")
+    publish_at = status.get("publishAt")
+    if not privacy:
+        raise VPError("data", f"{item}: video status has no privacyStatus; not changing it")
+    if privacy == PRIVACY and not publish_at:
+        return False
+    scheduled = privacy == PRIVACY
+    note = "publication observed on the platform"
+    entry["published"] = {"when": publish_at if scheduled else "now",
+                          "observed_at": now_iso(), "privacy": privacy, "note": note}
+    if scheduled:
+        entry["published"]["published_at"] = publish_at
+    save_entry(ctx.job, item, entry, state_note=note)
+    return True
+
+
 class S8Upload(StepSpec):
     id, deps, scope, version, gate = "S8", ("S6b", "S7"), "item", "1", None
 
@@ -283,9 +314,20 @@ class S8Upload(StepSpec):
         info = fragment_info(job).get(item) or {}
         entry = get_entry(job, item)
         pub = ctx.publisher
-        if _needs_new_upload(entry, render_sha) and not (entry or {}).get("published"):
-            quota_precheck(ctx)        # before any API call of a new upload
+        existing_vid = (entry or {}).get("video_id")
+        video = None
+        if not existing_vid and not (entry or {}).get("published") and _needs_new_upload(entry, render_sha):
+            quota_precheck(ctx)        # before any API call for a fresh upload
         _check_channel(ctx)
+
+        if existing_vid and not entry.get("published"):
+            # Check before deciding whether a changed render can replace this draft.
+            video = ctx.retry(lambda: pub.get_video(existing_vid))
+            if video is None:
+                raise VPError("data", f"{item}: video {existing_vid} not found on the platform")
+            observe_publication(ctx, item, entry, video)
+            if _needs_new_upload(entry, render_sha):
+                quota_precheck(ctx)
 
         if entry and entry.get("vp_key") != key and entry.get("published"):
             # The platform cannot replace the video of a published item, and a second upload
@@ -301,6 +343,7 @@ class S8Upload(StepSpec):
                 superseded.append({"vp_key": entry.get("vp_key"), "video_id": entry.get("video_id"),
                                    "at": now_iso()})
             entry = {"superseded": superseded, "history": entry.get("history") or []}
+            video = None
         if not entry or "state" not in entry:
             entry = {**(entry or {}), "vp_key": key, "tag": tag, "state": "intent",
                      "kind": info.get("kind"), "knowledge_version": info.get("knowledge_version"),
@@ -311,10 +354,14 @@ class S8Upload(StepSpec):
 
         entry = _drive_upload(ctx, item, entry, render, snippet)
         vid = entry["video_id"]
+        if vid != existing_vid or video is None or video.get("processing") != "succeeded":
+            # This is also the existing first read for a fresh upload, and protects a video
+            # recovered by the upload driver when its ID was not yet in the journal.
+            video = _wait_processed(ctx, item, vid)
         calls = []
         # A published (public or scheduled) video is never changed here: changes are held and
         # reach the platform only through PUB after the owner approves the new package.
-        frozen = bool(entry.get("published"))
+        frozen = observe_publication(ctx, item, entry, video)
         held: list[str] = []
 
         # metadata: only when meta changed since it was applied (keeps the S10 block otherwise)
@@ -326,8 +373,6 @@ class S8Upload(StepSpec):
             entry["meta_sha"] = meta_sha
             save_entry(job, item, entry)
             calls.append("update_snippet")
-
-        video = _wait_processed(ctx, item, vid)
 
         srt_sha = sha256_file(job.final_srt(item))
         if srt_sha == MISSING:

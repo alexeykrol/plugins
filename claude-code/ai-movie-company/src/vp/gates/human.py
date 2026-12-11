@@ -15,8 +15,9 @@ Evidence of showing: `review show` / `review preview` and `approve show` stamp p
 
 Rules (CLI decision commands only; the file path — a human editing fragments.review.yaml,
 approve-ingest from a notifier — is not affected):
-  review set <id>, approve set <id>   last user input > shown_at of that item
-  review add, review close            last user input > the last show of the review
+  review set <id>, approve set reject   last user input > shown_at of that item
+  approve set approve                  same, and the latest input must be a button answer
+  review add, review close              last user input > the last show of the review
 Otherwise: `REFUSED user-input-required <id>: ...`, exit 4, nothing written. No user-input file at
 all (hooks not installed / old plugin) also refuses with exit 4 — the guard fails closed.
 
@@ -78,8 +79,8 @@ def unavailable_message(path: Path, why: str) -> str:
             f"item again and record the user's own answer")
 
 
-def last_user_input() -> datetime:
-    """Time of the latest real user input; refuses (fail closed) when there is no evidence."""
+def _latest_user_input(*, publish_item: str | None = None) -> tuple[datetime, Any]:
+    """Time and source from the SAME latest input; fail closed when evidence is absent."""
     path = user_input_path()
     if not path.exists():
         raise UserInputRequired(unavailable_message(path, "no record of user input"))
@@ -87,29 +88,39 @@ def last_user_input() -> datetime:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         raise UserInputRequired(unavailable_message(path, "the user-input record is unreadable"))
-    stamps: list[datetime] = []
     # Inside Claude Code the engine runs under the session's Bash, which exports its session id.
     # Then only THIS session's answers count: a message typed in another chat is not an answer
-    # to this dialog. Without the variable (a terminal run) any session counts.
+    # to this dialog. Without the variable (a terminal run), only non-publish gates keep the
+    # historical fallback to any session.
     own = (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
+    if publish_item is not None and not own:
+        raise UserInputRequired(f"user-input-required {publish_item}: no active dialog session; "
+                                "show the publish plan (what goes out and when) and ask with "
+                                "buttons (AskUserQuestion) in the same dialog")
     sessions = data.get("sessions") if isinstance(data, dict) else None
     if own and isinstance(sessions, dict):
         s = sessions.get(own)
         at = _ts(s.get("at")) if isinstance(s, dict) else None
         if at is None:
-            raise UserInputRequired(required_message("all"))
-        return at
-    if isinstance(data, dict):
-        latest = data.get("latest")
-        if isinstance(latest, dict):
-            stamps.append(_ts(latest.get("at")))
-        for s in (data.get("sessions") or {}).values() if isinstance(data.get("sessions"), dict) else ():
-            if isinstance(s, dict):
-                stamps.append(_ts(s.get("at")))
-    stamps = [s for s in stamps if s is not None]
+            raise UserInputRequired(_publish_message(publish_item) if publish_item is not None
+                                    else required_message("all"))
+        return at, s.get("source")
+    latest = data.get("latest") if isinstance(data, dict) else None
+    if publish_item is not None and (not isinstance(latest, dict) or latest.get("session_id") != own):
+        raise UserInputRequired(_publish_message(publish_item))
+    records = [latest]
+    if isinstance(sessions, dict):
+        records.extend(sessions.values())
+    stamps = [(at, s.get("source")) for s in records
+              if isinstance(s, dict) and (at := _ts(s.get("at"))) is not None]
     if not stamps:
         raise UserInputRequired(unavailable_message(path, "the user-input record has no time"))
-    return max(stamps)
+    return max(stamps, key=lambda stamp: stamp[0])
+
+
+def last_user_input() -> datetime:
+    """Time of the latest real user input; refuses (fail closed) when there is no evidence."""
+    return _latest_user_input()[0]
 
 
 def require_user_after(items: Iterable[tuple[str, Any]]) -> None:
@@ -122,6 +133,21 @@ def require_user_after(items: Iterable[tuple[str, Any]]) -> None:
         s = _ts(shown)
         if s is None or not last > s:
             raise UserInputRequired(required_message(item))
+
+
+def _publish_message(item: str) -> str:
+    return (f"user-input-required {item}: show the publish plan (what goes out and when) "
+            "and ask with buttons (AskUserQuestion) in the same dialog")
+
+
+def require_publish_answer_after(item: str, shown_at: Any) -> None:
+    """A publish approval needs the latest input to be an answer to a form, not a typed prompt."""
+    if not guard_enabled():
+        return
+    last, source = _latest_user_input(publish_item=item)
+    shown = _ts(shown_at)
+    if shown is None or last <= shown or source != "ask":
+        raise UserInputRequired(_publish_message(item))
 
 
 # ---- shown records ------------------------------------------------------------------------------

@@ -16,7 +16,6 @@ from .costs import CostJournal
 from .errors import VPError, with_retries
 from .log import Logger
 from .paths import Job
-from .publish_lock import require_publish_unlocked
 
 _SERVICES = ("judge", "publisher", "notifier", "renderer", "transcriber")
 
@@ -58,10 +57,7 @@ class Ctx:
     @property
     def judge(self) -> Any: return self._service("judge")
     @property
-    def publisher(self) -> Any:
-        if self.publisher_kind == "youtube":
-            require_publish_unlocked()
-        return self._service("publisher")
+    def publisher(self) -> Any: return self._service("publisher")
     @property
     def notifier(self) -> Any: return self._service("notifier")
     @property

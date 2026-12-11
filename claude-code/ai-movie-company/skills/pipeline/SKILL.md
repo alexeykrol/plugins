@@ -693,14 +693,15 @@ publication is theirs; the director sees every video before it goes anywhere («
 user may be the owner). Then continue with the next card or question — and do say which way you
 lean: an opinion is welcome, a decision is not yours.
 
-- "Accept all" / "publish all" IS a valid answer, but only after every card / every video it covers
-  was shown in this dialog. Before that, show the next card.
+- "Accept all" is a valid review answer only after every card it covers was shown in this dialog.
+  To publish all, show every video in the plan and when it will go out, then ask with buttons.
 - A standing permission for future runs or other jobs is never recorded anywhere.
 - Never choose the recording folder, the request settings or a reject reason for the user.
 - The engine enforces this: `vp review set|close` and `vp approve set` print
   `REFUSED user-input-required <id>: ...` (exit 4) when the user has not answered after the item was
-  shown. Never retry silently or work around it: show the item (`review preview <id>` /
-  `approve show`) and ask the user.
+  shown. For approval to publish now or on a schedule, the latest input must be a button answer.
+  Never retry silently or work around it: show the item (`review preview <id>`), or show the publish
+  plan (`approve show`, what goes out and when) and ask with buttons.
 
 ## Memory and technical telemetry — the person controls both
 
@@ -1071,25 +1072,35 @@ and never show or open a `fake://` link.
    only do so when a full recording is in the current results and has a real video link.
    In both cases the ready message ENDS with the publish question (step 3) — never with another
    question, so the user never takes the table for the end of the run.
-3. The publish question — asked ONCE per job, one AskUserQuestion listing nothing more than the
-   choice. The buttons have fixed words — in Russian exactly **«Опубликовать все сейчас»** /
+3. The initial publish question — asked ONCE per job. Show the publish plan before the buttons:
+   identify the offered videos and say that "Publish all now" sends them out immediately. This
+   AskUserQuestion lists nothing more than the choice. "Publish all now" confirms the immediate
+   plan you just showed. "Schedule all" and "Go one by one" only open those paths and do not
+   approve anything. The buttons have fixed words — in Russian
+   exactly **«Опубликовать все сейчас»** /
    **«Запланировать все»** / **«По одному»** / **«Не сейчас»** (English: Publish all now /
    Schedule all / Go one by one / Not now). The description of «Не сейчас»: «видео останутся
    закрытыми» — in a rehearsal «на YouTube ничего не загружено, решите позже» instead, and you say that the
    choice is only recorded, nothing goes anywhere.
-4. Record the answer with `vp approve set`, one call per offered item in `pending`:
+4. Record approvals with `vp approve set --decision approve --publish ...` only after the person
+   confirms the displayed plan via AskUserQuestion. If the person instead types a reply, address
+   it and then ask with buttons again. Record the decision with one call per offered item in `pending`:
    - «Опубликовать все сейчас» → `vp approve set <job> <item> --decision approve --publish now` for each
      item shown in the table. The table + this explicit choice is the user's decision for exactly
      those items, nothing else.
    - «Запланировать все» → one more question: the `schedule_slots` from `approve show` (if there are
      enough, propose one video per slot in table order) or a time the user names. Show the
-     resulting plan (video → date and time) and ask for a confirmation, then
-     `--decision approve --publish slot:<label>` or an ISO time with offset
+     resulting plan (video → date and time) and ask with buttons to confirm the schedule or keep
+     the videos private, then on confirmation use
+     `--decision approve --publish <ISO time with offset>` for the exact confirmed time
      (e.g. `2026-11-20T10:00:00+03:00`) per item.
    - «По одному» → for each item: short card (title, description, thumbnail — open it with
-     `open <thumb_path>` on macOS, link), then AskUserQuestion **«Опубликовать сейчас»** /
-     **«Запланировать»** / **«Отклонить»** (Publish now / Schedule / Reject); write each decision
-     at once (`--decision reject` for «Отклонить»).
+     `open <thumb_path>` on macOS, link) and say that "Publish now" sends it out immediately.
+     Then AskUserQuestion **«Опубликовать сейчас»** / **«Запланировать»** / **«Отклонить»**
+     (Publish now / Schedule / Reject). For "Schedule", show the chosen date and time and get a
+     separate button confirmation before recording the approval at the exact confirmed time.
+     Record "Reject" immediately
+     with `--decision reject`.
    - «Не сейчас» → write nothing. Go to the **Final message** (do not run again).
    The engine records the package hash the user saw and refuses if the package changed since
    `approve show` — then show the item again and ask again.

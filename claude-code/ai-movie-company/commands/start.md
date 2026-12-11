@@ -193,8 +193,9 @@ the "Text path" for a text) — and then along the way: before each long step, o
 happens now and where the person will be needed. If the person asks how it all
 works, give the road in plain words (find the recording and agree the task → proofread subtitles
 and pick candidate fragments → **you review them** → cut and render with captions, thumbnails,
-titles → upload as **private drafts** → **you watch them** → publish only after your "ok"; for a
-text: brief → sketches of every scene → **you approve them** → voice and music → animation →
+titles → upload as **private drafts** → **you watch them** → publish only after you see the plan
+and confirm it with buttons; for a text: brief → sketches of every scene → **you approve them** →
+voice and music → animation →
 video and a CapCut project, a new version on every change you ask for).
 
 Problems come before the form, in the same voice:
