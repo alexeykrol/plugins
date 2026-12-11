@@ -256,6 +256,12 @@ button:enabled:hover { background: var(--subtle); }
 
 @media (max-width: 350px) {
   #pin, .tabs [role="tab"] { padding-inline: 4px; }
+  /* Five tabs stay on one line in a narrow window: the header must not grow over the chat. */
+  .tabs { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; gap: 0; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs [role="tab"] { flex-shrink: 0; padding-inline: 3px; font-size: 0.84rem; }
+  .header { min-width: 0; }
+  .side-open { grid-template-columns: minmax(0, 1fr); }
 }
 
 main { padding: 14px 12px 24px; }
@@ -318,6 +324,28 @@ main { padding: 14px 12px 24px; }
 #project-phases li[data-status="todo"], #project-todo li[data-status="done"] { color: var(--muted); }
 #project-phases li[data-status="current"], #project-phases li[data-status="waiting"] { font-weight: 700; }
 #project-phases li[data-status="failed"] { color: var(--error); font-weight: 700; }
+#cases-retry { margin-top: 8px; }
+#cases-list, #cases-other-list, #case-result, #case-material { margin: 0; padding: 0; list-style: none; }
+#cases-list { display: grid; gap: 6px; padding: 3px; }
+.case-row .case-row-title { display: inline; font-weight: 600; font-size: inherit; color: inherit; }
+.case-row .case-badge { display: inline-block; margin-inline-start: 4px; padding: 0 6px; font-size: 0.78rem; font-weight: 600; color: var(--text); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 999px; }
+#case { min-width: 0; margin-top: 14px; overflow-wrap: anywhere; }
+#case h2 { font-size: 1.15rem; }
+#case h3, #cases-others h3 { margin: 16px 0 6px; font-size: 1rem; }
+.case-summary { margin-top: 8px; }
+#case-actions { margin-top: 12px; }
+#case-message { width: 100%; margin-top: 6px; padding: 6px 8px; resize: none; }
+#case-result li, #case-material li { margin-bottom: 5px; padding-inline-start: 1.1em; text-indent: -1.1em; }
+#case-result li::before, #case-material li::before { content: "•"; display: inline-block; width: 1.1em; text-indent: 0; }
+#case-steps { margin: 0; padding-inline-start: 1.6em; }
+#case-steps li { margin-bottom: 5px; }
+#case li > span { overflow-wrap: anywhere; }
+#case .case-quiet, #case .case-gate, #cases-other-list span + span { display: block; font-size: 0.86rem; color: var(--muted); }
+#case .case-gate { display: inline-block; margin-inline-start: 6px; }
+#cases-others { margin-top: 18px; color: var(--muted); }
+#cases-others .cases-others-title { font-weight: 600; color: var(--muted); }
+#cases-other-list li { margin-bottom: 6px; overflow-wrap: anywhere; }
+#cases-other-list li > span:first-child { color: var(--text); }
 
 #looks { min-width: 0; margin: 0; padding: 0; border: 0; }
 #looks legend { padding: 0; margin-bottom: 10px; }

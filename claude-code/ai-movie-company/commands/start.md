@@ -241,14 +241,33 @@ the recording loop.
 
 One form: what does the person bring?
 
+- **«Готовый кейс»** — always the first option; description: «выбрать в панели или здесь». Picked →
+  one line «Кейсы — на вкладке „Кейсы“ в панели; или выберите здесь» and a form of the cases on
+  rails from `vp case list --json` (rows with `rails: true`): label — the `title`, description —
+  «бета <version> · <the result in a few words>» («стабильная <version>» for `channel: stable`).
+  Picked → as the panel's message below.
 - **«Снятые кусочки видео»** — description: «поездка, событие, что угодно — смонтирую ролик под
   музыку» → the "Montage path" of the `pipeline` skill (ask for the folder first). On the first
-  project put this option first: it needs no outside service.
+  project put this option right after «Готовый кейс»: it needs no outside service.
 - **«Видеозапись»** — description: «лекция, эфир, интервью — нарежу ролики; с субтитрами или без
   них (тогда расшифрую речь)» → step 3.
 - **«Только текст»** — description: «пост, статья, сценарий — сделаю видео с голосом и музыкой» →
   the "Text path" of the `pipeline` skill, from its step 0 (YouTube is not needed there; do not
   ask about it).
+
+**Pages when more than four options** (this form and the form of cases): the tool holds four, so
+a page shows 3 options and **«Показать ещё»** (description: «ещё N»); when the form carries **«←
+Назад»**, it takes the last slot as in 2a — 2 options, «Показать ещё», «← Назад». «Показать ещё»
+opens the next page without choosing anything; «Назад» returns to the previous page (from page one
+— to the previous form).
+
+**A case started from the panel or typed** — «Эльза, новый проект по кейсу «<title>» (версия
+<version>, ручной режим).» (en: "Elsa, a new project with the case “<title>” (version <version>,
+manual mode).") — is the same as picking it here: ask for the recording folder as in step 3,
+resolve the job folder (`vp job-folder <folder> --project --chosen --json`), then `vp case use <job>
+<id> --mode manual --json` (the `id` is the row of `vp case list --json` with that title) and go on
+by the `pipeline` skill, "A case on rails". A case in beta runs in manual mode only: if the person
+asks for automatic or batch, say the refusal's own words (`message`) and go on manually.
 
 **The first project** (`first_project: true` in `vp projects summary --json`) — two things ride on
 this same message, nothing more:
@@ -257,8 +276,8 @@ this same message, nothing more:
   всю дорогу: застряли где угодно — спросите меня прямо здесь, словами или снимком экрана.» Not
   repeated later as a rule; later it is simply how you behave (the contract, "I am the only help").
 - **How we work — a third button, not a question.** `vp tutorial for --moment first_project
-  --json`: when it has an `offer`, add its `show_label` to this form as a third option
-  (description: the offer's `title`; for T02 «один круг: задание → показываю → вы говорите, что не
+  --json`: when it has an `offer`, add its `show_label` to this form as one more option, on the
+  pages above (description: the offer's `title`; for T02 «один круг: задание → показываю → вы говорите, что не
   так → переделываю», for T10 «как отвечать на мои вопросы и где начинается платное»). Picked →
   show it (the `pipeline` skill, "Tutorials"), then this form again without that button. Not
   picked → `vp tutorial set <id> --answer declined`, silently.

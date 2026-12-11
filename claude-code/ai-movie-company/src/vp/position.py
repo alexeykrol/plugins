@@ -324,13 +324,17 @@ def _document(job: Job, moment: Moment, *, scenario_id: str | None = None, whole
     title = scenarios.tree()["lib"][step]["title"] if step else None
     scenario_id, index, total = _map(scenario_id, step)
     from . import waiting
-    return waiting.apply(job.root, {
+    doc = {
         "kind": kind, "scenario": scenario_id, "step": step, "title": title,
         "index": index, "total": total, "engine": inst.key if inst else None,
         "state": moment.state, "waiting_for": moment.waiting_for,
         "next": {"action": moment.action, "command": moment.command, "text": moment.text},
         "since": moment.since, "focus": focus, "report": report_path(job),
-    })
+    }
+    from .cases.job import position as case_position
+    if (case := case_position(job.root)) is not None:     # a job on a case on rails (case.json)
+        doc["case"] = case
+    return waiting.apply(job.root, doc)
 
 
 def _evidence(job: Job, inst: Instance, entry: dict) -> dict:
@@ -519,6 +523,9 @@ def describe(position: dict) -> str:
     if position["index"] is not None:
         label = f"{position['index']}/{position['total']} {label}"
     lines = [f"position: {label}", f"state: {position['state']}"]
+    if position.get("case"):
+        from .cases.job import describe as case_line
+        lines.append(case_line(position["case"]))
     if position["waiting_for"]:
         lines.append(f"waiting for: {position['waiting_for']['text']}")
     action = position["next"]

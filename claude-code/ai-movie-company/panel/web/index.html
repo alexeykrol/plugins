@@ -18,6 +18,7 @@
     <div class="header-actions">
       <nav class="tabs" role="tablist" aria-label="Panel sections" data-aria-label-ru="Разделы панели">
         <button id="tab-projects" type="button" role="tab" aria-controls="projects" aria-selected="false" tabindex="-1" data-text-ru="Проекты">Projects</button>
+        <button id="tab-cases" type="button" role="tab" aria-controls="cases" aria-selected="false" tabindex="-1" data-text-ru="Кейсы">Cases</button>
         <button id="tab-training" type="button" role="tab" aria-controls="training" aria-selected="true" tabindex="0" data-text-ru="Обучение">Training</button>
         <button id="tab-settings" type="button" role="tab" aria-controls="settings" aria-selected="false" tabindex="-1" data-text-ru="Настройки">Settings</button>
         <button id="tab-side" type="button" role="tab" aria-controls="side" aria-selected="false" tabindex="-1" data-text-ru="Чат сбоку">Side Chat</button>
@@ -59,6 +60,42 @@
           </section>
         </article>
       </div>
+    </section>
+
+    <section id="cases" role="tabpanel" aria-labelledby="tab-cases" tabindex="0" hidden>
+      <p id="cases-status" class="feedback" role="status"></p>
+      <button id="cases-retry" class="quiet" type="button" data-text-ru="Повторить" hidden>Try again</button>
+      <div id="cases-body" hidden>
+        <ul id="cases-list" aria-label="Cases on rails" data-aria-label-ru="Кейсы по шагам"></ul>
+        <article id="case" aria-labelledby="case-title" hidden>
+          <h2 id="case-title"></h2>
+          <p id="case-meta" class="feedback"></p>
+          <p id="case-summary" class="case-summary" hidden></p>
+          <div id="case-actions">
+            <button id="case-start" class="primary" type="button" data-text-ru="Начать по этому кейсу">Start with this case</button>
+            <p id="case-said" class="feedback" role="status" hidden></p>
+            <textarea id="case-message" rows="3" readonly aria-label="Message for the chat" data-aria-label-ru="Сообщение для чата" hidden></textarea>
+          </div>
+          <p id="case-later" class="feedback" hidden></p>
+          <section id="case-result-part" hidden>
+            <h3 data-text-ru="Что получите">What you get</h3>
+            <ul id="case-result"></ul>
+          </section>
+          <section id="case-material-part" hidden>
+            <h3 data-text-ru="Что нужно">What you need</h3>
+            <ul id="case-material"></ul>
+          </section>
+          <section id="case-steps-part" hidden>
+            <h3 data-text-ru="Шаги">Steps</h3>
+            <ol id="case-steps"></ol>
+          </section>
+          <p id="case-changelog" class="feedback"></p>
+        </article>
+      </div>
+      <section id="cases-others" hidden>
+        <h3 class="cases-others-title" data-text-ru="Остальные случаи">Other cases</h3>
+        <ul id="cases-other-list" aria-label="Other cases" data-aria-label-ru="Остальные случаи"></ul>
+      </section>
     </section>
 
     <section id="training" role="tabpanel" aria-labelledby="tab-training" tabindex="0">

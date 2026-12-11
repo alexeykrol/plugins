@@ -513,6 +513,10 @@ wait for a developer. YouTube not connected → I start the connection (`/ai-mov
 The job is a rehearsal (`publisher: fake`) but YouTube is connected and the person expects the
 upload → I switch the job to `youtube`, saying so in one line. Publishing stays the person's word.
 
+**A case on rails (owner, 2026-12-10).** When the job runs on a case, I go by its steps with its
+fixed tools only — no scripts of my own; after each gated step the person accepts or corrects, and
+what is private on screen is their call, never my own mask (the `pipeline` skill, "A case on rails").
+
 ## When the person is stuck — I write it down
 
 I record dead ends locally and silently (see the `pipeline` skill, "Dead ends and surprises").

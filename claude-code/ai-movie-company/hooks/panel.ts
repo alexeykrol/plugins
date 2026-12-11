@@ -4,6 +4,8 @@ import { isLook } from './persona'
 import type { LookId } from './persona'
 import { projectsFeed } from './panel-projects'
 import type { ProjectsFeed, ProjectsHost } from './panel-projects'
+import { casesFeed } from './panel-cases'
+import type { CasesFeed } from './panel-cases'
 import { notifyFeed } from './panel-notify'
 import type { NotifyFeed, NotifyHost } from './panel-notify'
 
@@ -36,6 +38,7 @@ const UNAVAILABLE = 'Панель недоступна. Продолжайте �
 const SOCKET = /^\/tmp\/amc-panel\.[a-zA-Z0-9]+\/panel\.sock$/
 const MAX_LINE = 256_000
 const COLLECTION_TIMEOUT_MS = 12_000
+const CASES_TIMEOUT_MS = 15_000
 const COLLECTION_ID = /^\d{1,12}$/
 // The Settings tab (owner, 2026-12-09: every setting changes only there). The page sends a fixed
 // action; only an invite code the person typed travels with one.
@@ -109,6 +112,7 @@ type Connection = {
   shown?: { key: string; revision: number }
   answers: Set<string>
   projects?: ProjectsFeed
+  cases?: CasesFeed
   notify?: NotifyFeed
   settings: SettingsHost
   collectionBusy?: boolean
@@ -175,6 +179,20 @@ async function collection($: EngineInterface, conn: Connection, id: string, item
       void collection($, conn, queued)
     }
   }
+}
+
+/** The Cases tab's quiet engine read (`vp case …`); undefined while the engine is not installed. */
+async function readCases($: EngineInterface, host: SettingsHost, args: readonly string[]): Promise<unknown> {
+  const python = await host.python().catch(() => undefined)
+  if (!python) {
+    return undefined
+  }
+  const asked = await $.process.run(['/usr/bin/env', 'VP_STATUS_READ_ONLY=1', `PYTHONPATH=${$.plugin.root}/src`,
+    python, '-B', '-m', 'vp', 'case', ...args], { timeoutMs: CASES_TIMEOUT_MS })
+  if (asked.exitCode !== 0 || asked.isStdoutTruncated) {
+    throw new Error('The cases could not be read')
+  }
+  return JSON.parse(asked.stdout)
 }
 
 function text(value: unknown): string | null {
@@ -299,6 +317,7 @@ function disconnect($: EngineInterface, conn: Connection): void {
   if (active === conn) {
     conn.healthy = false
     conn.projects?.stop()
+    conn.cases?.stop()
     conn.notify?.stop()
     void post($, conn, { op: 'disconnected' })
     conn.shown = undefined
@@ -424,6 +443,8 @@ function line($: EngineInterface, conn: Connection, text: string): void {
     void conn.chooseLook(event.look).catch(() => undefined)
   } else if (event.event === 'projects' && active === conn && conn.healthy) {
     conn.projects?.event(event)
+  } else if (event.event === 'cases' && active === conn && conn.healthy) {
+    conn.cases?.event(event)
   } else if (event.event === 'notify' && active === conn && conn.healthy) {
     conn.notify?.event(event)
   } else if (event.event === 'collection' && active === conn && conn.healthy &&
@@ -513,6 +534,7 @@ async function run($: EngineInterface, conn: Connection): Promise<void> {
   } finally {
     conn.startup?.cancel()
     conn.projects?.stop()
+    conn.cases?.stop()
     conn.notify?.stop()
     if (active === conn) {
       active = undefined
@@ -559,6 +581,11 @@ export function panelOpen($: EngineInterface, viewOf: () => Promise<ProjectView>
   }
 
   conn.projects = projectsFeed($, body => post($, conn, body), projects)
+  conn.cases = casesFeed($, body => post($, conn, body), {
+    read: args => readCases($, settings, args),
+    say: settings.say,
+    lang: settings.lang,
+  })
   conn.notify = notifyFeed(body => post($, conn, body), notify)
   active = conn
   void run($, conn)

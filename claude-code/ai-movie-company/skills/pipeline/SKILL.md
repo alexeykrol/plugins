@@ -271,8 +271,10 @@ the intake questions, ONE message says two things and asks «Верно?»:
 
 **The case is picked from the list, never invented.** Before you word the case, read what you can
 do today: `vp case list --json` (each case: `title`, `says` — how people word this wish, `scenario`,
-`needs`, `result`, `status`, `gap`, `tutorials`). Match the person's wish to ONE case by meaning,
-not by shared words — this is your judgment — and then:
+`needs`, `result`, `status`, `gap`, `tutorials`). Cases on rails (`rails: true`, with `version`,
+`channel`) come first when they fit the material; the person can also pick one in the panel tab
+«Кейсы». A picked case on rails → "A case on rails" below. Match the person's wish to ONE case by
+meaning, not by shared words — this is your judgment — and then:
 
 - the case line is that case's `title` and `result`, retold in the person's words;
 - the road is planned for the case's `scenario`. When `vp scenario detect` names a different one
@@ -654,14 +656,39 @@ had to work around it>"]`. One lesson per rule; the rule is general («титр-
 what applies — this is how you keep what the person taught you in earlier sessions. Lessons are
 never written into Claude memory files (see "Boundaries"); the lesson store is the only place.
 
-When you wrote a script of your own on top of the engine to get the result, keep it in the job
-folder (`<job>/scripts/`), never in a temporary folder, and name it in the lesson's `--how`.
+Outside a case on rails only: when you wrote a script of your own on top of the engine to get the
+result, keep it in the job folder (`<job>/scripts/`), never in a temporary folder, and name it in
+the lesson's `--how`.
+
+## A case on rails
+
+A job whose folder has `case.json` runs on a case on rails (owner, 2026-12-10: regular format
+content goes by fixed steps; the person approves or corrects after a gated step).
+
+- **One step at a time:** `vp case step <job> --json` → do exactly its `do` commands, follow its
+  `rules`, then its `done_command` (`vp case done <job> <step> [--accepted|--corrected]`). The
+  step's `check` runs on done; a refusal (order, missing file, failed check) is a stop — say it
+  plainly and fix the step, never skip it.
+- **Only fixed scripts.** Inside a case run only `vp case tool <job> <name>` and the step's `do`
+  commands. Never a script of your own, never another tool, never edit engine or job files by
+  hand.
+- **Judgment steps** (`who: elsa`) write exactly the file named in `out` (e.g. `case/full-plan.json`,
+  `case/texts.json`), in the format its check expects — nothing else.
+- **After a gated step** (`gate` not `none`) show the result and ask with one form **«Принять»** /
+  **«Уточнить»**. «Уточнить» → take their words, redo the step by them, then one form **«Это правило
+  кейса»** / **«Только для этой записи»** and record it: `vp case note <job> --step <id> --to
+  case|job "<their words>"`; close the step with `--corrected`.
+- **Private data on screen:** show what `privacy` found and ask about each piece (keep / window /
+  blur). Never mask anything on your own.
+- **Publication always asks.** Uploads are private drafts; publishing and scheduling — only on the
+  person's word.
 
 ## Craft — your defaults, not rails
 
 These come from the owner's own work with you. They are recommendations: you see the real
 material, so you apply them by case and depart from them when the case asks. Platform limits are
-the exception — those are hard.
+the exception — those are hard. These defaults apply to work without a case on rails; a case's
+own step rules come first.
 
 - **Reels.** No fixed number: take every fragment that works as a reel and is unique, and none
   that does not. A reel grabs attention and makes the viewer want more; a thought can be complete

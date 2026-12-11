@@ -1,0 +1,320 @@
+# Case on rails: reels from a stream. Data only — read by vp.cases (closed schema, an unknown
+# field is an error). Source for people: docs/knowledge/cases/reels-from-stream.md; contract:
+# docs/knowledge/cases/CONTRACT.md. Owner decisions: docs/OWNER_DECISIONS.md (2026-12-10).
+id: reels-from-stream
+version: "0.1"
+channel: beta
+title:
+  ru: Рилсы из стрима
+  en: Reels from a stream
+summary:
+  ru: Из записи стрима или Zoom с одним ведущим — рилсы в стиле «Живой стрим», полное видео с
+    крючком, нарезкой и главами, три обложки и пакет загрузки; всё приватными черновиками на YouTube.
+  en: From a stream or Zoom recording with one host — reels in the "Live stream" style, the full
+    video with a hook, highlights and chapters, three thumbnails and an upload package; all as
+    private drafts on YouTube.
+for:
+  ru: Разговорная запись с одним ведущим — стрим, лекция, ответы на вопросы; в бете кадр 3440×1440.
+  en: A talk recording with one host — a stream, a lecture, a Q&A; in beta the frame is 3440×1440.
+result:
+  - ru: Рилсы в стиле «Живой стрим» v1 — вертикаль 1080×1920, 25 к/с, −14 LUFS, до 3 минут, финальная
+      карточка с призывом в каждом [владелец 10.12]
+    en: Reels in the "Live stream" style v1 — vertical 1080×1920, 25 fps, −14 LUFS, up to 3 minutes,
+      a final card with a call to action in each
+  - ru: Полное видео — крючок 10 с, около 30 с лучших моментов, тело без паразитов и без перекодирования,
+      главы, у каждой подводка и титр главы сверху [владелец 24.11, 26.11, 10.12]
+    en: The full video — a 10 s hook, about 30 s of highlights, the body without filler and not
+      re-encoded, chapters, each with a lead-in and its title on top
+  - ru: Три обложки для полного видео, человек выбирает [владелец 10.12]
+    en: Three thumbnails for the full video, the person picks one
+  - ru: Пакет загрузки — названия на выбор, описания, главы, теги; тексты от первого лица или
+      обезличенно [владелец 26.11, 10.12]
+    en: An upload package — titles to choose from, descriptions, chapters, tags; first person or
+      impersonal texts
+  - ru: Всё на YouTube приватными черновиками; публикация и расписание — только по слову человека
+      [владелец 23.11, 24.11, 10.12]
+    en: Everything on YouTube as private drafts; publishing and scheduling only on the person's word
+material:
+  - id: recording
+    ru: Запись стрима или Zoom с ведущим в камере, возможен показ экрана; основа — `*_cut.mp4`,
+      сверенный с исходником
+    en: A stream or Zoom recording with the host on camera, screen share possible; the base is
+      `*_cut.mp4`, compared with the source
+    if_missing:
+      ru: Кейс не подходит — сказать сразу.
+      en: The case does not fit — say so at once.
+  - id: transcript
+    ru: Расшифровка с временами слов и субтитры
+    en: A transcript with word times and subtitles
+    if_missing:
+      ru: Распознавание — цена, «да» человека, `vp transcribe run`.
+      en: Recognition — the price, the person's yes, `vp transcribe run`.
+  - id: speech
+    ru: Субтитры содержат речь, а не повтор одной фразы
+    en: The subtitles hold speech, not one phrase repeated
+    if_missing:
+      ru: То же распознавание; сколько минут потеряно — сказать человеку.
+      en: The same recognition; tell the person how many minutes were lost.
+  - id: youtube
+    ru: Подключённый YouTube
+    en: A connected YouTube channel
+    if_missing:
+      ru: Протокол подключения (навык connect).
+      en: The connection protocol (the connect skill).
+  - id: channel-profile
+    ru: Профиль канала — имя ведущего, название канала, плейлист «Горячее», текст призыва
+    en: The channel profile — host name, channel name, the «Горячее» playlist, the call-to-action text
+    if_missing:
+      ru: Один вопрос на канал, дальше не спрашивается.
+      en: One question per channel, never asked again.
+  - id: tools
+    ru: ffmpeg и Google Chrome (рисует графику и обложки)
+    en: ffmpeg and Google Chrome (draws graphics and thumbnails)
+    if_missing:
+      ru: Сначала проверить, что стоит, потом предложить установку.
+      en: First check what is installed, then offer to install.
+modes: [manual]
+steps:
+  - id: intake
+    n: 1
+    title: {ru: Приём, en: Intake}
+    who: engine
+    do:
+      - vp pick folder --json
+      - vp job-folder <folder> --project --chosen --json
+    rules:
+      - ru: Основа — файл `*_cut.mp4`, длина сверена с исходником `videoNNNN.mp4`.
+      - ru: Материал не подходит под раздел «Материал» — сказать сразу, кейс не начинать.
+    out: []
+    check: null
+    gate: always
+  - id: transcript
+    n: 2
+    title: {ru: Проверка расшифровки, en: Transcript check}
+    who: engine
+    do:
+      - vp transcribe estimate <job> --json
+      - vp transcribe run <job> --quote <quote_id> --json
+    rules:
+      - ru: Субтитры читать не только с начала файла — по всей длине.
+      - ru: Распознавание — только когда субтитров нет или в них не речь; цену назвать до «да» человека.
+    out: []
+    check: null
+    gate: always
+  - id: request
+    n: 3
+    title: {ru: Заявка, en: Request}
+    who: tool
+    do:
+      - vp case tool <job> params
+    rules:
+      - ru: Рилс до 180 с, полное видео целиком, загрузка на YouTube.
+      - ru: Параметры — из профиля канала; спросить только, что особенного в этой записи.
+    out: [request.yaml]
+    check: null
+    gate: approve
+  - id: proofread
+    n: 4
+    title: {ru: Вычитка и тайминг, en: Proofreading and timing}
+    who: engine
+    do:
+      - vp run <job>
+    rules:
+      - ru: Файлы движка руками не править; не проходит — остановка и доклад.
+    out: [subtitles.srt]
+    check: null
+    gate: none
+  - id: select
+    n: 5
+    title: {ru: Отбор, en: Selection}
+    who: elsa
+    do:
+      - vp run <job>
+    rules:
+      - ru: Потолка числа рилсов нет; каждый уникален; слабое и банальное не берём; рилс цепляет и
+          зовёт к большему, законченная мысль не обязательна [владелец 26.11].
+      - ru: Границы фрагментов Эльза определяет сама.
+    out: [fragments.proposed.yaml]
+    check: null
+    gate: none
+  - id: review
+    n: 6
+    title: {ru: Просмотр, en: Review}
+    who: person
+    do:
+      - vp review show <job> --json
+      - vp review close <job>
+    rules:
+      - ru: За человеком только «берём / не берём»; вердикт — только после его ответа.
+      - ru: После просмотра `vp run` не вызывать — дальше шаги кейса.
+    out: [fragments.yaml]
+    check: null
+    gate: approve
+  - id: ends
+    n: 7
+    title: {ru: Точные концы, en: Exact ends}
+    who: tool
+    do:
+      - vp case tool <job> ends
+    rules:
+      - ru: Последнее слово звучит целиком, начало следующей фразы не попадает [владелец 24.11, 10.12].
+    out: [case/ends.json]
+    check: null
+    gate: none
+  - id: privacy
+    n: 8
+    title: {ru: Личное на экране, en: Private data on screen}
+    who: tool
+    do:
+      - vp case tool <job> privacy
+    rules:
+      - ru: Инструмент находит и показывает; решение по каждому куску — человека (оставить / окно
+          демонстрации / размыть); без его слова ничего не маскируется [владелец 10.12].
+      - ru: Решения человека записать в `case/privacy-decisions.json`.
+    out: [case/privacy.json, case/privacy-decisions.json]
+    check: null
+    gate: always
+  - id: graphics
+    n: 9
+    title: {ru: Раскадровка графики, en: Graphics storyboard}
+    who: elsa
+    do: []
+    rules:
+      - ru: Примерно один элемент на 7–10 с, только то, что сказано, лицо не закрыто, внизу одна
+          карточка за раз; у каждого рилса главная мысль для финальной карточки [владелец 10.12].
+      - ru: Каждая привязка графики — к словам, которые реально звучат; иначе остановка.
+    out: [case/graphics.json]
+    check: null
+    gate: none
+  - id: sample
+    n: 10
+    title: {ru: Образец, en: Sample reel}
+    who: tool
+    do:
+      - vp case tool <job> reels --sample
+    rules:
+      - ru: Сначала один рилс, потом остальные.
+      - ru: Стиль «Живой стрим» v1 без отступлений [владелец 10.12].
+    out: [case/reels]
+    check: verify-reels
+    gate: approve
+  - id: reels
+    n: 11
+    title: {ru: Сборка рилсов, en: Reels build}
+    who: tool
+    do:
+      - vp case tool <job> reels
+    rules:
+      - ru: Стиль «Живой стрим» v1 без отступлений [владелец 10.12].
+    out: [case/reels]
+    check: null
+    gate: none
+  - id: verify-reels
+    n: 12
+    title: {ru: Проверка рилсов, en: Reels check}
+    who: tool
+    do: []
+    rules:
+      - ru: Допуски — звук и картинка с записью не дальше 0,08 с, титры со звуком не дальше 0,15 с,
+          без дыр в звуке, последнее слово целиком; непрошедшие пересобираются.
+      - ru: Проверку запускает `vp case done <job> verify-reels`.
+    out: []
+    check: verify-reels
+    gate: none
+  - id: full-plan
+    n: 13
+    title: {ru: План полного видео, en: Full video plan}
+    who: elsa
+    do: []
+    rules:
+      - ru: Крючок 10 с с читаемым кликбейтным титром, около 30 с нарезки лучших моментов, затем тело
+          без паразитов, ожиданий и пустых кусков, в конце отбивка [владелец 24.11, 10.12].
+      - ru: Главы по смыслу (в двухчасовой записи 20–25), у каждой подводка [владелец 10.12].
+      - ru: Наверху плана — «было → станет» по длине; что вырезано и почему.
+      - ru: План — файл `case/full-plan.json` по схеме инструмента `full-plan-check` (tools/TOOLS.md).
+    out: [case/full-plan.json]
+    check: full-plan-check
+    gate: approve
+  - id: full
+    n: 14
+    title: {ru: Сборка полного видео, en: Full video build}
+    who: tool
+    do:
+      - vp case tool <job> full
+    rules:
+      - ru: Тело без перекодирования, рендерятся только вставки [владелец 26.11].
+      - ru: Титр главы сверху в начале каждой главы [владелец 10.12].
+      - ru: Субтитры — отдельной дорожкой YouTube, не вшиты; главы — в описании.
+      - ru: Сначала образец вступления — показать человеку.
+    out: [case/full]
+    check: verify-full
+    gate: approve
+  - id: texts
+    n: 15
+    title: {ru: Тексты, en: Texts}
+    who: elsa
+    do: []
+    rules:
+      - ru: Полное видео — около пяти названий на выбор, описание, главы, все теги (имя ведущего,
+          владелец канала, названные места) [владелец 26.11, 10.12].
+      - ru: У каждого рилса своё название и полноценное описание, без строки «Полное видео — ссылка».
+      - ru: Тексты от первого лица или обезличенно, никогда в третьем лице о владельце канала.
+      - ru: Тексты — файл `case/texts.json`; название выбирается формой, не больше четырёх на экран.
+    out: [case/texts.json]
+    check: null
+    gate: approve
+  - id: thumbs
+    n: 16
+    title: {ru: Обложки, en: Thumbnails}
+    who: tool
+    do:
+      - vp case tool <job> thumbs
+    rules:
+      - ru: Три варианта; выбирает человек до загрузки [владелец 10.12].
+    out: [case/thumbs]
+    check: null
+    gate: always
+  - id: upload
+    n: 17
+    title: {ru: Загрузка, en: Upload}
+    who: engine
+    do:
+      - vp case tool <job> upload-sheet
+      - vp upload-set <job> <job>/case/upload.json --send
+    rules:
+      - ru: Всё приватными черновиками со всеми полями, без вопроса; полное видео первым [владелец
+          23.11, 10.12].
+      - ru: Плейлист «Горячее», в начало; платного продвижения нет; отметка об ИИ — «нет»; подписчиков
+          не уведомлять [владелец 26.11, 10.12].
+    out: [case/upload.json]
+    check: null
+    gate: none
+  - id: handover
+    n: 18
+    title: {ru: Сдача, en: Handover}
+    who: elsa
+    do: []
+    rules:
+      - ru: Публикация и расписание — только по слову человека; предложение — полное видео первым,
+          рилсы по три в день, не одним днём [владелец 24.11].
+      - ru: Отдать список ручных шагов — «Связанное видео» у рилсов, тест названий и обложек в Студии.
+    out: []
+    check: null
+    gate: always
+  - id: capcut
+    n: 19
+    title: {ru: Проект CapCut, en: CapCut project}
+    who: engine
+    do:
+      - vp capcut export <job>
+    rules:
+      - ru: Только по просьбе человека — один проект, каждый рилс на своём таймлайне [владелец 26.11];
+          не просили — закрыть шаг без сборки.
+    out: []
+    check: null
+    gate: none
+changelog:
+  - version: "0.1"
+    date: "2026-12-10"
+    ru: Первая версия из четырёх прогонов (23.11 утро, 23.11 день, 14.09, 05.10); личное на экране —
+      решение человека; полное видео по образцу 14.09 с главами и титром главы сверху.

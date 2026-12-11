@@ -31,6 +31,12 @@
       projectsFailed: 'Could not read your projects.', projectFailed: 'Could not read this project.',
       projectsOffline: 'The panel lost its connection to the chat. What you see may be out of date.',
       telegramPaused: 'Telegram paused: accept the new terms',
+      loadingCases: 'Loading cases…', casesFailed: 'Could not read the cases.',
+      casesLater: 'Cases will appear after Elsa is updated.',
+      caseLater: 'The details of this case will appear after Elsa is updated.',
+      ch_beta: 'beta', ch_stable: 'stable', ifMissing: 'If you don’t have it: ', approve: 'you approve',
+      caseVersion: (version, channel) => `Version ${version}, ${channel}`, caseFor: 'For: ',
+      caseChange: (version, date) => `What is new in ${version}${date ? ` (${date})` : ''}: `,
       recording: 'Recording', text: 'Text', s_work: 'in work', s_waiting: 'waiting for you', s_failed: 'stopped by an error',
       s_done: 'done', s_missing: 'folder not found', s_unknown: 'no steps recorded', untitledProject: 'Untitled project',
       projectsCount: n => `Projects: ${n}`, projectsMore: n => `${n} more below ↓`,
@@ -105,6 +111,12 @@
       projectsFailed: 'Не удалось прочитать проекты.', projectFailed: 'Не удалось прочитать этот проект.',
       projectsOffline: 'Панель потеряла связь с чатом. Данные могли устареть.',
       telegramPaused: 'Telegram на паузе: примите новые условия',
+      loadingCases: 'Загружаем кейсы…', casesFailed: 'Не удалось прочитать кейсы.',
+      casesLater: 'Кейсы появятся после обновления Эльзы.',
+      caseLater: 'Подробности этого кейса появятся после обновления Эльзы.',
+      ch_beta: 'бета', ch_stable: 'стабильная', ifMissing: 'Если нет: ', approve: 'вы утверждаете',
+      caseVersion: (version, channel) => `Версия ${version}, ${channel}`, caseFor: 'Для чего: ',
+      caseChange: (version, date) => `Что нового в ${version}${date ? ` (${date})` : ''}: `,
       recording: 'Запись', text: 'Текст', s_work: 'в работе', s_waiting: 'ждёт вас', s_failed: 'остановлен ошибкой',
       s_done: 'готов', s_missing: 'папка не найдена', s_unknown: 'шаги не записаны', untitledProject: 'Проект без названия',
       projectsCount: n => `Проектов: ${n}`, projectsMore: n => `Ещё ${n} ниже ↓`,
@@ -271,6 +283,7 @@
     renderChatError();
     syncSideControls();
     renderProjects();
+    renderCases();
     renderNotify();
     renderCollection();
     renderSettings();
@@ -841,6 +854,203 @@
   byId('project-message').addEventListener('focus', event => event.target.select());
   document.addEventListener('visibilitychange', syncProjectsWatch);
 
+  // ---- Cases: the shipped cases on rails, read only. One button sends a fixed text to the chat.
+  // Contract: docs/knowledge/cases/CONTRACT.md, section "Panel". Every text goes in through textContent.
+  const caseId = value => /^[a-z0-9-]{1,64}$/.test(str(value)) ? value : '';
+  const caseChannel = value => value === 'stable' ? 'stable' : 'beta';
+  let cases = null;               // the last good {rails, others, selected, detail}
+  let casesState = 'loading';     // loading | ready | error
+  let casesOffline = false;
+  let casesWatching = false;
+  let caseWanted = '';            // chosen here, not confirmed by an answer yet
+  let casesTimer = 0;
+  let caseSaid = null;            // {id, key}
+  let caseSaidTimer = 0;
+
+  function watchCases() {
+    casesWatching = true;
+    clearTimeout(casesTimer);
+    const id = caseWanted || cases?.selected;
+    if (!post({op: 'cases', action: 'watch', ...(id ? {id} : {})})) {
+      casesState = 'error';
+    } else {
+      if (casesState === 'error') casesState = cases ? 'ready' : 'loading';
+      casesTimer = setTimeout(() => {
+        if (cases && !caseWanted) return;
+        caseWanted = '';
+        casesState = 'error';
+        renderCases();
+      }, PROJECT_WAIT_MS);
+    }
+    renderCases();
+  }
+
+  // Like Projects: nothing is read while the tab is closed or the window cannot be seen.
+  function syncCasesWatch() {
+    const open = !byId('cases').hidden && document.visibilityState !== 'hidden';
+    if (open && !casesWatching) watchCases();
+    else if (!open && casesWatching) {
+      casesWatching = false;
+      clearTimeout(casesTimer);
+      post({op: 'cases', action: 'stop'});
+    }
+  }
+
+  function setCaseSaid(id, key) {
+    clearTimeout(caseSaidTimer);
+    caseSaid = {id, key};
+    if (key === 'sending') caseSaidTimer = setTimeout(() => setCaseSaid(id, 'unsure'), 12_000);
+    renderCases();
+  }
+
+  const badgeOf = one => `${t('ch_' + caseChannel(one.channel))} ${str(one.version)}`;
+
+  function caseItem(text, quiet = '', className = '') {
+    const item = document.createElement('li');
+    const body = document.createElement('span');
+    body.textContent = text;
+    item.append(body);
+    if (quiet) {
+      const note = document.createElement('span');
+      note.className = className || 'case-quiet';
+      note.textContent = quiet;
+      item.append(note);
+    }
+    return item;
+  }
+
+  function renderCaseRows(rails, selected) {
+    const rowList = byId('cases-list');
+    const key = JSON.stringify([language, rails, selected]);
+    if (rowList.dataset.key === key) return;
+    const focused = caseId(document.activeElement?.dataset?.case);
+    rowList.replaceChildren(...rails.map(one => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'project-row case-row';
+      button.dataset.case = one.id;
+      button.setAttribute('aria-pressed', String(one.id === selected));
+      const title = document.createElement('span');
+      title.className = 'case-row-title';
+      title.textContent = inWords(one.title);
+      const badge = document.createElement('span');
+      badge.className = 'case-badge';
+      badge.dataset.channel = caseChannel(one.channel);
+      badge.textContent = badgeOf(one);
+      title.append(' ', badge);
+      button.append(title);
+      const material = inWords(one.for);
+      if (material) {
+        const note = document.createElement('span');
+        note.textContent = material;
+        button.append(note);
+      }
+      button.addEventListener('click', () => {
+        if (one.id === (caseWanted || cases?.selected)) return;
+        caseWanted = one.id;
+        watchCases();
+      });
+      item.append(button);
+      return item;
+    }));
+    rowList.dataset.key = key;
+    if (focused) rowList.querySelector(`[data-case="${focused}"]`)?.focus({preventScroll: true});
+  }
+
+  function renderCaseDetail(detail, selected) {
+    byId('case').hidden = !selected;
+    if (!selected) return;
+    const rail = cases?.rails?.find(one => one.id === selected);
+    showText(byId('case-title'), inWords((detail ?? rail)?.title));
+    showText(byId('case-meta'), rail ? t('caseVersion')(str(rail.version), t('ch_' + caseChannel(rail.channel))) : '');
+    showText(byId('case-later'), detail ? '' : t('caseLater'));
+    const summary = detail ? inWords(detail.summary) : '';
+    showText(byId('case-summary'), summary);
+    const listOf = value => Array.isArray(value) ? value.filter(one => one && typeof one === 'object') : [];
+    const result = detail ? listOf(detail.result).map(inWords).filter(Boolean) : [];
+    const material = detail ? listOf(detail.material).filter(one => inWords(one.text)) : [];
+    const steps = detail ? listOf(detail.steps).filter(one => inWords(one.title)) : [];
+    byId('case-result-part').hidden = !result.length;
+    byId('case-result').replaceChildren(...result.map(text => caseItem(text)));
+    byId('case-material-part').hidden = !material.length;
+    byId('case-material').replaceChildren(...material.map(one => {
+      const missing = inWords(one.ifMissing);
+      return caseItem(inWords(one.text), missing ? t('ifMissing') + missing : '');
+    }));
+    byId('case-steps-part').hidden = !steps.length;
+    byId('case-steps').replaceChildren(...steps.map(one => {
+      const item = caseItem(inWords(one.title), one.approve === true ? t('approve') : '', 'case-gate');
+      if (one.approve === true) item.dataset.gate = 'approve';
+      return item;
+    }));
+    const change = detail?.changelog && typeof detail.changelog === 'object' ? detail.changelog : null;
+    showText(byId('case-changelog'), change && str(change.text) ?
+      t('caseChange')(str(change.version), str(change.date)) + str(change.text) : '');
+
+    const state = caseSaid?.id === selected ? caseSaid.key : '';
+    byId('case-actions').hidden = !detail || !str(detail.message);
+    byId('case-start').disabled = casesOffline || caseSaid?.key === 'sending';
+    showText(byId('case-said'), state ? t(state) : '');
+    const message = byId('case-message');
+    message.hidden = state !== 'notSent' && state !== 'unsure';
+    const text = detail ? str(detail.message) : '';
+    if (message.value !== text) message.value = text;
+  }
+
+  function renderCases() {
+    const rails = cases?.rails ?? [];
+    const others = cases?.others ?? [];
+    const failed = casesState === 'error';
+    const loading = casesState === 'loading' || Boolean(caseWanted);
+    const status = failed ? 'casesFailed' : casesOffline ? 'projectsOffline' : loading ? 'loadingCases' :
+      !rails.length ? 'casesLater' : '';
+    showText(byId('cases-status'), status ? t(status) : '');
+    byId('cases-retry').hidden = !['casesFailed', 'projectsOffline'].includes(status);
+    byId('cases-body').hidden = !rails.length;
+    renderCaseRows(rails, caseWanted || cases?.selected || '');
+    renderCaseDetail(caseWanted ? null : cases?.detail ?? null, caseWanted ? '' : cases?.selected ?? '');
+    byId('cases-others').hidden = !others.length;
+    const otherKey = JSON.stringify([language, others]);
+    const otherList = byId('cases-other-list');
+    if (otherList.dataset.key !== otherKey) {
+      otherList.replaceChildren(...others.map(one => caseItem(inWords(one.title), inWords(one.result))));
+      otherList.dataset.key = otherKey;
+    }
+  }
+
+  function receiveCases(message) {
+    if (message.status === 'start') {
+      if (caseSaid && caseSaid.id === message.id) setCaseSaid(caseSaid.id, message.ok === true ? 'sent' : 'notSent');
+      return;
+    }
+    casesOffline = false;
+    if (message.status === 'ready' && Array.isArray(message.rails) && Array.isArray(message.others)) {
+      const rails = message.rails.filter(one => one && caseId(one.id) && one.title && typeof one.title === 'object');
+      const others = message.others.filter(one => one && caseId(one.id));
+      const selected = caseId(message.selected);
+      // An answer to an older choice: the one the person wants is still coming.
+      if (caseWanted && caseWanted !== selected && rails.some(one => one.id === caseWanted)) return;
+      const detail = message.detail && message.detail.id === selected ? message.detail : null;
+      cases = {rails, others, selected: rails.some(one => one.id === selected) ? selected : '', detail};
+      casesState = 'ready';
+    } else {
+      casesState = 'error';
+    }
+    caseWanted = '';
+    clearTimeout(casesTimer);
+    renderCases();
+  }
+
+  byId('cases-retry').addEventListener('click', watchCases);
+  byId('case-start').addEventListener('click', () => {
+    const id = cases?.detail?.id;
+    if (!id) return;
+    setCaseSaid(id, post({op: 'cases', action: 'start', id}) ? 'sending' : 'notSent');
+  });
+  byId('case-message').addEventListener('focus', event => event.target.select());
+  document.addEventListener('visibilitychange', syncCasesWatch);
+
   function chatOption(key, value, project = '') {
     const option = new Option(t(key) + project, value);
     option.dataset.chatLabel = key;
@@ -858,6 +1068,7 @@
     document.body.classList.toggle('side-open', tab.id === 'tab-side');
     if (focus) tab.focus();
     syncProjectsWatch();
+    syncCasesWatch();
     if (tab.id === 'tab-settings') {
       // The settings read goes first: the switches below keep their own order.
       askSettings();
@@ -1092,6 +1303,12 @@
         syncProjectsWatch();
         renderProjects();
       }
+      if (casesOffline) {
+        casesOffline = false;
+        casesWatching = false;
+        syncCasesWatch();
+        renderCases();
+      }
     } else if (message.op === 'disconnected') {
       setLook();
       settingsOffline = true;
@@ -1107,7 +1324,10 @@
       renderCollection();
       projectsOffline = true;
       renderProjects();
+      casesOffline = true;
+      renderCases();
     } else if (message.op === 'projects') receiveProjects(message);
+    else if (message.op === 'cases') receiveCases(message);
     else if (message.op === 'notify') receiveNotify(message);
     else if (message.op === 'collection') receiveCollection(message);
     else if (message.op === 'settings') receiveSettings(message);

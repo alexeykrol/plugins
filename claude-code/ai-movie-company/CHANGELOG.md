@@ -9,6 +9,20 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.14.0 alpha — build 88 — 2026-12-11 06:53 UTC
+
+- Cases on rails, first one in beta: «Рилсы из стрима» (Reels from a stream), version 0.1. From a
+  stream or Zoom recording with one host: reels in the approved «Живой стрим» style, the full video
+  (hook, a visible cut of the best moments, chapters with a lead-in and the chapter title on top,
+  the body not re-encoded), three covers, the whole upload package and private drafts on YouTube.
+  Manual mode: Elsa goes step by step with the case's own fixed tools, you accept or correct after
+  the steps you approve, and every correction is recorded for the case or for this recording only.
+- Private things on a shared screen are found and shown; what to keep, crop or blur is your choice.
+  Nothing is masked on Elsa's own decision.
+- New panel tab «Кейсы» (Cases): what each case gives, what it needs, its steps, and a button that
+  starts a project with it. In the chat, «Новый проект» → «Готовый кейс» does the same.
+- `vp case list|show|use|step|tool|done|note|passes`; a journal of passes and corrections.
+
 ## 0.13.21 alpha — build 87 — 2026-12-11 02:14 UTC
 
 - Conversations with Elsa have one home: the folder `~/Elsa`, created by the plugin. The Elsa icon

@@ -89,7 +89,7 @@
   messages poll|ack                          messages from the authors: vp.messages:main
   pick folder|file [--json]                 open the macOS folder or file chooser: vp.pick:main
   kpack status|sync|rollback|show            signed knowledge packs
-  case list|show [--json]                    browse effective cases
+  case list|show|use|step|tool|done|note|passes   cases; a job on rails
   busy [--json]                              is a render/upload/generation running: vp.busy:main
   app restart-claude|quit capcut|status      quit/restart Claude and CapCut for the person (never
                                              Cmd+Q by hand): vp.app:main
@@ -175,7 +175,7 @@ SUBCOMMAND_MAINS = {
     "long-plan": "vp.steps.local_build:long_plan_main",
     "long-render": "vp.steps.local_build:long_render_main",
     "kpack": "vp.kpack.cli:main",
-    "case": "vp.kpack.cli:case_main",
+    "case": "vp.cases.cli:main",
     "busy": "vp.busy:main",
     "app": "vp.app:main",
     "update": "vp.update:main",
