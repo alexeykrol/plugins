@@ -9,6 +9,17 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.21 alpha — build 87 — 2026-12-11 02:14 UTC
+
+- Conversations with Elsa have one home: the folder `~/Elsa`, created by the plugin. The Elsa icon
+  in the Dock (added once at install; removing it is respected) opens a new Claude Code conversation
+  right in that folder with «Эльза» typed in — no «choose an environment» list. Notifications open
+  the same way.
+- Started in a code folder, Elsa no longer explains settings: she offers one button that opens a new
+  conversation in her folder.
+- Video descriptions are written in the first person or impersonally, never in the third person
+  about the channel owner.
+
 ## 0.13.20 alpha — build 86 — 2026-12-11 01:59 UTC
 
 - Videos that Elsa builds with her own scripts now go to YouTube the same way as the pipeline's:

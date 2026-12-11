@@ -253,6 +253,8 @@ case "$ACTION-$draft_lang" in
   install-en) DRAFT="Elsa, hi! The plugin is installed. Let's start. (👉 Press Enter to send)" ;;
 esac
 if [ -n "$DRAFT" ]; then
+  "$VP" app shortcut --json >"$TMP/shortcut.log" 2>&1 || true
+  log_file "$TMP/shortcut.log" "shortcut:"
   echo "RESTART: \"$VP\" app restart-claude --reason $ACTION --open-session \"$DRAFT\""
 fi
 say "STATUS: OK"

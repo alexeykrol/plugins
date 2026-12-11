@@ -183,8 +183,8 @@ def _run(argv: list[str], timeout: int) -> int:
                           stderr=subprocess.DEVNULL, timeout=timeout).returncode
 
 
-def _verified(app: Path, requirement: str) -> bool:
-    return not app.is_symlink() and app.is_dir() and _run([
+def _verified(app: Path, requirement: str, run=None) -> bool:
+    return not app.is_symlink() and app.is_dir() and (run or _run)([
         "/usr/bin/codesign", "--verify", "--deep", "--strict", "-R", "=" + requirement, str(app),
     ], 15) == 0
 
@@ -199,8 +199,9 @@ def _bundle_version(app: Path) -> str:
     raise NotifyError("The Elsa app's identity or version could not be verified.")
 
 
-def _has_push(app: Path) -> bool:
-    return not (app / PROFILE).is_symlink() and (app / PROFILE).is_file() and _verified(app, PUSH_REQUIREMENT)
+def _has_push(app: Path, run=None) -> bool:
+    return (not (app / PROFILE).is_symlink() and (app / PROFILE).is_file()
+            and _verified(app, PUSH_REQUIREMENT, run))
 
 
 def _atomic_install(candidate: Path, target: Path, *, replacing: bool) -> None:
@@ -216,44 +217,55 @@ def _atomic_install(candidate: Path, target: Path, *, replacing: bool) -> None:
 
 
 def _install_app(target: Path) -> str:
+    return install_app_bundle(target)[0]
+
+
+def install_app_bundle(target: Path, *, run=None) -> tuple[str, bool]:
     """Use the newest signed Elsa without touching an unknown or newer bundle."""
+    run = run or _run
     root = buildinfo.plugin_root()
     running = buildinfo.read(root).version
     current = None
     if os.path.lexists(target):
-        if not _verified(target, OWNER_REQUIREMENT):
+        if not _verified(target, OWNER_REQUIREMENT, run):
             raise NotifyError("The existing Elsa.app is not signed by Elsa's team and was not replaced.")
         current = _bundle_version(target)
     if _strict_version(running) is None:
         raise NotifyError("The plugin's version could not be verified.")
     if current is not None and _strict_version(current) >= _strict_version(running):
-        if not _has_push(target):
+        if not _has_push(target, run):
             raise NotifyError("The existing Elsa.app does not support notifications and was not replaced.")
-        return current
+        return current, False
     if root is None:
         raise NotifyError("The signed Elsa app is missing from this plugin.")
     source = root / "panel/Elsa.app"
-    if not _has_push(source) or _bundle_version(source) != running:
+    if not _has_push(source, run) or _bundle_version(source) != running:
         raise NotifyError("This plugin does not contain a verified Elsa app for notifications.")
     with tempfile.TemporaryDirectory(prefix=".elsa-notify-", dir=target.parent) as work:
         candidate = Path(work) / target.name
         # ditto keeps the signature, notarization ticket and macOS metadata intact.
-        if _run(["/usr/bin/ditto", str(source), str(candidate)], 30) != 0:
+        if run(["/usr/bin/ditto", str(source), str(candidate)], 30) != 0:
             raise NotifyError("The Elsa app could not be copied.")
-        if not _has_push(candidate) or _bundle_version(candidate) != running:
+        if not _has_push(candidate, run) or _bundle_version(candidate) != running:
             raise NotifyError("The copied Elsa app could not be verified.")
         _atomic_install(candidate, target, replacing=current is not None)
-    return running
+    return running, True
 
 
-def _register_app(home: Path, *, quiet: bool) -> tuple[str, str]:
+@contextmanager
+def app_install_target():
+    """Serialize notifications and shortcut installs of the same user app."""
     apps = Path.home() / "Applications"
     apps.mkdir(exist_ok=True)
     if apps.is_symlink():
         raise NotifyError("The Applications folder is a symlink and was not changed.")
-    app = apps / "Elsa.app"
     # An older session or a different VP_HOME must use the same lock for the same app.
     with _lock(apps / ".elsa-notify-install.lock"):
+        yield apps / "Elsa.app"
+
+
+def _register_app(home: Path, *, quiet: bool) -> tuple[str, str]:
+    with app_install_target() as app:
         version = _install_app(app)
         with tempfile.TemporaryDirectory(prefix=".notify-register-", dir=home) as work:
             out = Path(work).resolve()

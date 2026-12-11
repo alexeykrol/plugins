@@ -29,6 +29,8 @@ restart was on purpose (the mod shows its "you are back" splash and clears it).
 
 CLI:
   vp app restart-claude [--reason R] [--project P] [--delay S] [--dry-run] [--json]
+  vp app shortcut [--json]                       install the app and pin it to the Dock once
+  vp app open-elsa                                open a new Elsa draft in Claude
   vp app quit capcut [--timeout S] [--json]       QUIT | NOT_RUNNING | TIMEOUT
   vp app status [--json]
   vp app clear-restart                            remove the restart-pending marker
@@ -36,11 +38,12 @@ CLI:
 from __future__ import annotations
 
 import argparse
-from urllib.parse import quote
 import json
 import os
 import plistlib
+import re
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -48,6 +51,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote, unquote, urlsplit
+
+from .core.paths import DEFAULT_PROJECT
 
 MARKER_NAME = "restart-pending.json"
 EXIT_BUSY = 2
@@ -238,7 +244,7 @@ def _now() -> str:
 
 # ---- restart-claude -------------------------------------------------------------------------
 
-SESSION_FALLBACK = "Open a new Code tab in Claude and greet Elsa or ask her to resume your project."
+SESSION_FALLBACK = "Open Elsa from the Dock to start a new Code conversation."
 
 def _busy_state() -> dict[str, Any]:
     from .busy import state
@@ -251,10 +257,118 @@ def helper_argv(delay: float, timeout: float, open_session: str | None = None) -
     return argv + (["--open-session", open_session] if open_session else [])
 
 
-def session_link(text: str) -> str:
-    """claude://code/new?q=<text>: Claude Desktop opens a new Code session with the text typed in;
-    nothing is sent until the person presses Enter."""
-    return "claude://code/new?q=" + quote(text, safe="")
+def elsa_home() -> Path | None:
+    """Create the default workspace without following a symlink in its place."""
+    try:
+        path = Path(DEFAULT_PROJECT).expanduser()
+        try:
+            path.mkdir(parents=True)
+        except FileExistsError:
+            pass
+        return path if stat.S_ISDIR(path.lstat().st_mode) else None
+    except (OSError, RuntimeError):
+        return None
+
+
+def session_link(text: str, folder: str | Path | None = None) -> str:
+    """Open a new Code draft; Claude does not send it until the person presses Enter."""
+    if folder is None:
+        path = elsa_home()
+    else:
+        path = Path(folder).expanduser().absolute()
+        if path.is_symlink():
+            path = None
+    query = "q=" + quote(text, safe="")
+    if path is not None:
+        query = "folder=" + quote(str(path), safe="") + "&" + query
+    return "claude://code/new?" + query
+
+
+def open_elsa(sysm: System) -> int:
+    from .notify import _language
+
+    lang = _language()
+    try:
+        result = sysm.run(["defaults", "read", "-g", "AppleLanguages"],
+                          capture_output=True, text=True, timeout=5)
+        if result.returncode == 0:
+            first = re.search(r'\(\s*"?([\w-]+)', result.stdout or "")
+            if first:
+                lang = "ru" if first[1].startswith("ru") else "en"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        link = session_link("Эльза" if lang == "ru" else "Elsa")
+        return sysm.run(["open", link], capture_output=True, text=True, timeout=30).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 1
+
+
+def _dock_contains(output: str, target: Path) -> bool:
+    # defaults describes the persistent-apps array as an OpenStep property list.
+    for match in re.finditer(r'\b_CFURLString"?\s*=\s*(?:"([^"]*)"|([^;\s]+))', output):
+        value = match[1] if match[1] is not None else match[2]
+        if value.startswith("file:"):
+            url = urlsplit(value)
+            if url.netloc not in ("", "localhost"):
+                continue
+            value = unquote(url.path)
+        if value.rstrip("/") == str(target):
+            return True
+    return False
+
+
+def shortcut(sysm: System) -> dict[str, Any]:
+    from .notify import NotifyError, app_install_target, install_app_bundle
+    from .update import _store
+
+    def run(argv: list[str], timeout: int) -> int:
+        return sysm.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout).returncode
+
+    elsa_home()
+    rec: dict[str, Any] = {"ok": False, "app_installed": False, "dock_added": False}
+    try:
+        with app_install_target() as target:
+            path = _home() / "shortcut.json"
+            try:
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(state, dict):
+                    raise ValueError("invalid shortcut state")
+            except FileNotFoundError:
+                state = {}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            version, installed = install_app_bundle(target, run=run)
+            rec.update(app_version=version, app_installed=installed)
+            updated = {"installed_at": _now() if installed else state.get("installed_at") or _now(),
+                       "dock_added_at": state.get("dock_added_at"), "app_version": version}
+            if updated != state:
+                _store(path, updated)
+            if not updated["dock_added_at"]:
+                key = ["com.apple.dock", "persistent-apps"]
+                current = sysm.run(["defaults", "read", *key], capture_output=True,
+                                   text=True, timeout=10)
+                if current.returncode != 0 and "does not exist" not in (current.stderr or ""):
+                    raise OSError("could not read Dock preferences")
+                present = _dock_contains(current.stdout or "", target)
+                if not present:
+                    tile = {"tile-type": "file-tile", "tile-data": {"file-data": {
+                        "_CFURLString": target.as_uri() + "/", "_CFURLStringType": 15,
+                    }}}
+                    xml = plistlib.dumps(tile).decode("utf-8")
+                    if run(["defaults", "write", *key, "-array-add", xml], 10) != 0:
+                        raise OSError("could not add the Dock shortcut")
+                    rec["dock_added"] = True
+                # Record an already-present icon too, so removing it is respected later.
+                updated["dock_added_at"] = _now()
+                _store(path, updated)
+                if not present and run(["killall", "Dock"], 10) != 0:
+                    raise OSError("could not reload the Dock")
+            rec["ok"] = True
+    except NotifyError as exc:
+        rec["error"] = str(exc)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rec["error"] = "Could not finish setting up the Elsa shortcut."
+    return rec
 
 
 def restart_plan(sysm: System, delay: float, timeout: float,
@@ -397,6 +511,9 @@ def main(argv: list[str], sysm: System | None = None) -> int:
     r.add_argument("--open-session", help="after the reopen, a new Code session with this text typed in")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--json", action="store_true")
+    sc = sub.add_parser("shortcut")
+    sc.add_argument("--json", action="store_true")
+    sub.add_parser("open-elsa")
     q = sub.add_parser("quit")
     q.add_argument("app", choices=["capcut"])
     q.add_argument("--timeout", type=float, default=30.0)
@@ -419,6 +536,12 @@ def main(argv: list[str], sysm: System | None = None) -> int:
                 line += f"\n{rec['hint']}"
         _emit(rec, a.json, line)
         return rc
+    if a.cmd == "shortcut":
+        rec = shortcut(sysm)
+        _emit(rec, a.json, "Elsa shortcut is ready." if rec["ok"] else rec["error"])
+        return 0 if rec["ok"] else 1
+    if a.cmd == "open-elsa":
+        return open_elsa(sysm)
     if a.cmd == "quit":
         rec = quit_app(APPS[a.app], sysm, a.timeout)
         _emit(rec, a.json, rec["result"])

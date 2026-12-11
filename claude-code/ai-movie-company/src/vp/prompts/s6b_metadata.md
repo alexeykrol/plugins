@@ -31,6 +31,11 @@ Write:
 
 Rules: base everything on what is actually said; do not invent facts, names or numbers;
 never use `<` or `>`; no timecodes, no URLs.
+Voice: the channel belongs to the speaker. Write titles and the description in the first person
+("я показываю…", "I show…") or impersonally ("В ролике показано…", "The video shows…") — never in
+the third person about the speaker or channel owner: no "<Name> shows…", "<Name>: …", "the speaker
+explains…", "the author says…". Example — wrong: "Алексей показывает, как подключить агента";
+right: "Показываю, как подключить агента" or "Как подключить агента: пошагово".
 
 Answer with ONLY a JSON object, no code fences, no comments:
 

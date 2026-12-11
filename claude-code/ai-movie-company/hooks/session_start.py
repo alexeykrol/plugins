@@ -140,9 +140,11 @@ def folder_notice(cwd: str) -> str:
     name = json.dumps(path.name or str(path), ensure_ascii=False)
     return (
         f"Tell the person in their language, in one line, that this conversation is opened in {name}, "
-        "a working folder with its own settings, not a video folder. Recommend opening a new "
-        "conversation in a separate folder for videos. Do not read, list or touch anything in "
-        "that folder because of this warning.")
+        "a working folder with its own settings, not a video folder. Offer one button using "
+        "AskUserQuestion: «Открыть разговор с Эльзой в папке Elsa» / "
+        "«Open a conversation with Elsa in the Elsa folder». Only on that answer, run "
+        "`vp app open-elsa` using the launcher below to open a draft. "
+        "Do not read, list or touch anything in that folder.")
 
 
 def main() -> int:
