@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import abc
 import os
+from pathlib import Path
 from typing import Any
 
 from ..core.errors import VPError
@@ -21,11 +22,14 @@ SNIPPET_FIELDS = ("title", "description", "tags", "categoryId", "defaultLanguage
 
 # YouTube Data API v3 unit costs of the raw calls (quota is per project per day).
 API_COSTS: dict[str, int] = {
-    "videos.insert": 1600, "videos.list": 1, "videos.update": 50, "captions.insert": 400,
+    "videos.insert": 0, "videos.list": 1, "videos.update": 50, "captions.insert": 400,
     "captions.list": 50, "captions.update": 450, "captions.download": 200, "captions.delete": 50,
     "thumbnails.set": 50, "playlists.list": 1, "playlists.insert": 50, "playlistItems.list": 1,
     "playlistItems.insert": 50, "channels.list": 1, "search.list": 100,
 }
+
+# videos.insert consumes one call in a dedicated daily bucket, not general units.
+UPLOAD_API_CALLS = {"videos.insert": 1}
 
 # Cost of each Publisher operation = sum of the raw calls it makes (upper estimate).
 QUOTA_COSTS: dict[str, int] = {
@@ -43,6 +47,7 @@ QUOTA_COSTS: dict[str, int] = {
     "get_captions": API_COSTS["captions.list"] + API_COSTS["captions.download"],
     "has_caption_track": API_COSTS["captions.list"],
     "set_thumbnail": API_COSTS["thumbnails.set"],
+    "set_synthetic_media": API_COSTS["videos.list"] + API_COSTS["videos.update"],
     "ensure_playlist": API_COSTS["playlists.list"] + API_COSTS["playlists.insert"],
     "add_to_playlist": API_COSTS["playlistItems.list"] + API_COSTS["playlistItems.insert"],
     "publish": API_COSTS["videos.list"] + API_COSTS["videos.update"],
@@ -57,7 +62,7 @@ def quota_cost(op: str) -> int:
 # What one new item costs from upload to publish (S8 upload + captions + thumbnail + playlist,
 # S10 description update, a few processing polls, PUB publish). The pipeline no longer
 # downloads captions to verify them (recorded sha + videos.list contentDetails.caption).
-PER_UPLOAD_OPS = ("start_upload", "set_captions.insert", "set_thumbnail", "add_to_playlist",
+PER_UPLOAD_OPS = ("set_captions.insert", "set_thumbnail", "add_to_playlist",
                   "update_snippet", "publish")
 PER_UPLOAD_POLLS = 10         # get_video calls per item (processing polls, acceptance, S10, S9 x2, PUB)
 PER_RUN_OPS = ("channel_id", "ensure_playlist")
@@ -69,6 +74,16 @@ def estimate_upload_units(new_uploads: int) -> int:
         return 0
     per_item = sum(quota_cost(op) for op in PER_UPLOAD_OPS) + PER_UPLOAD_POLLS * quota_cost("get_video")
     return new_uploads * per_item + sum(quota_cost(op) for op in PER_RUN_OPS)
+
+
+def thumbnail_mimetype(path: str | os.PathLike) -> str:
+    with Path(path).open("rb") as stream:
+        header = stream.read(8)
+    if header == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    raise PublisherError("data", "thumbnail must be PNG or JPEG")
 
 
 def youtube_video_url(video_id: str, t_ms: int | None = None) -> str:
@@ -138,7 +153,7 @@ class Publisher(abc.ABC):
 
     @abc.abstractmethod
     def start_upload(self, video_path: str | os.PathLike, snippet: dict[str, Any],
-                     privacy: str = "private") -> str:
+                     privacy: str = "private", *, contains_synthetic_media: bool | None = None) -> str:
         """Open a resumable upload session; returns session_uri. Nothing is uploaded yet."""
 
     @abc.abstractmethod
@@ -189,6 +204,10 @@ class Publisher(abc.ABC):
     @abc.abstractmethod
     def set_thumbnail(self, video_id: str, png_path: str | os.PathLike) -> None:
         """Set the custom thumbnail."""
+
+    def set_synthetic_media(self, video_id: str, value: bool) -> None:
+        """Update the disclosure on an unscheduled private draft."""
+        raise NotImplementedError
 
     @abc.abstractmethod
     def ensure_playlist(self, title: str) -> str:

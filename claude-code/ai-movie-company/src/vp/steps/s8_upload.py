@@ -86,13 +86,13 @@ def _check_channel(ctx: Ctx) -> str:
     return cache["id"]
 
 
-def _mark_uncertain(ctx: Ctx, item: str, entry: dict[str, Any], why: str) -> None:
+def _mark_uncertain(ctx: Ctx, item: str, entry: dict[str, Any], why: str, *, save=None, notify=True) -> None:
     entry["state"] = "uncertain"
     entry["uncertain_reason"] = why
     first = not entry.get("uncertain_notified")
     entry["uncertain_notified"] = True
-    save_entry(ctx.job, item, entry, state_note=why)
-    if first:
+    (save or _job_save(ctx))(item, entry, state_note=why)
+    if first and notify:
         try:
             ctx.notifier.send(f"vp: {ctx.job.job_id} {item}: upload outcome uncertain ({why}). "
                               f"New uploads of this item are blocked. Check the channel, then run "
@@ -101,24 +101,43 @@ def _mark_uncertain(ctx: Ctx, item: str, entry: dict[str, Any], why: str) -> Non
             ctx.log.event("notify_failed", step="S8", item=item, error=type(e).__name__)
 
 
+def _job_save(ctx: Ctx):
+    return lambda item, entry, **kw: save_entry(ctx.job, item, entry, **kw)
+
+
+def verify_upload_file(item: str, render: Path, render_sha: str, **options) -> None:
+    result = verify_mp4(render, audio_policy="required", **options)
+    if result.status == "blocked":
+        raise VPError("data", f"{item}: {render.name}: upload requires ffmpeg and ffprobe for MP4 verification")
+    if result.status != "passed":
+        names = ", ".join(check.name for check in result.checks if check.status == "failed")
+        raise VPError("data", f"{item}: {render.name}: MP4 verification failed ({names})")
+    if sha256_file(render) != render_sha:
+        raise VPError("data", f"{item}: {render.name}: file changed during upload preparation")
+
+
 def _drive_upload(ctx: Ctx, item: str, entry: dict[str, Any], render: Path,
-                  snippet: dict[str, Any]) -> dict[str, Any]:
-    """Run the state machine until `uploaded` (or raise)."""
+                  snippet: dict[str, Any], *, verify=None, save=None, start_options=None,
+                  notify=True, start_guard=None) -> dict[str, Any]:
+    """Run the shared state machine until `uploaded` (or raise)."""
     pub = ctx.publisher
+    save = save or _job_save(ctx)
+
+    def s8_verify():
+        manifest = read_yaml(ctx.job.render_manifest(item))
+        verify_upload_file(item, render, entry["render_sha"],
+                           expected_duration_s=planned_render_duration_s(manifest),
+                           duration_tolerance_s=0.5)
 
     def verified_upload(upload, *args, **kwargs):
-        manifest = read_yaml(ctx.job.render_manifest(item))
-        result = verify_mp4(render, audio_policy="required",
-                            expected_duration_s=planned_render_duration_s(manifest),
-                            duration_tolerance_s=0.5)
-        if result.status == "blocked":
-            raise VPError("data", f"{item}: {render.name}: upload requires ffmpeg and ffprobe for MP4 verification")
-        if result.status != "passed":
-            names = ", ".join(check.name for check in result.checks if check.status == "failed")
-            raise VPError("data", f"{item}: {render.name}: MP4 verification failed ({names})")
-        if sha256_file(render) != entry["render_sha"]:
-            raise VPError("data", f"{item}: {render.name}: file changed during upload preparation")
+        (verify or s8_verify)()
         return upload(*args, **kwargs)
+
+    def start():
+        if start_guard:
+            start_guard()
+        return verified_upload(pub.start_upload, render, snippet, privacy=PRIVACY,
+                               **(start_options or {}))
 
     unknown_seen = 0
     for _ in range(12):
@@ -129,10 +148,10 @@ def _drive_upload(ctx: Ctx, item: str, entry: dict[str, Any], render: Path,
             raise VPError("data", f"{item}: upload outcome uncertain; new upload blocked — run "
                                   f"`resolve-upload` after checking the channel")
         if state == "intent":
-            uri = ctx.retry(lambda: verified_upload(pub.start_upload, render, snippet, privacy=PRIVACY))
+            uri = ctx.retry(start)
             entry["state"] = "uploading"
             entry["session_uri"] = uri
-            save_entry(ctx.job, item, entry)
+            save(item, entry)
             continue
         if state == "uploading":
             uri = entry.get("session_uri")
@@ -144,10 +163,10 @@ def _drive_upload(ctx: Ctx, item: str, entry: dict[str, Any], render: Path,
                 entry["state"] = "intent"
                 ctx.log.event("upload_session_discarded", step="S8", item=item,
                               reason="untrusted_session_uri")
-                save_entry(ctx.job, item, entry, state_note="untrusted session URL discarded")
+                save(item, entry, state_note="untrusted session URL discarded")
                 continue
             if s == "complete" and st.get("video_id"):
-                _set_uploaded(ctx, item, entry, str(st["video_id"]), "session complete")
+                _set_uploaded(ctx, item, entry, str(st["video_id"]), "session complete", save=save)
                 continue
             if s == "incomplete":
                 if unknown_seen >= 2:
@@ -160,26 +179,27 @@ def _drive_upload(ctx: Ctx, item: str, entry: dict[str, Any], render: Path,
                     ctx.log.event("upload_outcome_unknown", step="S8", item=item)
                     continue  # ask the session (state stays `uploading`)
                 if vid:
-                    _set_uploaded(ctx, item, entry, str(vid), "upload finished")
+                    _set_uploaded(ctx, item, entry, str(vid), "upload finished", save=save)
                 continue
             # invalid session: the server may still hold the video -> search by key
             vid = search_key(ctx, entry["vp_key"])
             if vid:
-                _set_uploaded(ctx, item, entry, vid, "found by vp key")
+                _set_uploaded(ctx, item, entry, vid, "found by vp key", save=save)
                 continue
-            _mark_uncertain(ctx, item, entry, "session invalid and vp key not found")
+            _mark_uncertain(ctx, item, entry, "session invalid and vp key not found",
+                            save=save, notify=notify)
             continue
         raise VPError("internal", f"{item}: bad upload state {state!r}")
     raise VPError("internal", f"{item}: upload state machine did not settle")
 
 
-def _set_uploaded(ctx: Ctx, item: str, entry: dict[str, Any], video_id: str, note: str) -> None:
+def _set_uploaded(ctx: Ctx, item: str, entry: dict[str, Any], video_id: str, note: str, *, save=None) -> None:
     entry["state"] = "uploaded"
     entry["video_id"] = video_id
     entry["url"] = platform_video_url(ctx.publisher, video_id)
     entry["privacy"] = PRIVACY
     entry["uploaded_at"] = now_iso()
-    save_entry(ctx.job, item, entry, state_note=note)
+    (save or _job_save(ctx))(item, entry, state_note=note)
 
 
 def _needs_new_upload(entry: dict[str, Any] | None, render_sha: str) -> bool:
@@ -197,7 +217,8 @@ def quota_precheck(ctx: Ctx) -> dict[str, int] | None:
     Real YouTube only."""
     cache = ctx._shared.setdefault("s8_quota", {})
     if "split" in cache:
-        info = _quota.check_one(cache["split"], cache["daily"], ctx.costs)
+        info = _quota.check_one(cache["split"], cache["daily"], ctx.costs,
+                                upload_daily=cache["upload_daily"])
         ctx.log.event("quota_precheck", **info)
         return info
     if "info" in cache:
@@ -209,24 +230,24 @@ def quota_precheck(ctx: Ctx) -> dict[str, int] | None:
     uploads = load_uploads(job)["items"]
     new = sum(1 for it in job.items() or []
               if _needs_new_upload(uploads.get(it), sha256_file(job.render_mp4(it))))
-    daily = int((ctx.config.get("budget") or {}).get("youtube_quota_per_day", 10000))
-    if estimate_upload_units(new) > daily:
-        cache["split"], cache["daily"] = new, daily
+    daily, upload_daily = _quota.limits(ctx.config)
+    if estimate_upload_units(new) > daily or new > upload_daily:
+        cache.update(split=new, daily=daily, upload_daily=upload_daily)
         return quota_precheck(ctx)
-    info = _quota.check(new, daily, ctx.costs)
+    info = _quota.check(new, daily, ctx.costs, upload_daily=upload_daily)
     ctx.log.event("quota_precheck", **info)
     cache["info"] = info
     return info
 
 
 def _set_captions(ctx: Ctx, item: str, entry: dict[str, Any], vid: str, srt: Path,
-                  language: str) -> str:
+                  language: str, *, save=None) -> str:
     """Upload captions with the fewest units: a known track -> update (450); a first upload ->
     insert without listing (400; a `pending` mark written first, so after a crash the next try
     lists the tracks and never creates a duplicate)."""
     pub = ctx.publisher
     cap = entry.get("captions") or {}
-    if cap.get("id"):
+    if cap.get("id") and (save is None or cap.get("language") == language):
         try:
             return ctx.retry(lambda: pub.set_captions(vid, srt, language=language,
                                                       track_id=cap["id"]))
@@ -235,10 +256,10 @@ def _set_captions(ctx: Ctx, item: str, entry: dict[str, Any], vid: str, srt: Pat
                 raise
             ctx.log.event("caption_track_gone", step="S8", item=item)
             return ctx.retry(lambda: pub.set_captions(vid, srt, language=language))
-    if cap.get("pending"):
+    if cap.get("pending") and (save is None or cap.get("language") == language):
         return ctx.retry(lambda: pub.set_captions(vid, srt, language=language))
     entry["captions"] = {"pending": True, "language": language}
-    save_entry(ctx.job, item, entry)
+    (save or _job_save(ctx))(item, entry)
     return ctx.retry(lambda: pub.set_captions(vid, srt, language=language, lookup=False))
 
 
@@ -257,7 +278,7 @@ def _wait_processed(ctx: Ctx, item: str, video_id: str) -> dict[str, Any]:
 
 
 def observe_publication(ctx: Ctx, item: str, entry: dict[str, Any],
-                        video: dict[str, Any]) -> bool:
+                        video: dict[str, Any], *, save=None) -> bool:
     """Freeze externally published/scheduled videos without inventing an approval."""
     if entry.get("published"):
         return True
@@ -274,7 +295,7 @@ def observe_publication(ctx: Ctx, item: str, entry: dict[str, Any],
                           "observed_at": now_iso(), "privacy": privacy, "note": note}
     if scheduled:
         entry["published"]["published_at"] = publish_at
-    save_entry(ctx.job, item, entry, state_note=note)
+    (save or _job_save(ctx))(item, entry, state_note=note)
     return True
 
 
@@ -453,22 +474,28 @@ def resolve_upload(ctx: Ctx, item: str, decision: str | None = None) -> int:
     if not entry:
         print(f"{item}: no upload entry")
         return 2
+    return resolve_entry(ctx, item, entry, decision, save=_job_save(ctx),
+                         reset=lambda: Status(ctx.job).reset("S8", item, by="resolve-upload"))
+
+
+def resolve_entry(ctx, item, entry, decision, *, save, reset=lambda: None) -> int:
+    """Resolve an ambiguous upload using the same rules for either journal."""
     state = entry.get("state")
     if state not in ("uncertain", "uploading"):
         print(f"{item}: state {state}, nothing to resolve")
         return 0
     vid = search_key(ctx, entry["vp_key"])
     if vid:
-        _set_uploaded(ctx, item, entry, vid, "resolved: found by vp key")
-        Status(ctx.job).reset("S8", item, by="resolve-upload")
+        _set_uploaded(ctx, item, entry, vid, "resolved: found by vp key", save=save)
+        reset()
         print(f"{item}: found on the channel -> uploaded")
         return 0
     if decision == "reupload":
         entry["state"] = "intent"
         entry.pop("session_uri", None)
         entry["resolved_by"] = "owner: reupload"
-        save_entry(ctx.job, item, entry, state_note="resolved by owner: not on channel, re-upload")
-        Status(ctx.job).reset("S8", item, by="resolve-upload")
+        save(item, entry, state_note="resolved by owner: not on channel, re-upload")
+        reset()
         print(f"{item}: not on the channel; owner allowed re-upload -> intent")
         return 0
     print(f"{item}: not found on the channel; still uncertain. If the owner confirms there is no "

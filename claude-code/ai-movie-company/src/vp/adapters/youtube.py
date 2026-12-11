@@ -42,7 +42,7 @@ from urllib.parse import urlsplit
 from ..core import progress
 from ..core.io import atomic_write, parse_iso
 from . import youtube_signin as signin
-from .publisher import (API_COSTS, Publisher, PublisherError, UploadOutcomeUnknown,
+from .publisher import (API_COSTS, UPLOAD_API_CALLS, thumbnail_mimetype, Publisher, PublisherError, UploadOutcomeUnknown,
                         SNIPPET_FIELDS)
 
 SCOPES = signin.SCOPES
@@ -247,8 +247,10 @@ class YouTubePublisher(Publisher):
 
     def _quota(self, api: str) -> None:
         units = API_COSTS.get(api, 0)
-        if self.costs is not None and units:
-            self.costs.add("youtube_quota", op=api, units=units, model="youtube")
+        upload_calls = UPLOAD_API_CALLS.get(api, 0)
+        if self.costs is not None and (units or upload_calls):
+            self.costs.add("youtube_quota", op=api, units=units, upload_calls=upload_calls,
+                           model="youtube")
 
     def _exec(self, api: str, make: Callable[[Any], Any]) -> Any:
         """Build a request with the service and execute it; errors classified; quota logged."""
@@ -304,7 +306,8 @@ class YouTubePublisher(Publisher):
         self._uploads_playlist = playlists.get("uploads")
         return {"id": self._channel, "title": sn.get("title"), "handle": sn.get("customUrl")}
 
-    def start_upload(self, video_path, snippet, privacy="private") -> str:
+    def start_upload(self, video_path, snippet, privacy="private", *,
+                     contains_synthetic_media=None) -> str:
         if privacy != "private":
             raise PublisherError("data", "uploads are private by contract")
         from googleapiclient.http import MediaFileUpload
@@ -317,6 +320,8 @@ class YouTubePublisher(Publisher):
         body = {"snippet": sn,
                 "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
                            "embeddable": True, "license": "youtube"}}
+        if contains_synthetic_media is not None:
+            body["status"]["containsSyntheticMedia"] = contains_synthetic_media
         media = MediaFileUpload(str(path), mimetype="video/mp4", resumable=True,
                                 chunksize=self.chunk_size)
         req = self.svc().videos().insert(part="snippet,status", body=body, media_body=media)
@@ -450,7 +455,8 @@ class YouTubePublisher(Publisher):
         snippet = {k: sn.get(k) for k in SNIPPET_FIELDS}
         snippet["tags"] = list(sn.get("tags") or [])
         snippet["description"] = sn.get("description") or ""
-        status = {k: st.get(k) for k in ("privacyStatus", "uploadStatus", "publishAt") if k in st}
+        status = {k: st.get(k) for k in ("privacyStatus", "uploadStatus", "publishAt",
+                                       "containsSyntheticMedia") if k in st}
         cap = (v.get("contentDetails") or {}).get("caption")
         has_caps = None if cap is None else str(cap).lower() == "true"
         return {"snippet": snippet, "status": status, "processing": proc, "has_captions": has_caps}
@@ -532,9 +538,22 @@ class YouTubePublisher(Publisher):
             raise PublisherError("data", "thumbnail file missing")
         if p.stat().st_size >= 2 * 1024 * 1024:
             raise PublisherError("data", "thumbnail must be < 2 MB")
-        media = MediaFileUpload(str(p), mimetype="image/png", resumable=False)
+        media = MediaFileUpload(str(p), mimetype=thumbnail_mimetype(p), resumable=False)
         self._exec("thumbnails.set", lambda s: s.thumbnails().set(videoId=str(video_id),
                                                                   media_body=media))
+
+    def set_synthetic_media(self, video_id, value: bool) -> None:
+        data = self._exec("videos.list", lambda s: s.videos().list(part="status", id=str(video_id)))
+        items = data.get("items") or []
+        cur = (items[0].get("status") or {}) if items else {}
+        if cur.get("privacyStatus") != "private" or cur.get("publishAt"):
+            raise PublisherError("data", "video is no longer an unscheduled private draft")
+        if cur.get("containsSyntheticMedia", False) == value:
+            return
+        proposed = {k: cur[k] for k in STATUS_WRITABLE if k in cur}
+        proposed["containsSyntheticMedia"] = value
+        self._exec("videos.update", lambda s: s.videos().update(
+            part="status", body={"id": str(video_id), "status": proposed}))
 
     def ensure_playlist(self, title) -> str:
         if title in self._playlists:

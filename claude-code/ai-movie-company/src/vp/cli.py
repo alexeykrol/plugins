@@ -9,7 +9,8 @@
   long-render <job> [--json]                  render and check the current long-video timeline
   unlock <job>                               remove a stale job.lock
   judge-pending <job>                        list judge tasks waiting for an output file (manual judge)
-  resolve-upload <job> <item>                S8 uncertain upload -> vp.steps.s8_upload:resolve_upload(ctx, item)
+  resolve-upload <job> <item> [--set]        resolve an uncertain upload (S8 or upload-set)
+  upload-set <job> <manifest.json> [--send] [--json]  plan or upload external private drafts
   approve-ingest <job>                       Telegram answers -> approval.yaml: vp.steps.s9_publish:approve_ingest(ctx)
   learn ...                                  S3c: vp.knowledge.learn:main(argv)
   knowledge ...                              vp.knowledge.store:main(argv)
@@ -213,7 +214,7 @@ DELEGATED_MAINS = SUBCOMMAND_MAINS | LOCAL_ONLY_MAINS
 # except the quick sub-commands listed in QUICK_SUBCOMMANDS
 BUSY_COMMANDS = {"run", "stage", "resolve-upload", "approve-ingest", "capcut", "resolve", "fcpxml",
                  "extras", "ffmpeg", "design", "check", "transcribe", "captions",
-                 "stock", "images", "shots", "montage", "takes", "voice", "music", "kling", "text"}
+                 "stock", "images", "shots", "montage", "takes", "voice", "music", "kling", "text", "upload-set"}
 QUICK_SUBCOMMANDS = {("extras", "status"), ("extras", "check"), ("extras", "decide"),
                      ("text", "new"), ("text", "status"), ("text", "approve"),
                      ("text", "estimate"), ("text", "timeline"), ("text", "timing"),
@@ -333,6 +334,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("resolve-upload")
     s.add_argument("job")
     s.add_argument("item")
+    s.add_argument("--set", action="store_true", dest="upload_set")
+    from .upload_set import add_arguments
+    add_arguments(sub.add_parser("upload-set"))
     for name in ("learn", "knowledge", "lesson", "review", "approve", "doctor", "youtube", "results",
                  "progress", "capcut", "resolve", "fcpxml", "asks", "design", "projects", "text", "ffmpeg",
                  "check", "journal", "feedback", "consent", "guard", "mode", "telemetry", "link", "base", "settings",
@@ -365,7 +369,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         os.environ["VP_HOME"] = str(Path(home).expanduser().resolve())
     read_status = (raw[:1] == ["status"] or raw[:2] == ["projects", "list"]) and os.environ.get("VP_STATUS_READ_ONLY") == "1"
     read_plan = raw[:1] == ["run"] and "--plan" in raw[:raw.index("--") if "--" in raw else len(raw)]
-    if read_status or read_plan or raw[:1] == ["job-folder"] or raw[:2] == ["ffmpeg", "status"]:
+    set_plan = raw[:1] == ["upload-set"] and "--send" not in raw
+    if read_status or read_plan or set_plan or raw[:1] == ["job-folder"] or raw[:2] == ["ffmpeg", "status"]:
         # Read commands bypass session marks, busy markers, telemetry, and background sync.
         take_failure()
         try:
@@ -430,6 +435,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _dispatch(raw: list[str]) -> int:
+    if raw[:1] == ["upload-set"]:
+        from .upload_set import main as upload_set_main
+        return upload_set_main(raw[1:])
     # learn / knowledge: everything after the subcommand goes to their own parser untouched
     # (argparse REMAINDER cannot start with an option such as `--force`)
     if raw and raw[0] in DELEGATED_MAINS:
@@ -552,6 +560,9 @@ def _dispatch(raw: list[str]) -> int:
                 print("no pending judge tasks")
             return 0
         if cmd == "resolve-upload":
+            if args.upload_set:
+                from .upload_set import resolve
+                return _with_ctx(Job(args.job), resolve, args.item)
             fn = _lookup("vp.steps.s8_upload:resolve_upload")
             return _with_ctx(Job(args.job), fn, args.item) if fn else _not_implemented(cmd)
         if cmd == "approve-ingest":

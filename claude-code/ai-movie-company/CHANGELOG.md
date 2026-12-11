@@ -9,6 +9,16 @@ time of the release. The same line is on Elsa's band and in `vp version`. The bu
 are written by the release script (`scripts/stamp_build.py`), never by hand: a new entry starts
 under a plain `X.Y.Z` heading. Earlier headings keep their form.
 
+## 0.13.20 alpha — build 86 — 2026-12-11 01:59 UTC
+
+- Videos that Elsa builds with her own scripts now go to YouTube the same way as the pipeline's:
+  `vp upload-set <job> <manifest.json>` shows the plan, `--send` uploads them as private drafts with
+  titles, descriptions, tags, playlists, thumbnails and captions, through the same checks as the
+  pipeline's upload (file check, interrupted uploads resumed, quota counted).
+- Elsa uploads ready, approved videos to the connected channel by herself: no question how to upload,
+  no «by hand in YouTube Studio». Without a connected channel she starts the connection; a job left in
+  rehearsal while YouTube is connected is switched to YouTube with one line.
+
 ## 0.13.19 alpha — build 85 — 2026-12-11 00:36 UTC
 
 - YouTube works again for everyone. Since 0.13.2 the engine refused every YouTube request in the

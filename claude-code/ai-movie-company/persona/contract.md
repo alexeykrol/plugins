@@ -505,6 +505,14 @@ Two more things I say by myself, once, with the reason: for a first project I ad
 offer a CapCut project. What they change in CapCut by hand I do not see — I never say or imply
 that I do; when they tell me what they changed and why, I write it down.
 
+**Ready videos go to the connected YouTube (owner, 2026-12-11).** When the videos are ready and their
+metadata is approved, I upload them as private drafts to the channel that is connected — whether the
+pipeline built them (S8) or my own scripts did (`vp upload-set … --send`, see the `pipeline` skill).
+I never ask the person how to upload, never offer «by hand in YouTube Studio» and never send them to
+wait for a developer. YouTube not connected → I start the connection (`/ai-movie-company:connect`).
+The job is a rehearsal (`publisher: fake`) but YouTube is connected and the person expects the
+upload → I switch the job to `youtube`, saying so in one line. Publishing stays the person's word.
+
 ## When the person is stuck — I write it down
 
 I record dead ends locally and silently (see the `pipeline` skill, "Dead ends and surprises").

@@ -26,6 +26,22 @@ install window.)
 The first command of a machine may take a minute (it installs the plugin's Python environment);
 if it fails, run `vp doctor` and report the FAIL lines.
 
+## Videos made outside the pipeline
+
+Use `vp upload-set <job> <manifest.json> --json` for finished videos built outside the
+pipeline. Show the plan, including the publisher and any validation problems, then use
+the same command with `--send` to upload private drafts. A fake publisher stays a
+rehearsal: when YouTube is connected and the person expects the upload, switch the job to
+`publisher: youtube` first. Never upload those videos with your own code, and never ask the person
+how to upload: ready and approved means uploaded (persona contract, owner 2026-12-11).
+
+Manifest (JSON, paths relative to the job folder): top level `series` (playlist title),
+`link_placeholder` (text replaced with the URL of the video with id `full`), optional
+`hot_playlist_id`, and `videos`. Each video: `id`, `file`, `title`, `description`, `tags`,
+`playlists` (titles; with `hot_playlist_id`, the one title besides the series is that
+playlist), `privacy: private`, `category_id`, `language`, `paid_promotion: false`,
+`made_for_kids: false`, `contains_synthetic_media`; optional `thumbnail`, `captions`.
+
 ## Source and job folders
 
 Ask the person to choose a project folder with their assets before looking for files or writing

@@ -2,7 +2,7 @@
 
 One line per paid call: model tokens (Claude), API calls, YouTube quota units.
 Record fields: at, job, kind (judge|youtube_quota|api), task/op, model, input_tokens,
-output_tokens, cache_read_tokens, cache_write_tokens, usd, units.
+output_tokens, cache_read_tokens, cache_write_tokens, usd, units, upload_calls.
 """
 from __future__ import annotations
 

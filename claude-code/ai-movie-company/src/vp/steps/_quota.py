@@ -25,11 +25,11 @@ def pacific_day(at: datetime) -> Any:
     return at.astimezone(PACIFIC).date()
 
 
-def used_today(costs: CostJournal, now: datetime | None = None) -> int:
-    """Real YouTube units spent today (Pacific day), all jobs."""
+def _spent(costs: CostJournal, now: datetime | None = None) -> tuple[int, int]:
+    """General units and dedicated insert calls spent today, across real jobs."""
     now = now or datetime.now(timezone.utc)
     today = pacific_day(now)
-    total = 0
+    units = uploads = 0
     for r in costs.records():
         if r.get("kind") != "youtube_quota" or r.get("model") != "youtube":
             continue
@@ -38,8 +38,22 @@ def used_today(costs: CostJournal, now: datetime | None = None) -> int:
                 continue
         except ValueError:
             continue
-        total += int(r.get("units") or 0)
-    return total
+        if r.get("op") in ("videos.insert", "start_upload"):
+            # Old entries charged 1600 general units. Count them as one insert instead.
+            uploads += int(r.get("upload_calls", 1))
+        else:
+            units += int(r.get("units") or 0)
+            uploads += int(r.get("upload_calls") or 0)
+    return units, uploads
+
+
+def used_today(costs: CostJournal, now: datetime | None = None) -> int:
+    return _spent(costs, now)[0]
+
+
+def limits(config: dict) -> tuple[int, int]:
+    budget = config.get("budget") or {}
+    return int(budget.get("youtube_quota_per_day", 10000)), int(budget.get("youtube_uploads_per_day", 100))
 
 
 def hours_to_reset(now: datetime | None = None) -> float:
@@ -49,45 +63,38 @@ def hours_to_reset(now: datetime | None = None) -> float:
     return max((midnight - local).total_seconds() / 3600, 0.0)
 
 
-def check(new_uploads: int, daily: int, costs: CostJournal,
-          now: datetime | None = None) -> dict[str, int]:
-    """Raise WaitingQuota if `new_uploads` do not fit into what is left today."""
-    need = estimate_upload_units(new_uploads)
-    used = used_today(costs, now)
-    available = max(int(daily) - used, 0)
-    info = {"need": need, "available": available, "used": used, "daily": int(daily),
-            "new_uploads": new_uploads}
-    if need > available:
+def check_budget(need: int, inserts: int, daily: int, upload_daily: int, costs: CostJournal,
+                 now: datetime | None = None, *, split: bool = False) -> dict[str, int]:
+    used, upload_used = _spent(costs, now)
+    available = max(daily - used, 0)
+    upload_available = max(upload_daily - upload_used, 0)
+    if need > available or inserts > upload_available:
+        context = ("This job goes over several days; uploads already done stay." if split else
+                   "Nothing was uploaded.")
         raise WaitingQuota(
-            f"YouTube quota: {new_uploads} new upload(s) need ~{need} units, only {available} of "
-            f"{daily} are left today (used {used}). Nothing was uploaded. The quota resets at "
-            f"midnight Pacific time (in ~{hours_to_reset(now):.0f} h): run again after that, or "
-            f"raise budget.youtube_quota_per_day if Google granted a bigger quota.")
-    return info
+            f"YouTube quota: need ~{need} general units and {inserts} upload call(s); "
+            f"{available}/{daily} units and {upload_available}/{upload_daily} calls left today. "
+            f"{context} The quota resets at midnight Pacific time "
+            f"(in ~{hours_to_reset(now):.0f} h).")
+    return {"need": need, "available": available, "used": used, "daily": daily,
+            "upload_need": inserts, "upload_available": upload_available,
+            "upload_used": upload_used, "upload_daily": upload_daily}
 
 
-def per_day(daily: int) -> int:
-    """How many new uploads fit into one whole quota day (at least 1)."""
-    n = 1
-    while estimate_upload_units(n + 1) <= int(daily):
-        n += 1
-    return n
+def check(new_uploads: int, daily: int, costs: CostJournal,
+          now: datetime | None = None, *, upload_daily: int = 100) -> dict[str, int]:
+    return {"new_uploads": new_uploads, **check_budget(
+        estimate_upload_units(new_uploads), new_uploads, daily, upload_daily, costs, now)}
+
+
+def per_day(daily: int, upload_daily: int = 100) -> int:
+    """How many S8 uploads fit into both buckets on a whole quota day."""
+    first = estimate_upload_units(1)
+    each = estimate_upload_units(2) - first
+    return min(max(0, upload_daily), max(0, 1 + (daily - first) // each))
 
 
 def check_one(total_new: int, daily: int, costs: CostJournal,
-              now: datetime | None = None) -> dict[str, int]:
-    """A job too big for one quota day goes over several days: before each new upload, does one
-    more item fit into what is left today? Raise WaitingQuota otherwise (uploads done so far stay)."""
-    need = estimate_upload_units(1)
-    used = used_today(costs, now)
-    available = max(int(daily) - used, 0)
-    info = {"need": need, "available": available, "used": used, "daily": int(daily),
-            "new_uploads": total_new, "split": 1, "per_day": per_day(daily)}
-    if need > available:
-        raise WaitingQuota(
-            f"YouTube quota: this job's {total_new} new uploads need "
-            f"~{estimate_upload_units(total_new)} units, more than one day's {daily}, so they go "
-            f"over several days, about {info['per_day']} a day. Today's quota is used up "
-            f"({available} left); what was uploaded stays. The quota resets at midnight Pacific "
-            f"time (in ~{hours_to_reset(now):.0f} h): run again after that for the next part.")
-    return info
+              now: datetime | None = None, *, upload_daily: int = 100) -> dict[str, int]:
+    return {"new_uploads": total_new, "split": 1, "per_day": per_day(daily, upload_daily),
+            **check_budget(estimate_upload_units(1), 1, daily, upload_daily, costs, now, split=True)}

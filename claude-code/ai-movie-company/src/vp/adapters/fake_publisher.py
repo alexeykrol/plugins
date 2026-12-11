@@ -17,13 +17,14 @@ passed. update_snippet() does the correct read-modify-write on top of it.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from ..core.io import read_json, sha256_file, write_json
 from ..core import progress
 from .publisher import (SNIPPET_FIELDS, Publisher, PublisherError, UploadOutcomeUnknown,
-                        fake_video_url, quota_cost, vp_tag)
+                        UPLOAD_API_CALLS, fake_video_url, quota_cost, vp_tag)
 
 _KNOBS = ("auth_error", "transport_errors", "fail_after_accept", "invalid_session",
           "processing_polls", "drop_tags_on_partial_update")
@@ -84,8 +85,11 @@ class FakePublisher(Publisher):
             raise PublisherError("transport", f"fake: connection reset during {op}")
         units = quota_cost(op)
         st["quota_used"] += units
-        if self.costs is not None and units:
-            self.costs.add("youtube_quota", op=op, units=units, model="fake")
+        upload_calls = UPLOAD_API_CALLS["videos.insert"] if op == "start_upload" else 0
+        st["upload_calls"] = st.get("upload_calls", 0) + upload_calls
+        if self.costs is not None and (units or upload_calls):
+            self.costs.add("youtube_quota", op=op, units=units, upload_calls=upload_calls,
+                           model="fake")
         return st
 
     def _strict(self, st: dict[str, Any]) -> bool:
@@ -103,7 +107,8 @@ class FakePublisher(Publisher):
         self._save(st)
         return st["channel"]
 
-    def start_upload(self, video_path, snippet, privacy="private") -> str:
+    def start_upload(self, video_path, snippet, privacy="private", *,
+                     contains_synthetic_media=None) -> str:
         st = self._call("start_upload")
         if not Path(video_path).exists():
             self._save(st)
@@ -113,6 +118,8 @@ class FakePublisher(Publisher):
         st["sessions"][uri] = {"snippet": {k: snippet.get(k) for k in SNIPPET_FIELDS if k in snippet},
                                "privacy": privacy, "file_sha": sha256_file(video_path),
                                "state": "incomplete", "video_id": None}
+        if contains_synthetic_media is not None:
+            st["sessions"][uri]["containsSyntheticMedia"] = contains_synthetic_media
         self._save(st)
         return uri
 
@@ -125,6 +132,9 @@ class FakePublisher(Publisher):
         st["videos"][vid] = {"snippet": snippet,
                              "status": {"privacyStatus": sess["privacy"], "uploadStatus": "processed"},
                              "file_sha": sess["file_sha"], "channel": st["channel"]}
+        if "containsSyntheticMedia" in sess:
+            st["videos"][vid]["status"].update(containsSyntheticMedia=sess["containsSyntheticMedia"],
+                                               selfDeclaredMadeForKids=False)
         sess["state"] = "complete"
         sess["video_id"] = vid
         return vid
@@ -263,6 +273,14 @@ class FakePublisher(Publisher):
         st["thumbnails"][video_id] = sha256_file(p)
         self._save(st)
 
+    def set_synthetic_media(self, video_id, value: bool) -> None:
+        st = self._call("set_synthetic_media")
+        status = self._video(st, video_id)["status"]
+        if status.get("privacyStatus") != "private" or status.get("publishAt"):
+            raise PublisherError("data", "video is no longer an unscheduled private draft")
+        status["containsSyntheticMedia"] = value
+        self._save(st)
+
     def ensure_playlist(self, title) -> str:
         st = self._call("ensure_playlist")
         for pid, pl in st["playlists"].items():
@@ -278,6 +296,9 @@ class FakePublisher(Publisher):
     def add_to_playlist(self, playlist_id, video_id) -> None:
         st = self._call("add_to_playlist")
         pl = st["playlists"].get(playlist_id)
+        if pl is None and re.fullmatch(r"PL[A-Za-z0-9_-]+", playlist_id):
+            # Rehearse membership in an external playlist without contacting YouTube.
+            pl = st["playlists"][playlist_id] = {"title": None, "items": [], "external": True}
         if pl is None:
             self._save(st)
             raise PublisherError("data", f"fake: playlist {playlist_id} not found")
